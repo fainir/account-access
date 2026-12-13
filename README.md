@@ -11,6 +11,18 @@ Account Access is a local authentication and delegated-access service for **Code
 
 ![Account dashboard with approved reads and automatic session integration](docs/account-dashboard.png)
 
+## Try one permission in a controlled demo
+
+From a source checkout, run the [scoped read example](examples/scoped_read.py) with uv and Python 3.13. It creates a temporary local service fixture with a fictional balance.
+
+```sh
+uv run --locked --no-dev --python 3.13 python examples/scoped_read.py
+```
+
+Expect **summary: COMPLETED** and **details: DENIED**. The second operation adds zero provider reads. The example then opens a fresh broker with the same local grant and reads the summary again.
+
+Try the same check from a fresh terminal on a later day. Each run starts with a fresh temporary fixture. If a result differs, report the status pair and Python version in [Issues](https://github.com/fainir/account-access/issues). Leave real credentials and account data out of reports.
+
 ## Easy installation
 
 On a Mac, [download Account Access 0.7.4](https://github.com/fainir/account-access/releases/download/v0.7.4/Account-Access-Mac-preview.zip), unzip it, open **Account Access**, and click **Install Account Access**. The app prepares Python, the browser and the local service. No developer tools, terminal commands or administrator password are needed for this flow.
