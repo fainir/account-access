@@ -80,9 +80,11 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
     private var harelDone = false
     private var harelHoldRoute: String?
     private var harelHeldReply: (() -> Void)?
+    private var harelPairFailure = false
     var harelRequests: [(String, [String: Any])] { harelLock.withLock { harelLog } }
     func completeHarel() { harelLock.withLock { harelDone = true } }
     func holdHarel(_ route: String) { harelLock.withLock { harelHoldRoute = route } }
+    func failNextHarelPair() { harelLock.withLock { harelPairFailure = true } }
     var harelReplyPending: Bool { harelLock.withLock { harelHeldReply != nil } }
     func releaseHarelReply() {
         let reply = harelLock.withLock { () -> (() -> Void)? in
@@ -128,15 +130,24 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
             let input = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             let response: [String: Any] = harelLock.withLock {
                 harelLog.append((route, input))
-                if route.hasSuffix("/start") { harelPhase = "WAITING_CODE"; harelDone = false }
+                if route == "owner/harel/sms/prepare" { harelPhase = "PREPARED"; harelDone = false }
+                if route.hasSuffix("/start") {
+                    harelPhase = route.contains("/sms/") ? "TESTING" : "WAITING_CODE"
+                    harelDone = false
+                }
                 if route.hasSuffix("/code") { harelPhase = "REVIEW" }
                 if route.hasSuffix("/approve") { harelPhase = "TESTING" }
                 if route.hasSuffix("/cancel") { harelPhase = "CANCELLED" }
                 if harelDone && harelPhase == "TESTING" {
                     harelPhase = "COMPLETED"
-                    state["accounts"] = [["account": "personal-harel", "label": "Fictional Harel", "route": "browser",
+                    let account = route.contains("/sms/") ? "personal-harel-sms-login" : "personal-harel"
+                    var accounts = state["accounts"] as? [[String: Any]] ?? []
+                    accounts.removeAll { $0["account"] as? String == account }
+                    accounts.append(["account": account, "label": "Fictional Harel", "route": "browser",
                         "environment": "controlled-demo", "connected": true, "portable_ready": true,
-                        "operations": [["name": "status", "description": "Confirm sign-in status"]]]]
+                        "operations": [["name": "status", "description": "Confirm sign-in status"]]])
+                    state["accounts"] = accounts
+                    if account == "personal-harel-sms-login" { state["harel_sms_setup"] = ["available": false, "connected": true] }
                 }
                 harelRevision += 1
                 var value: [String: Any] = ["id": input["id"] ?? "", "status": harelPhase, "revision": harelRevision]
@@ -155,6 +166,23 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
                 return true
             }
             if !held { reply(200, encoded) }
+            return
+        }
+        if route == "owner/phone/pair" {
+            let held = harelLock.withLock { () -> Bool in
+                harelLog.append((route, [:]))
+                let failure = harelPairFailure
+                harelPairFailure = false
+                let respond = {
+                    reply(failure ? 401 : 200, failure ? OwnerGatewaySession.failure("phone_pairing_failed")
+                          : Data("{\"source\":\"personal-harel-sms\",\"status\":\"PAIRED\"}".utf8))
+                }
+                guard harelHoldRoute == route else { respond(); return false }
+                harelHoldRoute = nil
+                harelHeldReply = respond
+                return true
+            }
+            _ = held
             return
         }
         if route == "owner/verify" { verificationRequestLock.withLock { verificationRequests += 1 } }
@@ -322,6 +350,74 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(owner.harelFields.isEmpty && owner.harelJobID == nil)
         print("PASS: Harel navigation clears drafts and rejects stale replies without another email or grant")
     }
+    static func checkHarelSms(_ owner: AccountAccess, _ channel: NativeOwnerScreenFixture) {
+        // Let the preceding Accounts navigation finish before a new setup.
+        waitForHarel { !owner.busy }
+        owner.harelSmsSetup = ["available": false]
+        owner.showHarelSmsSetup()
+        precondition(owner.harelSmsSender == nil && owner.harelSmsPrepareButton == nil)
+        owner.harelSmsSetup = ["available": true]
+        owner.showHarelSmsSetup()
+        precondition(owner.harelSmsPrepareButton?.isEnabled == false)
+        owner.harelSmsSender?.stringValue = "Harel Fixture"
+        owner.harelSmsTemplate?.stringValue = "Harel fixture sign-in: {code}"
+        owner.harelSmsConsent?.state = .on
+        owner.harelSmsInputChanged()
+        precondition(owner.harelSmsPrepareButton?.isEnabled == true)
+        owner.prepareHarelSms()
+        waitForHarel { !owner.harelSmsPending }
+        let ident = owner.harelSmsJobID!
+        let epoch = owner.harelSmsEpoch
+        let preparedRevision = owner.harelSmsRevision
+        precondition(channel.harelRequests.filter { $0.0 == "owner/harel/sms/prepare" }.count == 1)
+        precondition(channel.harelRequests.filter { $0.0 == "owner/harel/sms/start" }.isEmpty)
+        channel.holdHarel("owner/phone/pair")
+        owner.pairHarelSms()
+        waitForHarel { channel.harelReplyPending }
+        owner.startHarelSms()
+        owner.reviewHarelSmsPairing()
+        precondition(owner.harelSmsPending && owner.busy)
+        precondition(channel.harelRequests.filter { $0.0 == "owner/harel/sms/start" }.isEmpty)
+        channel.releaseHarelReply()
+        waitForHarel { !owner.harelSmsPending && !owner.busy }
+        owner.reviewHarelSmsPairing()
+        waitForHarel { !owner.harelSmsPollScheduled }
+        channel.holdHarel("owner/harel/sms/start")
+        owner.startHarelSms()
+        waitForHarel { channel.harelReplyPending }
+        owner.receiveHarelSms(["id": ident, "status": "PREPARED", "revision": preparedRevision + 1], id: ident, epoch: epoch)
+        precondition(owner.harelSmsPending && owner.busy)
+        owner.startHarelSms()
+        precondition(channel.harelRequests.filter { $0.0 == "owner/harel/sms/start" }.count == 1)
+        channel.releaseHarelReply()
+        waitForHarel { !owner.harelSmsPending && owner.harelSmsPollScheduled }
+        channel.completeHarel()
+        waitForHarel { owner.harelSmsJobID == nil && !owner.busy }
+        precondition(owner.accounts.contains { $0["account"] as? String == "personal-harel-sms-login" })
+        precondition(owner.accounts.contains { $0["account"] as? String == "personal-harel" })
+        precondition(owner.harelSmsSetup["connected"] as? Bool == true && owner.harelSmsSetup["available"] as? Bool == false)
+        precondition(owner.status.window === owner.window && owner.status.stringValue.hasPrefix("Harel SMS sign-in verified."))
+        owner.showHarelSmsSetup()
+        precondition(owner.harelSmsSender == nil && owner.harelSmsPrepareButton == nil)
+        let requests = channel.harelRequests.filter { $0.0.hasPrefix("owner/harel/sms/") }
+        precondition(requests.allSatisfy { $0.1["identity"] == nil && $0.1["phone"] == nil && $0.1["code"] == nil })
+        owner.receiveHarelSms(["id": ident, "status": "PREPARED", "revision": 9999], id: ident, epoch: epoch)
+        precondition(owner.harelSmsJobID == nil && !owner.busy)
+        owner.harelSmsJobID = String(repeating: "d", count: 32)
+        channel.failNextHarelPair()
+        channel.holdHarel("owner/phone/pair")
+        owner.pairHarelSms()
+        waitForHarel { channel.harelReplyPending }
+        owner.showFactors()
+        owner.busy = true
+        let status = owner.status.stringValue
+        channel.releaseHarelReply()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        precondition(owner.harelSmsJobID == nil && owner.busy && owner.status.stringValue == status)
+        owner.busy = false
+        print("PASS: native Harel SMS requires verified email, exact filter consent and a separate test before completion")
+        print("PASS: Harel SMS serializes held pairing and start, refreshes saved access and ignores stale navigation replies")
+    }
     static func main() {
         setbuf(stdout, nil)
         let legacy = Bundle.main
@@ -416,6 +512,9 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             }
             if mode == "empty-import" {
                 owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
+            } else if mode == "harel-sms" {
+                owner.harelSmsSetup = ["available": true]
+                owner.showHarelSmsSetup()
             } else if mode.hasPrefix("harel-") {
                 owner.showHarelEmailSetup()
                 if mode != "harel-setup" {
@@ -1764,6 +1863,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         print("PASS: interrupted AI setup points to its actual recovery action without replaying authorization")
         requireLocalUX(fixtureProfileReads == 1 && helperLock.withLock { unexpectedHelperCalls == 0 }, "fixture_dependencies_only")
         checkHarel(owner, nativeChannel)
+        checkHarelSms(owner, nativeChannel)
         print("PASS: UI fixtures use only temporary roots, synthetic owner profiles, fake helpers and intercepted URL requests")
 
 

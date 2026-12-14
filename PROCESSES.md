@@ -4,34 +4,36 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Diagnosis: 34 of 45 flow rows are verified, two have reliability or security release work, eight need owner actions and one is cut. Both AI launchers complete their approved operations after socket repair. Build130 combines the two fixes in one exact update from installed128. The fresh installer is signed and independently verified.
-- Guiding policy: prove one installed method at a time in the owner's order. Reuse the verified Chrome import and checked mailbox. Keep private values and first-use code/pattern approval in the native app; return only sign-in status to AI.
-- Coherent actions: preserve F2/D15 and historical F1/F6/D23/D29 evidence; verify current approved agent reads (D32) and safe unattended launchd recovery (D31). Complete native Harel action22/F3/F9, then the separately approved automatic second-email test; take SMS/F4 next and Google Authenticator/F5/action18 last. Preserve paused Namecheap/Lemon challenges and all prior release contracts.
-- Feasible because: build128 is installed; its broker, native form and checked mailbox are available. Local controlled qualification remains available; root fault injection requires a disposable Mac. GitHub Actions budget remains $0; no new account, spending, key or upload is authorized. The cheapest next runtime test is the durable public-example task; real Harel requires owner enrollment.
-- Next objective: notarize the build130 packages after action23, then verify the update on installed128 and startup recovery on a disposable installation. Qualify real Harel email when action22 is completed.
-- Review by: 2026-11-18
+- Diagnosis: build130 is installed and its recovery, patched runtime and both approved launcher checks passed on November 17. Native Harel email still needs one-time owner enrollment. D35 native SMS, D36 offline browser recovery and D37 matching release are the current buildable rows.
+- Guiding policy: qualify source and native setup with controlled data while the existing owner email step stays staged. Live verification follows Chrome/password, Harel email, SMS, then Google Authenticator.
+- Coherent actions: implement D35 using the fixed Harel SMS adapter, existing Android relay and verified email authority. Preserve the email grant and test fresh SMS delivery after session expiry, pairing changes and cancellation. Include the newly audited filelock patch. Qualify signed delivery from actual130 after source/native checks pass.
+- Feasible because: the installed signed browser and local Python/native fixture runners are available. Native identity entry and pairing stay local. The GitHub Actions budget is $0.
+- Next objective: qualify the native Harel SMS candidate and its source/refusal tests by December 15, then prepare the exact signed update. Complete real email when owner action22 is supplied.
+- Review by: 2026-12-15
 
 ## Processes
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Build the next ordered sign-in flow | after native owner enrollment | session | READINESS.md; qa/ordered-verification-2026-11-04/one-time-flow-verification.md | fresh sign-in reuses saved setup; real private result or a reproduced technical defect is recorded | 2026-11-05 | owner |
-| P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md; READINESS.md | concrete findings fixed and exact release inputs identified | 2026-11-05 | ok |
-| P3 | Run and read local qualification | on source change | session | shared local CI wrapper; READINESS.md | exact-source local reports inspected; failures fixed; no GitHub Actions | 2026-11-05 | ok |
-| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-11-16 | failing |
-| P5 | Review workflow and remove recurring friction | weekly sun | session | /Users/nirfeinstein/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-11-16 | ok |
+| P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md; qa/ordered-verification-2026-11-04/one-time-flow-verification.md | fresh sign-in reuses saved setup; real private result or a reproduced technical defect is recorded | 2026-12-14 | building |
+| P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md; READINESS.md | concrete findings fixed and exact release inputs identified | 2026-12-14 | ok |
+| P3 | Run and read local qualification | on source change | session | shared local CI wrapper; READINESS.md | exact-source local reports inspected; failures fixed; no GitHub Actions | 2026-12-14 | building |
+| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-11-17 | ok |
+| P5 | Review workflow and remove recurring friction | weekly sun | session | /Users/nirfeinstein/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-14 | ok |
 
 ## Lanes
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
-| Ordered email then SMS | F3/F9/F4/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | owner action22 |
+| Ordered email then SMS | F3/F9/F4/D35/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22; D35 source can proceed |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
-| Installed service reliability | product, P4 | session | broker startup code, security release inputs and evidence (D31/D32/D33) | 1 | |
+| Installed service reliability | product, P4 | session | browser health recovery, build131 security inputs and installed acceptance (D36/D37) | 1 | |
 
-Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Current recovery checks are D31/D32; the native Harel form remains open. No personal-enrollment monitor is scheduled. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
+Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-14 - P1/P5 - Build controlled SMS and offline recovery while owner email remains staged; never treat a reachable service or cached flag as a completed provider sign-in. Source, native and installed acceptance stay separate - evidence: qa/harel-sms-2026-12-14/acceptance.md - read on2026-12-15.
 
 - 2026-11-16 - P4/P5 - Reopen installed acceptance on a real outage; use exact job/log/parent read-back and distinguish discovery from actual operation completion - evidence: socket-recovery-2026-11-16.md - read on 2026-11-18.
 - 2026-11-06 - Strategy review - Keep the ordered policy: real native Harel enrollment is still absent; existing retry restores the app while the service is healthy. Preserve the unchanged qualified runtime and leave action22 local; no personal polling or repeated build - evidence: installed128-acceptance.md - read on2026-11-07.

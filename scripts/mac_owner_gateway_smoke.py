@@ -29,6 +29,8 @@ NATIVE_CHECKS = {
     "worker_generation_retires_live_owner_session", "worker_generation_accepts_new_owner_connection",
     "actual_python_owner_api_reached", "allow_authorization_rule_rejected", "authorization_cannot_survive_disconnect",
     "harel_start_requires_native_setup", "harel_continuations_consume_only_existing_attempt",
+    "harel_sms_prepare_and_start_require_native_setup", "harel_sms_poll_cancel_consume_only_current_attempt",
+    "harel_sms_rejects_unapproved_filters_and_extra_authority",
     "harel_rejects_extra_targets_and_unapproved_start", "harel_rejects_code_or_filter_in_check_and_approval",
     "authorized_authenticator_setup_reached_broker", "authorized_csv_preview_reached_broker",
     "authorized_grant_reached_broker", "bounded_http_framing", "client_rejects_wrong_server_code",

@@ -59,6 +59,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
     verification_slots = threading.BoundedSemaphore(4)
     from .harel_setup import HarelSetup
     harel_setup = HarelSetup(broker)
+    from .harel_sms_setup import HarelSmsSetup
+    harel_sms_setup = HarelSmsSetup(broker)
 
     def verify(account, job_id, visible=False, setup_method=None, review_stop=None):
         with verification_slots:
@@ -414,6 +416,7 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     from .harel_setup import available, _vacant
                     state["harel_email_setup"] = {"available": _vacant(broker.store, config),
                                                   "mailboxes": available(broker.store)}
+                    state["harel_sms_setup"] = harel_sms_setup.state()
                 self.send(200, state)
             else:
                 self.send(404, {"status": "DENIED"})
@@ -433,6 +436,22 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 if not 0 < length <= limit:
                     raise ValueError()
                 data = json.loads(self.rfile.read(length))
+                if self.path.startswith("/owner/harel/sms/"):
+                    if local_host_actions or server_socket is None or not guided:
+                        raise AccessError("DENIED", "trusted_owner_route_required")
+                    if self.path == "/owner/harel/sms/prepare":
+                        result = harel_sms_setup.prepare(data)
+                    elif self.path in {"/owner/harel/sms/start", "/owner/harel/sms/check", "/owner/harel/sms/cancel"}:
+                        if type(data) is not dict or set(data) != {"id"}:
+                            raise ValueError()
+                        action = {"/owner/harel/sms/start": harel_sms_setup.start,
+                                  "/owner/harel/sms/check": harel_sms_setup.check,
+                                  "/owner/harel/sms/cancel": harel_sms_setup.cancel}[self.path]
+                        result = action(data["id"])
+                    else:
+                        raise ValueError()
+                    self.send(200, result)
+                    return
                 if self.path.startswith("/owner/harel/"):
                     if local_host_actions or server_socket is None or not guided:
                         raise AccessError("DENIED", "trusted_owner_route_required")
@@ -903,6 +922,7 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
     class OwnerServer(ThreadingHTTPServer):
         def server_close(self):
             harel_setup.close()
+            harel_sms_setup.close()
             with guard:
                 for setup in sms_setups.values():
                     setup["stop"].set()

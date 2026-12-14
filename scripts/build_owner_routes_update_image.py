@@ -3,7 +3,9 @@
 No installed paths or account data are accessed. Existing JIT/native dependency
 bytes stay fixed. Builds 129 and 130 both replace the exact reviewed pure-Python
 OpenTelemetry wheel from build 128. Build 130 also carries the broker startup
-fix. Publisher signing and payload/browser verification occur here.
+fix. Build 131 preserves that patch, updates the exact pure-Python filelock
+wheel and adds Harel SMS setup. Publisher signing and payload/browser
+verification occur here.
 """
 
 import argparse
@@ -38,13 +40,19 @@ RELEASES = {'122': (121, 122, BASE_SHA256),
             '127': (126, 127, '0e1c1f3a2b05f3eb5f9acd32b7a55bea28d775411519d41be0401b43d852d20f'),
             '128': (127, 128, '82b953e0698ee73468c2cff8aa546c5b94368fbf1fe24036e2623d039fee2f06'),
             '129': (128, 129, '7b1eccdab5c75cf80963ee005ecb5dca66e64041acc9f50aa65aa3dc2b8131ba'),
-            '130': (128, 130, '7b1eccdab5c75cf80963ee005ecb5dca66e64041acc9f50aa65aa3dc2b8131ba')}
+            '130': (128, 130, '7b1eccdab5c75cf80963ee005ecb5dca66e64041acc9f50aa65aa3dc2b8131ba'),
+            '131': (130, 131, '0602047f0314bd9c608bc18c8dd5acb1d9c08ebe67eb59de321bb2b51ad435a3')}
 OPENTELEMETRY_RELEASES = {'129', '130'}
+FILELOCK_RELEASES = {'131'}
 
 OTEL_BEFORE = '1.45.1'
 OTEL_AFTER = '1.45.2'
 OTEL_PREDECESSOR = 'b31553efa588ae44bc306f863c785c5333a9ecc091248c6ee68b4b6c87fdedfb'
 OTEL_PATCHED = '2cbd737377e710ee740d261c94e93fa0f08e6d037c18f17513cc0a2d94479a34'
+FILELOCK_BEFORE = '4.2.4'
+FILELOCK_AFTER = '4.3.0'
+FILELOCK_PREDECESSOR = '301241438c57936ef93f4243a94f2559022268bfcf9b375a9a72eb0f8db8358e'
+FILELOCK_PATCHED = 'f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979'
 
 OFFLINE_BROWSER_PROBE = """from account_access.browser_health import BrowserHealth
 h = BrowserHealth()
@@ -102,12 +110,61 @@ def patch_opentelemetry(payload, wheel, project_wheel, source_lock, requirements
     return requirements.replace(old_pin, new_pin)
 
 
+def patch_filelock(payload, wheel, project_wheel, source_lock, requirements, preparation, image):
+    """Replace only the pinned pure-Python filelock wheel in the verified copy."""
+    old_name = f'filelock-{FILELOCK_BEFORE}-py3-none-any.whl'
+    new_name = f'filelock-{FILELOCK_AFTER}-py3-none-any.whl'
+    wheelhouse = payload / 'wheels'
+    old_wheel = wheelhouse / old_name
+    require(old_wheel.is_file() and not old_wheel.is_symlink()
+            and sha(old_wheel) == FILELOCK_PREDECESSOR
+            and not os.path.lexists(wheelhouse / new_name), 'filelock_predecessor_wheel_invalid')
+    rows = [row for row in preparation['wheels'] if row['filename'] == old_name]
+    artifacts = [row for row in image['wheels'] if row['name'] == 'filelock']
+    require(len(rows) == 1 and rows[0]['original_sha256'] == rows[0]['prepared_sha256']
+            == FILELOCK_PREDECESSOR and len(artifacts) == 1
+            and artifacts[0]['version'] == FILELOCK_BEFORE and artifacts[0]['sha256'] == FILELOCK_PREDECESSOR,
+            'filelock_predecessor_receipts_invalid')
+    old_pin = f'filelock=={FILELOCK_BEFORE} --hash=sha256:{FILELOCK_PREDECESSOR}\n'.encode()
+    new_pin = f'filelock=={FILELOCK_AFTER} --hash=sha256:{FILELOCK_PATCHED}\n'.encode()
+    require(requirements.splitlines(keepends=True).count(old_pin) == 1,
+            'filelock_predecessor_requirement_invalid')
+    with zipfile.ZipFile(project_wheel) as archive:
+        lock_member = archive.getinfo('account_access/runtime-requirements.txt')
+        require(lock_member.file_size == len(source_lock), 'filelock_project_requirement_invalid')
+        embedded_lock = archive.read(lock_member)
+    require(embedded_lock == source_lock
+            and f'filelock=={FILELOCK_AFTER} '.encode() in source_lock
+            and f'--hash=sha256:{FILELOCK_PATCHED}'.encode() in source_lock
+            and FILELOCK_PREDECESSOR.encode() not in source_lock, 'filelock_project_requirement_invalid')
+    require(all(row is rows[0] or f'--hash=sha256:{row["original_sha256"]}'.encode() in source_lock
+                for row in preparation['wheels']), 'filelock_unrelated_lock_changed')
+    require(wheel.name == new_name and wheel.is_file() and not wheel.is_symlink(),
+            'filelock_wheel_identity_mismatch')
+    with tempfile.TemporaryDirectory(prefix='filelock-input-', dir=payload.parent) as temporary:
+        copied_wheel = Path(temporary) / new_name
+        shutil.copy2(wheel, copied_wheel)
+        replace_pure_python_dependency(payload / 'runtime', copied_wheel, expected_sha256=FILELOCK_PATCHED,
+                                       distribution='filelock', package='filelock',
+                                       before=FILELOCK_BEFORE, after=FILELOCK_AFTER, label='filelock')
+        shutil.copy2(copied_wheel, wheelhouse / new_name)
+    old_wheel.unlink()
+    rows[0].update(filename=new_name, original_sha256=FILELOCK_PATCHED, prepared_sha256=FILELOCK_PATCHED)
+    preparation['original_requirements_sha256'] = hashlib.sha256(source_lock).hexdigest()
+    artifacts[0].update(version=FILELOCK_AFTER, sha256=FILELOCK_PATCHED)
+    return requirements.replace(old_pin, new_pin)
+
+
 def build(args):
     release = getattr(args, 'release', '122')
     require(type(release) is str and release in RELEASES, 'unsupported_image_release')
     opentelemetry_wheel = getattr(args, 'opentelemetry_wheel', None)
     upgrades_opentelemetry = release in OPENTELEMETRY_RELEASES
     require(upgrades_opentelemetry == (opentelemetry_wheel is not None), 'opentelemetry_wheel_release_mismatch')
+    filelock_wheel = getattr(args, 'filelock_wheel', None)
+    upgrades_filelock = release in FILELOCK_RELEASES
+    require(upgrades_filelock == (filelock_wheel is not None), 'filelock_wheel_release_mismatch')
+    upgrades_security = upgrades_opentelemetry or upgrades_filelock
     before_build, target_build, base_sha256 = RELEASES[release]
     require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_required')
     repository = Path(__file__).resolve().parents[1]
@@ -115,7 +172,7 @@ def build(args):
     require(root.resolve(strict=True) == root and root.is_relative_to(repository / 'dist')
             and root.stat().st_uid == os.getuid() and root.parent.stat().st_uid == os.getuid()
             and stat.S_IMODE(root.parent.stat().st_mode) == 0o700, 'private_repository_build_copy_required')
-    if upgrades_opentelemetry:
+    if upgrades_security:
         outputs = [args.manifest_output.absolute(), args.report.absolute()]
         require(len(set(outputs)) == 2 and all(path.parent == root.parent and not os.path.lexists(path)
                                                 for path in outputs), 'private_new_release_outputs_required')
@@ -147,14 +204,17 @@ def build(args):
     require(raw.count(old_project_sha.encode()) == 1, 'project_pin_ambiguous')
     image_path = payload / 'runtime-image.json'
     image = json.loads(image_path.read_bytes())
-    if opentelemetry_wheel is not None:
+    if upgrades_security:
         lock = (repository / 'account_access/runtime-requirements.txt').read_bytes()
+    if opentelemetry_wheel is not None:
         raw = patch_opentelemetry(payload, opentelemetry_wheel, args.project_wheel, lock, raw, prep, image)
+    if filelock_wheel is not None:
+        raw = patch_filelock(payload, filelock_wheel, args.project_wheel, lock, raw, prep, image)
     replace_project_wheel(payload / 'runtime', args.project_wheel, payload / 'wheels')
     requirements.write_bytes(raw.replace(old_project_sha.encode(), project_sha.encode()))
     prep['project_wheel']['sha256'] = project_sha
     prep['prepared_requirements_sha256'] = sha(requirements)
-    if opentelemetry_wheel is not None:
+    if upgrades_security:
         wheelhouse = payload / 'wheels'
         origins = verify_origins(wheelhouse, lock, args.project_wheel.name, project_sha, prep)
         prepared_lock = b''.join(line for line in requirements.read_bytes().splitlines(keepends=True)
@@ -227,7 +287,9 @@ def build(args):
               'installed_paths_changed': False, 'account_data_used': False}
     if opentelemetry_wheel is not None:
         report.update(opentelemetry_api_version=OTEL_AFTER, opentelemetry_wheel_sha256=OTEL_PATCHED)
-    mode = 'xb' if upgrades_opentelemetry else 'wb'
+    if filelock_wheel is not None:
+        report.update(filelock_version=FILELOCK_AFTER, filelock_wheel_sha256=FILELOCK_PATCHED)
+    mode = 'xb' if upgrades_security else 'wb'
     with args.manifest_output.open(mode) as output:
         output.write(raw_manifest)
     with args.report.open(mode) as output:
@@ -239,6 +301,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--release', choices=tuple(RELEASES), default='122')
     parser.add_argument('--opentelemetry-wheel', type=Path)
+    parser.add_argument('--filelock-wheel', type=Path)
     for name in ['image', 'owner-app', 'native', 'project-wheel', 'manifest-output', 'report']:
         parser.add_argument('--' + name, type=Path, required=True)
     for name in ['source', 'owner-source', 'native-source']:

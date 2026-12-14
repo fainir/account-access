@@ -202,6 +202,20 @@ enum GatewayChecks {
         let harelStart: [String: Any] = ["id": harelID, "mailbox": "mailbox-" + String(repeating: "b", count: 24),
             "identity": "000000000", "phone": "0500000000", "consent": true]
         result["harel_start_requires_native_setup"] = try OwnerGatewayRoute("owner/harel/start", body: JSONSerialization.data(withJSONObject: harelStart)).requiresSetup
+        let smsPrepare: [String: Any] = ["id": harelID, "sender": "Harel Fixture",
+                                        "template": "Harel login: {code}", "consent": true]
+        result["harel_sms_prepare_and_start_require_native_setup"] =
+            try OwnerGatewayRoute("owner/harel/sms/prepare", body: JSONSerialization.data(withJSONObject: smsPrepare)).requiresSetup
+            && OwnerGatewayRoute("owner/harel/sms/start", body: JSONSerialization.data(withJSONObject: ["id": harelID])).requiresSetup
+        result["harel_sms_poll_cancel_consume_only_current_attempt"] = try ["check", "cancel"].allSatisfy {
+            !(try OwnerGatewayRoute("owner/harel/sms/" + $0, body: JSONSerialization.data(withJSONObject: ["id": harelID]))).requiresSetup
+        }
+        result["harel_sms_rejects_unapproved_filters_and_extra_authority"] = [
+            smsPrepare.merging(["consent": 1], uniquingKeysWith: { _, new in new }),
+            smsPrepare.merging(["sender": "Harel\n"], uniquingKeysWith: { _, new in new }),
+            smsPrepare.merging(["template": "Harel {code} {code}"], uniquingKeysWith: { _, new in new }),
+            smsPrepare.merging(["identity": "000000000"], uniquingKeysWith: { _, new in new })
+        ].allSatisfy { (try? OwnerGatewayRoute("owner/harel/sms/prepare", body: JSONSerialization.data(withJSONObject: $0))) == nil }
         result["harel_continuations_consume_only_existing_attempt"] = try [
             ("code", ["id": harelID, "code": "654321"]), ("approve", ["id": harelID, "candidate": harelID]),
             ("check", ["id": harelID]), ("cancel", ["id": harelID])

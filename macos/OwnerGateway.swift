@@ -186,12 +186,13 @@ struct OwnerGatewayRoute {
         "owner/password-sync/reconnect", "owner/password-sync/disconnect", "owner/phone/pair", "owner/stop", "owner/vault/enroll", "owner/client/enroll", "owner/client/installed", "owner/browser-message",
         "owner/account/export", "owner/account/forget", "owner/browser-update",
         "owner/phone/test/configure", "owner/phone/test/start", "owner/phone/test/check", "owner/phone/test/cancel",
-        "owner/harel/start", "owner/harel/code", "owner/harel/check", "owner/harel/approve", "owner/harel/cancel"
+        "owner/harel/start", "owner/harel/code", "owner/harel/check", "owner/harel/approve", "owner/harel/cancel",
+        "owner/harel/sms/prepare", "owner/harel/sms/start", "owner/harel/sms/check", "owner/harel/sms/cancel"
     ]
     static let restrictions: Set<String> = ["owner/stop", "owner/revoke", "owner/source/revoke",
         "owner/mailbox/remove", "owner/mailbox/oauth/cancel", "owner/password-sync/disconnect", "owner/authenticator/discard",
         "owner/device-email/discard", "owner/device-email/remove", "owner/bitwarden/disconnect", "owner/account/forget",
-        "owner/phone/test/cancel", "owner/harel/cancel"]
+        "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
 
     init(_ route: String, body: Data?) throws {
         var browserNeedsSetup: Bool?
@@ -211,7 +212,17 @@ struct OwnerGatewayRoute {
                       id.range(of: "^[a-f0-9]{32}\\z", options: .regularExpression) != nil else {
                     throw OwnerGatewayError.invalidPolicy
                 }
-                if route == "owner/harel/start" {
+                if route == "owner/harel/sms/prepare" {
+                    guard Set(value.keys) == ["id", "sender", "template", "consent"],
+                          let sender = value["sender"] as? String, !sender.isEmpty, sender.utf8.count <= 200,
+                          sender.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+                          let template = value["template"] as? String, !template.isEmpty, template.utf8.count <= 2000,
+                          template.components(separatedBy: "{code}").count == 2,
+                          let consent = value["consent"] as? NSNumber,
+                          CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if route == "owner/harel/start" {
                     guard Set(value.keys) == ["id", "mailbox", "identity", "phone", "consent"],
                           let mailbox = value["mailbox"] as? String,
                           mailbox.range(of: "^mailbox-[a-f0-9]{24}\\z", options: .regularExpression) != nil,
@@ -238,7 +249,7 @@ struct OwnerGatewayRoute {
                 }
                 // Only start can create a request or new authority. Later
                 // steps consume that exact native, owner-approved attempt.
-                browserNeedsSetup = route == "owner/harel/start"
+                browserNeedsSetup = ["owner/harel/start", "owner/harel/sms/prepare", "owner/harel/sms/start"].contains(route)
             }
             if route == "owner/vault/enroll", !value.isEmpty { throw OwnerGatewayError.invalidPolicy }
             if route == "owner/browser-update" {

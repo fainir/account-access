@@ -1,13 +1,77 @@
 import base64
 import csv
+from copy import deepcopy
 import hashlib
 import io
+from pathlib import Path
+from types import SimpleNamespace
 import zipfile
 
 import pytest
 
 from scripts import build_owner_routes_update_image as successor
 from scripts.build_security_update_image import replace_joserfc, sha
+
+
+def test_sms_successor_uses_exact_patched_130_and_rejects_opentelemetry_reapply():
+    assert successor.RELEASES['131'] == (
+        130, 131, '0602047f0314bd9c608bc18c8dd5acb1d9c08ebe67eb59de321bb2b51ad435a3')
+    assert successor.OPENTELEMETRY_RELEASES == {'129', '130'}
+    assert successor.FILELOCK_RELEASES == {'131'}
+    with pytest.raises(ValueError, match='opentelemetry_wheel_release_mismatch'):
+        successor.build(SimpleNamespace(release='131', opentelemetry_wheel=Path('unexpected.whl')))
+
+
+def test_sms_successor_requires_its_security_wheel_before_any_filesystem_input():
+    with pytest.raises(ValueError, match='filelock_wheel_release_mismatch'):
+        successor.build(SimpleNamespace(release='131'))
+
+
+@pytest.mark.parametrize('release', ['122', '128', '129', '130'])
+def test_filelock_patch_cannot_change_an_historical_image_release(release):
+    args = SimpleNamespace(release=release, filelock_wheel=Path('unexpected.whl'),
+                           opentelemetry_wheel=Path('previous.whl') if release in {'129', '130'} else None)
+    with pytest.raises(ValueError, match='filelock_wheel_release_mismatch'):
+        successor.build(args)
+
+
+@pytest.mark.parametrize('release', ['132', '', 131, None])
+def test_unlisted_or_untyped_image_release_stops_before_any_filesystem_input(release):
+    with pytest.raises(ValueError, match='unsupported_image_release'):
+        successor.build(SimpleNamespace(release=release))
+
+
+def test_sms_successor_refuses_an_unqualified_predecessor_before_modifying_it(tmp_path, monkeypatch):
+    repository = tmp_path / 'repository'
+    scripts = repository / 'scripts'
+    scripts.mkdir(parents=True)
+    private = repository / 'dist' / 'candidate'
+    private.mkdir(parents=True, mode=0o700)
+    image = private / 'image'
+    image.mkdir()
+    marker = image / 'unchanged.txt'
+    marker.write_text('unqualified public fixture')
+    monkeypatch.setattr(successor, '__file__', str(scripts / 'build_owner_routes_update_image.py'))
+    monkeypatch.setattr(successor.sys, 'platform', 'darwin')
+    monkeypatch.setattr(successor.subprocess, 'check_output',
+                        lambda args, **kwargs: b'fixture-source' if args[1] == 'rev-parse' else b'')
+    monkeypatch.setattr(successor.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(returncode=0))
+    observed = []
+
+    def manifest(root, version, architecture):
+        observed.append((root, version, architecture))
+        return b'unqualified public predecessor'
+
+    monkeypatch.setattr(successor, 'manifest', manifest)
+    args = SimpleNamespace(release='131', image=image, source='fixture-source',
+                           owner_source='fixture-source', native_source='fixture-source',
+                           filelock_wheel=Path('security.whl'), manifest_output=private / 'manifest.json',
+                           report=private / 'report.json')
+    with pytest.raises(ValueError, match='exact_predecessor_image_required'):
+        successor.build(args)
+    assert observed == [(image, '0.8.0', 'arm64')]
+    assert marker.read_text() == 'unqualified public fixture'
+    assert list(image.iterdir()) == [marker]
 
 
 def setup(tmp_path, *, native=False, distribution='joserfc', package='joserfc',
@@ -89,3 +153,65 @@ def test_opentelemetry_image_requires_matching_project_lock(tmp_path, monkeypatc
     assert prep['original_requirements_sha256'] == hashlib.sha256(new_pin).hexdigest()
     assert image['wheels'][0] == {'name': 'opentelemetry-api', 'version': '1.45.2',
                                  'sha256': new_digest}
+
+
+@pytest.mark.parametrize('fault,reason', [
+    (None, None),
+    ('stale-lock', 'filelock_project_requirement_invalid'),
+    ('bad-hash', 'filelock_wheel_digest_mismatch'),
+    ('native', 'filelock_wheel_contents_refused'),
+    ('unrelated-lock', 'filelock_unrelated_lock_changed'),
+    ('receipt', 'filelock_predecessor_receipts_invalid'),
+    ('old-pin', 'filelock_predecessor_requirement_invalid'),
+])
+def test_filelock_patch_requires_exact_authority_and_preserves_unrelated_dependencies(tmp_path, monkeypatch,
+                                                                                    fault, reason):
+    _, site, wheel = setup(tmp_path, native=fault == 'native', distribution='filelock', package='filelock',
+                           before=successor.FILELOCK_BEFORE, after=successor.FILELOCK_AFTER)
+    wheels = tmp_path / 'wheels'
+    wheels.mkdir()
+    old_wheel = wheels / f'filelock-{successor.FILELOCK_BEFORE}-py3-none-any.whl'
+    old_wheel.write_bytes(b'old filelock wheel')
+    old_digest = sha(old_wheel)
+    new_digest = '0' * 64 if fault == 'bad-hash' else sha(wheel)
+    monkeypatch.setattr(successor, 'FILELOCK_PREDECESSOR', old_digest)
+    monkeypatch.setattr(successor, 'FILELOCK_PATCHED', new_digest)
+    old_pin = f'filelock=={successor.FILELOCK_BEFORE} --hash=sha256:{old_digest}\n'.encode()
+    new_pin = f'filelock=={successor.FILELOCK_AFTER} --hash=sha256:{new_digest}\n'.encode()
+    unrelated = {'filename': 'untouched-1.0-py3-none-any.whl',
+                 'original_sha256': '9' * 64, 'prepared_sha256': '8' * 64}
+    unrelated_pin = b'untouched==1.0 --hash=sha256:' + b'9' * 64 + b'\n'
+    requirements = old_pin + unrelated_pin
+    source_lock = new_pin + (b'' if fault == 'unrelated-lock' else unrelated_pin)
+    project = tmp_path / 'account_access-0.8.0-py3-none-any.whl'
+    with zipfile.ZipFile(project, 'w') as archive:
+        archive.writestr('account_access/runtime-requirements.txt', old_pin if fault == 'stale-lock' else source_lock)
+    prep = {'wheels': [{'filename': old_wheel.name,
+                        'original_sha256': old_digest, 'prepared_sha256': old_digest}, unrelated],
+            'native_files': [{'path': 'unchanged-native', 'prepared_sha256': '7' * 64}]}
+    untouched_image = {'name': 'untouched', 'version': '1.0', 'sha256': '8' * 64}
+    image = {'wheels': [{'name': 'filelock', 'version': successor.FILELOCK_BEFORE,
+                         'sha256': '0' * 64 if fault == 'receipt' else old_digest}, untouched_image]}
+    before_prep, before_image = deepcopy(prep), deepcopy(image)
+    if fault == 'old-pin':
+        requirements = unrelated_pin
+    if fault is not None:
+        with pytest.raises(ValueError, match=reason):
+            successor.patch_filelock(tmp_path, wheel, project, source_lock, requirements, prep, image)
+        assert old_wheel.read_bytes() == b'old filelock wheel'
+        assert not (wheels / wheel.name).exists()
+        assert (site / 'filelock/__init__.py').read_text() == 'old'
+        assert (site / f'filelock-{successor.FILELOCK_BEFORE}.dist-info').is_dir()
+        assert prep == before_prep and image == before_image
+        return
+    assert successor.patch_filelock(tmp_path, wheel, project, source_lock, requirements, prep, image) == source_lock
+    assert not old_wheel.exists() and sha(wheels / wheel.name) == new_digest
+    assert (site / 'filelock/__init__.py').read_text() == 'patched'
+    assert not (site / f'filelock-{successor.FILELOCK_BEFORE}.dist-info').exists()
+    assert (site / 'unrelated.txt').read_text() == 'preserve'
+    assert prep['wheels'] == [{'filename': wheel.name, 'original_sha256': new_digest,
+                               'prepared_sha256': new_digest}, before_prep['wheels'][1]]
+    assert prep['native_files'] == before_prep['native_files']
+    assert prep['original_requirements_sha256'] == hashlib.sha256(source_lock).hexdigest()
+    assert image['wheels'] == [{'name': 'filelock', 'version': successor.FILELOCK_AFTER, 'sha256': new_digest},
+                               before_image['wheels'][1]]

@@ -185,6 +185,17 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var sources: [[String: Any]] = []
     var mailboxes: [[String: Any]] = []
     var harelEmailSetup: [String: Any] = [:]
+    var harelSmsSetup: [String: Any] = [:]
+    var harelSmsSender: NSTextField?
+    var harelSmsTemplate: NSTextField?
+    var harelSmsConsent: NSButton?
+    var harelSmsPrepareButton: NSButton?
+    var harelSmsJobID: String?
+    var harelSmsEpoch = 0
+    var harelSmsRevision = 0
+    var harelSmsPending = false
+    var harelSmsOwnsBusy = false
+    var harelSmsPollScheduled = false
     var harelFields: [String: NSSecureTextField] = [:]
     var harelMailbox: NSPopUpButton?
     var harelConsent: NSButton?
@@ -434,10 +445,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         clearDeviceEmailReview()
         clearAuthenticatorBatchReview()
         clearHarelSetup()
+        clearHarelSmsSetup()
         return .terminateNow
     }
 
-    func page(_ title: String, _ subtitle: String, preservingDeviceEmailReview: Bool = false, preservingHarelSetup: Bool = false) {
+    func page(_ title: String, _ subtitle: String, preservingDeviceEmailReview: Bool = false,
+              preservingHarelSetup: Bool = false, preservingHarelSmsSetup: Bool = false) {
         phonePairingAdvertiser?.stop()
         phonePairingAdvertiser = nil
         phonePairingPayload = nil
@@ -445,6 +458,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         systemApprovalProgress = nil
         if !preservingDeviceEmailReview { clearDeviceEmailReview() }
         if !preservingHarelSetup { clearHarelSetup() }
+        if !preservingHarelSmsSetup { clearHarelSmsSetup() }
         clearAuthenticatorBatchReview()
         clearBitwardenFields()
         for field in mailboxFields.values where field is NSSecureTextField { field.stringValue = "" }
@@ -1248,6 +1262,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
         mailboxes = state["mailboxes"] as? [[String: Any]] ?? []
         harelEmailSetup = state["harel_email_setup"] as? [String: Any] ?? [:]
+        harelSmsSetup = state["harel_sms_setup"] as? [String: Any] ?? [:]
         mailboxOAuth = state["mailbox_oauth"] as? [[String: Any]] ?? []
         deviceEmailSetups = state["device_email_setups"] as? [[String: Any]] ?? []
         principals = state["principals"] as? [String] ?? []
@@ -1424,6 +1439,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         page("Connect an account", "Choose a supported account and approve its reads. You only do this once.")
         primary("Import saved passwords", #selector(importPasswords))
         if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
+        action("Connect Harel with SMS", #selector(showHarelSmsSetup))
         let available = catalog.filter { entry in
             entry["id"] as? String == selectedAccount || !connected.contains { $0["account"] as? String == entry["id"] as? String }
         }
@@ -1552,6 +1568,197 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         stack.addArrangedSubview(field)
         field.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         harelFields[key] = field
+    }
+
+    func clearHarelSmsSetup(cancel: Bool = true) {
+        if harelSmsOwnsBusy { busy = false }
+        harelSmsOwnsBusy = false
+        let previous = harelSmsJobID
+        harelSmsEpoch += 1
+        harelSmsJobID = nil
+        harelSmsRevision = 0
+        harelSmsPending = false
+        harelSmsPollScheduled = false
+        harelSmsSender = nil
+        harelSmsTemplate = nil
+        harelSmsConsent = nil
+        harelSmsPrepareButton = nil
+        if cancel, let previous {
+            DispatchQueue.global(qos: .userInitiated).async {
+                _ = try? self.request("owner/harel/sms/cancel", body: ["id": previous])
+            }
+        }
+    }
+
+    @objc func showHarelSmsSetup() {
+        section = "accounts"
+        page("Connect Harel with SMS", "Connect a dedicated Android message source once, then verify a fresh automatic sign-in.")
+        if harelSmsSetup["connected"] as? Bool == true {
+            card("Harel SMS is connected", "Your saved Android source and Harel SMS account are already set up. Review accounts to check their current permissions.")
+            action("Review accounts", #selector(reopen))
+            return
+        }
+        guard harelSmsSetup["available"] as? Bool == true else {
+            card("Verify Harel email first", "Finish your Harel email setup before adding SMS. Your saved email connection supplies the registered identity and mobile number.")
+            if harelEmailSetup["available"] as? Bool == true {
+                action("Connect Harel with email", #selector(showHarelEmailSetup))
+            }
+            action("Back", #selector(backToConnections))
+            return
+        }
+        label("Sender exactly as shown on your Android phone", 14)
+        let sender = NSTextField()
+        sender.placeholderString = "Harel SMS sender"
+        sender.delegate = self
+        sender.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        stack.addArrangedSubview(sender)
+        sender.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        harelSmsSender = sender
+        label("Login message with its verification digits replaced by {code}", 14)
+        let template = NSTextField()
+        template.placeholderString = "Exact Harel login message with {code}"
+        template.delegate = self
+        template.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        stack.addArrangedSubview(template)
+        template.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        harelSmsTemplate = template
+        let consent = NSButton(checkboxWithTitle: "Allow this Harel SMS setup", target: self, action: #selector(harelSmsInputChanged))
+        stack.addArrangedSubview(consent)
+        harelSmsConsent = consent
+        label("This creates a separate pairing for Harel login messages and permits one new SMS to test automatic sign-in. Your AI receives only sign-in status. Pairing replaces the companion's current active pairing.", 14, .secondaryLabelColor)
+        harelSmsPrepareButton = primary("Prepare Harel SMS pairing", #selector(prepareHarelSms))
+        harelSmsPrepareButton?.isEnabled = false
+        action("Cancel", #selector(backToConnections))
+    }
+
+    @objc func harelSmsInputChanged() {
+        let sender = harelSmsSender?.stringValue ?? ""
+        let template = harelSmsTemplate?.stringValue ?? ""
+        harelSmsPrepareButton?.isEnabled = !busy && !sender.isEmpty && sender.utf8.count <= 200
+            && template.utf8.count <= 2000 && template.components(separatedBy: "{code}").count == 2
+            && harelSmsConsent?.state == .on
+    }
+
+    @objc func prepareHarelSms() {
+        guard harelSmsPrepareButton?.isEnabled == true, !harelSmsPending else { return }
+        let ident = String(format: "%08x", UInt32(Date().timeIntervalSince1970))
+            + String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(24))
+        harelSmsJobID = ident
+        let body: [String: Any] = ["id": ident, "sender": harelSmsSender?.stringValue ?? "",
+                                  "template": harelSmsTemplate?.stringValue ?? "", "consent": true]
+        harelSmsRequest("owner/harel/sms/prepare", body: body)
+    }
+
+    @objc func pairHarelSms() {
+        guard harelSmsJobID != nil, !harelSmsPending, !busy else { return }
+        pairPhoneSource("personal-harel-sms", harelSms: true)
+    }
+
+    @objc func startHarelSms() {
+        guard let ident = harelSmsJobID, !harelSmsPending, !busy else { return }
+        harelSmsRequest("owner/harel/sms/start", body: ["id": ident])
+    }
+
+    @objc func reviewHarelSmsPairing() {
+        guard let ident = harelSmsJobID, !harelSmsPending, !busy else { return }
+        pollHarelSms(id: ident, epoch: harelSmsEpoch)
+    }
+
+    func harelSmsRequest(_ route: String, body: [String: Any]) {
+        guard let ident = harelSmsJobID else { return }
+        let epoch = harelSmsEpoch
+        harelSmsPending = true
+        harelSmsOwnsBusy = true
+        busy = true
+        page("Setting up Harel SMS", "Keep Account Access open while this step finishes.", preservingHarelSmsSetup: true)
+        progress()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result: [String: Any]?
+            do { result = try self.request(route, body: body) }
+            catch { result = try? self.request("owner/harel/sms/check", body: ["id": ident]) }
+            DispatchQueue.main.async {
+                guard self.harelSmsJobID == ident, self.harelSmsEpoch == epoch else { return }
+                self.harelSmsPending = false
+                self.harelSmsOwnsBusy = false
+                self.busy = false
+                self.receiveHarelSms(result, id: ident, epoch: epoch)
+            }
+        }
+    }
+
+    func pollHarelSms(id: String, epoch: Int) {
+        guard harelSmsJobID == id, harelSmsEpoch == epoch, !harelSmsPollScheduled, !harelSmsPending else { return }
+        harelSmsPollScheduled = true
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 1) {
+            let result = try? self.request("owner/harel/sms/check", body: ["id": id])
+            DispatchQueue.main.async {
+                guard self.harelSmsJobID == id, self.harelSmsEpoch == epoch else { return }
+                self.harelSmsPollScheduled = false
+                guard !self.harelSmsPending else { return }
+                self.receiveHarelSms(result, id: id, epoch: epoch)
+            }
+        }
+    }
+
+    func receiveHarelSms(_ result: [String: Any]?, id: String, epoch: Int) {
+        guard harelSmsJobID == id, harelSmsEpoch == epoch, !harelSmsPending else { return }
+        guard let result, result["id"] as? String == id,
+              let revision = result["revision"] as? Int, revision > 0 else {
+            page("Check Harel SMS setup", "The response was interrupted. Review the current attempt before continuing.", preservingHarelSmsSetup: true)
+            action("Review this attempt", #selector(reviewHarelSmsPairing))
+            action("Cancel", #selector(backToConnections))
+            return
+        }
+        guard revision >= harelSmsRevision else { pollHarelSms(id: id, epoch: epoch); return }
+        harelSmsRevision = revision
+        switch result["status"] as? String {
+        case "PREPARED":
+            page("Pair Harel login messages", "Pair your Android companion, then test a new Harel SMS. Keep the companion connected on the same private Wi-Fi.", preservingHarelSmsSetup: true)
+            action("Pair Android for Harel", #selector(pairHarelSms))
+            primary("Test automatic Harel SMS", #selector(startHarelSms))
+            action("Cancel", #selector(backToConnections))
+        case "TESTING":
+            page("Testing automatic Harel SMS", "Waiting for a fresh Harel login message from your paired Android. The code is handled locally.", preservingHarelSmsSetup: true)
+            progress()
+            action("Cancel", #selector(backToConnections))
+            pollHarelSms(id: id, epoch: epoch)
+        case "COMPLETED":
+            clearHarelSmsSetup(cancel: false)
+            let finishedEpoch = harelSmsEpoch
+            harelSmsOwnsBusy = true
+            busy = true
+            page("Checking Harel SMS access", "Reading back your saved connection and permissions.", preservingHarelSmsSetup: true)
+            progress()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let state = try? self.request("owner/state")
+                DispatchQueue.main.async {
+                    guard self.harelSmsEpoch == finishedEpoch else { return }
+                    self.harelSmsOwnsBusy = false
+                    self.busy = false
+                    guard let state else {
+                        self.page("Review Harel SMS access", "Setup finished, but its saved connection could not be checked. Review accounts before trying another setup.")
+                        self.action("Review accounts", #selector(self.reopen))
+                        return
+                    }
+                    self.accept(state)
+                    self.ready()
+                    let connected = self.accounts.contains { $0["account"] as? String == "personal-harel-sms-login"
+                        && $0["connected"] as? Bool == true && $0["portable_ready"] as? Bool == true }
+                    let confirmation = connected
+                        ? "Harel SMS sign-in verified. Your separate Android source and approved status read are ready."
+                        : "Your Harel SMS access changed before setup finished. Review its connection and permissions."
+                    self.status = self.makeLabel(confirmation, 16)
+                    self.stack.insertArrangedSubview(self.status, at: 0)
+                    self.status.widthAnchor.constraint(equalTo: self.stack.widthAnchor).isActive = true
+                }
+            }
+        default:
+            page("Harel SMS needs review", "This attempt stopped before saving new access. Check your Android pairing, permissions and the exact Harel login message.", preservingHarelSmsSetup: true)
+            if result["reason"] as? String == "phone_not_paired" {
+                action("Pair Android for Harel", #selector(pairHarelSms))
+            }
+            action("Review accounts", #selector(backToConnections))
+        }
     }
 
     @objc func showHarelEmailSetup() {
@@ -1794,7 +2001,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         connections()
     }
 
-    func controlTextDidChange(_ notification: Notification) { connectionInputChanged(); harelInputChanged() }
+    func controlTextDidChange(_ notification: Notification) {
+        connectionInputChanged()
+        harelInputChanged()
+        harelSmsInputChanged()
+    }
 
     @objc func connectionInputChanged() {
         guard let permission, let username, let password else { return }
@@ -2026,6 +2237,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         card("Gmail or email", "Connect your mailbox once. Supported websites reuse that connection for fresh matching sign-in emails. A saved mailbox alone does not enable an unsupported website.")
         action("Review my email connection", #selector(showFactors))
         if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
+        action("Connect Harel with SMS", #selector(showHarelSmsSetup))
         card("SMS on Android", "Pair your phone once and approve its SMS notification permissions. Future supported logins use matching fresh messages while your phone is connected. An emulator cannot receive your real phone's SMS.")
         if androidConnectionTest["available"] as? Bool == true {
             action("Connect my Android phone", #selector(showAndroidTest))
@@ -2686,6 +2898,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         page("Verification", "Connect email, SMS or an authenticator once. Login codes stay out of your AI chat.")
         action("Set up automatic sign-in", #selector(showAutomaticSetup))
         if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
+        action("Connect Harel with SMS", #selector(showHarelSmsSetup))
         if sources.contains(where: { $0["kind"] as? String == "totp" }) {
             action("Import authenticator accounts together", #selector(readAuthenticatorBatchQR))
         }
@@ -3865,7 +4078,15 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         pairPhoneSource(id)
     }
 
-    func pairPhoneSource(_ id: String, connectionTest: Bool = false) {
+    func pairPhoneSource(_ id: String, connectionTest: Bool = false, harelSms: Bool = false) {
+        let smsEpoch = harelSmsEpoch
+        let smsID = harelSmsJobID
+        if harelSms {
+            harelSmsPending = true
+            harelSmsOwnsBusy = true
+            page("Preparing Harel SMS pairing", "Keep Account Access open while the Android pairing is prepared.", preservingHarelSmsSetup: true)
+            progress()
+        }
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -3874,9 +4095,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 result["bluetooth_service_uuid"] = discovery.uuidString.lowercased()
                 let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
                 DispatchQueue.main.async {
+                    if harelSms && (self.harelSmsEpoch != smsEpoch || self.harelSmsJobID != smsID) { return }
                     self.busy = false
+                    if harelSms {
+                        self.harelSmsPending = false
+                        self.harelSmsOwnsBusy = false
+                    }
                     if connectionTest { self.androidConnectionTest["pairing_prepared"] = true }
-                    self.page("Pair your Android phone", "Scan this QR with the Account Access companion. Keep both devices on the same private Wi-Fi. Android 15 or newer also needs Bluetooth discovery and Android's device confirmation; keep this screen open while connecting.")
+                    self.page("Pair your Android phone", "Scan this QR with the Account Access companion. Keep both devices on the same private Wi-Fi. Android 15 or newer also needs Bluetooth discovery and Android's device confirmation; keep this screen open while connecting.", preservingHarelSmsSetup: harelSms)
                     self.phonePairingPayload = String(data: data, encoding: .utf8)
                     let discoveryStatus = self.makeLabel("Preparing Bluetooth discovery…", 14, .secondaryLabelColor)
                     self.stack.addArrangedSubview(discoveryStatus)
@@ -3901,9 +4127,25 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     paste.action = #selector(self.copyPhonePairing)
                     paste.identifier = NSUserInterfaceItemIdentifier("copy-phone-pairing")
                     self.stack.addArrangedSubview(paste)
-                    self.action(connectionTest ? "Continue to connection test" : "Back", connectionTest ? #selector(self.showAndroidTest) : #selector(self.backToConnections))
+                    if harelSms {
+                        self.action("Continue to Harel SMS test", #selector(self.reviewHarelSmsPairing))
+                    } else {
+                        self.action(connectionTest ? "Continue to connection test" : "Back", connectionTest ? #selector(self.showAndroidTest) : #selector(self.backToConnections))
+                    }
                 }
-            } catch { self.fail(error, retry: #selector(self.showFactors)) }
+            } catch {
+                if harelSms {
+                    DispatchQueue.main.async {
+                        guard self.harelSmsEpoch == smsEpoch, self.harelSmsJobID == smsID else { return }
+                        self.harelSmsPending = false
+                        self.harelSmsOwnsBusy = false
+                        self.busy = false
+                        self.page("Review Harel SMS pairing", "Android pairing did not finish. Review this attempt before continuing.", preservingHarelSmsSetup: true)
+                        self.action("Review this attempt", #selector(self.reviewHarelSmsPairing))
+                        self.action("Cancel", #selector(self.backToConnections))
+                    }
+                } else { self.fail(error, retry: #selector(self.showFactors)) }
+            }
         }
     }
 

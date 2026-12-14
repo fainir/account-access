@@ -10,6 +10,8 @@ from .models import BrowserAccount, BrowserOperation, LoginFactor, LoginForm
 
 PROTOCOL = "harel-otp-v1"
 ACCOUNT = "personal-harel"
+SMS_ACCOUNT = "personal-harel-sms-login"
+PROVIDER_LOCK = "provider-login:harel"
 SOURCES = {"email": "personal-harel-email", "sms": "personal-harel-sms"}
 
 
@@ -56,7 +58,7 @@ def read(browser, account, operation, spec, *, state=None, secret_values=None,
     # Browser/broker callers already hold the account lock. Hold the existing
     # delivery locks too, preventing an overlapping email/SMS code window.
     with ExitStack() as held:
-        for key in sorted({"code-login:" + source, "code-delivery:" + channel}):
+        for key in [PROVIDER_LOCK, *sorted({"code-login:" + source, "code-delivery:" + channel})]:
             held.enter_context(browser.store.lock(key, timeout=0))
         with HarelLogin(channel, state=state) as session:
             cancelled()

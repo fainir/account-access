@@ -15,7 +15,7 @@ dependencies = [
   "playwright>=1.55,<2",
   "fastapi>=0.115,<1",
   "uvicorn>=0.35,<1",
-  "filelock>=4.2.4,<5",
+  "filelock>=4.3.0,<5",
   "pyotp>=2.9,<3",
   "onepassword-sdk==0.4.1",
   "joserfc>=1.7.6,<2",
