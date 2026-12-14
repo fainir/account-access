@@ -43,7 +43,10 @@ RELEASES = {"120": (BEFORE, AFTER, TARGET_SOURCE),
                     "8aba52dcd91e7b1fcdcebfe128a47c3e42a84167"),
             "130": ("7b1eccdab5c75cf80963ee005ecb5dca66e64041acc9f50aa65aa3dc2b8131ba",
                     "0602047f0314bd9c608bc18c8dd5acb1d9c08ebe67eb59de321bb2b51ad435a3",
-                    "dbe99a29fb8e087c6e2265b053872806fe60bcd2")}
+                    "dbe99a29fb8e087c6e2265b053872806fe60bcd2"),
+            "131": ("0602047f0314bd9c608bc18c8dd5acb1d9c08ebe67eb59de321bb2b51ad435a3",
+                    "bcb4a03861f7c9ec0f8f9ca457e1c04bf0b9a65833e532234d9ef54df1d4a84a",
+                    "38888a0b855b440b156f1421597ab78e22c3d819")}
 ORIGINAL_RECEIPT_MANIFEST = image.ORIGINAL_MANIFEST
 MARKER = "account-access-exact-installed-runtime-delta-v1"
 SUPPORT = image.SUPPORT
@@ -51,6 +54,9 @@ APPLICATION = image.APPLICATION
 OPENTELEMETRY = image.SITE + "opentelemetry"
 OPENTELEMETRY_OLD = image.SITE + "opentelemetry_api-1.45.1.dist-info"
 OPENTELEMETRY_NEW = image.SITE + "opentelemetry_api-1.45.2.dist-info"
+FILELOCK = image.SITE + "filelock"
+FILELOCK_OLD = image.SITE + "filelock-4.2.4.dist-info"
+FILELOCK_NEW = image.SITE + "filelock-4.3.0.dist-info"
 DIRECT_TREES = (
     "runtime/lib/python3.12/site-packages/account_access",
     "runtime/lib/python3.12/site-packages/account_access-0.8.0.dist-info",
@@ -60,6 +66,9 @@ DIRECT_TREES = (
     OPENTELEMETRY,
     OPENTELEMETRY_OLD,
     OPENTELEMETRY_NEW,
+    FILELOCK,
+    FILELOCK_OLD,
+    FILELOCK_NEW,
     "runtime/lib/python3.12/site-packages/joserfc",
     "runtime/lib/python3.12/site-packages/joserfc-1.7.5.dist-info",
     "runtime/lib/python3.12/site-packages/joserfc-1.7.7.dist-info",
@@ -121,12 +130,12 @@ def _units(before, after):
         owned = [name for name in changed if _below(name, path)]
         if not owned:
             continue
-        if path in {image.PACKAGE, image.DIST_INFO, OPENTELEMETRY,
+        if path in {image.PACKAGE, image.DIST_INFO, OPENTELEMETRY, FILELOCK,
                     "runtime/lib/python3.12/site-packages/joserfc"}:
             require(bool(old_rows) and bool(new_rows))
-        elif path == OPENTELEMETRY_OLD:
+        elif path in {OPENTELEMETRY_OLD, FILELOCK_OLD}:
             require(bool(old_rows) and not new_rows)
-        elif path == OPENTELEMETRY_NEW:
+        elif path in {OPENTELEMETRY_NEW, FILELOCK_NEW}:
             require(not old_rows and bool(new_rows))
         else:
             require(bool(old_rows) != bool(new_rows))

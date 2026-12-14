@@ -107,9 +107,14 @@ RELEASE130 = Release('130', '10b5e1b1790875966cf6c5bed84bf9830dd279f5aebe4d50568
     'dbe99a29fb8e087c6e2265b053872806fe60bcd2', '32c4994dfce52f8607a6acbad23a8350d94dbaef', RELEASE128.after,
     RELEASE129.base_identity, 'com.fainir.accountaccess.brokerstartupsecurity130',
     'Account-Access-Broker-Startup-Security-130', predecessor_build=128)
+RELEASE131 = Release('131', '5558850af039b0a1b190e396e6a0df4f06ea87178e242224264bdc4527bedcef',
+    RELEASE130.after, 'bcb4a03861f7c9ec0f8f9ca457e1c04bf0b9a65833e532234d9ef54df1d4a84a',
+    '38888a0b855b440b156f1421597ab78e22c3d819', '38888a0b855b440b156f1421597ab78e22c3d819', RELEASE130.after,
+    '283c045580ef723f41501a37c2b937a8e6d9ebec798b167ffbfecae4b7abefaa',
+    'com.fainir.accountaccess.harelsmssecurity131', 'Account-Access-Harel-SMS-Security-131')
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
-            '128': RELEASE128, '129': RELEASE129, '130': RELEASE130}
+            '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131}
 
 
 def require(value: bool, reason: str) -> None:
@@ -507,7 +512,7 @@ def verify_target_qualification(report, release, plan):
             and report.get('native_audit', {}).get('publisher_signatures_verified') is True
             and report.get('installed_paths_changed') is False and report.get('account_data_used') is False
             and report.get('jit_roles') == sorted(JIT_ROLES) and report.get('entitlements') == JIT)
-    elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130'}:
+    elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131'}:
         from scripts.build_jit_update_image import JIT_ROLES
         qualified = (report.get('base_manifest_sha256') == release.image_base
             and report.get('manifest_sha256') == release.after
@@ -521,6 +526,10 @@ def verify_target_qualification(report, release, plan):
             from scripts.build_owner_routes_update_image import OTEL_AFTER, OTEL_PATCHED
             qualified = (qualified and report.get('opentelemetry_api_version') == OTEL_AFTER
                 and report.get('opentelemetry_wheel_sha256') == OTEL_PATCHED)
+        if release.number == '131':
+            from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
+            qualified = (qualified and report.get('filelock_version') == FILELOCK_AFTER
+                and report.get('filelock_wheel_sha256') == FILELOCK_PATCHED)
     else:
         qualified = False
     require(common and qualified, 'target_image_qualification_mismatch')

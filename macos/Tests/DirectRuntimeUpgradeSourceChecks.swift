@@ -156,9 +156,17 @@ import Darwin
             let harelEmail = source.planSHA256 == FullImageFileOperation.harelEmailPlanSHA256
             let opentelemetrySecurity = source.planSHA256 == FullImageFileOperation.opentelemetrySecurityPlanSHA256
             let brokerStartupSecurity = source.planSHA256 == FullImageFileOperation.brokerStartupSecurityPlanSHA256
+            let harelSmsSecurity = source.planSHA256 == FullImageFileOperation.harelSmsSecurityPlanSHA256
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if opentelemetrySecurity || brokerStartupSecurity {
+            if harelSmsSecurity {
+                try require(treeCount == 5 && fixedCount == 4)
+                try require(selected.namespace.name == "Account Access Harel SMS Security")
+                try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
+                    if case .tree(let tree, _, _) = unit { return tree }
+                    return nil
+                }) == [.directProject, .directDistInfo, .filelockPackage, .filelockOldDistInfo, .filelockNewDistInfo])
+            } else if opentelemetrySecurity || brokerStartupSecurity {
                 try require(treeCount == 5 && fixedCount == 4)
                 let namespace = brokerStartupSecurity ? "Account Access Broker Startup Security" : "Account Access OpenTelemetry Security"
                 try require(selected.namespace.name == namespace)
@@ -174,6 +182,7 @@ import Darwin
                 try require(count == 20 && source.changed.count == 35 && directCount == 11)
             }
             if brokerStartupSecurity { try require(source.changed.contains("bin/AccountAccess-broker")) }
+            if harelSmsSecurity { try require(count == 20 && source.changed.count == 141 && directCount == 11) }
             try require(source.targetSourceCommit == selected.pins.targetSourceCommit)
             let stagedRows = try rows(FullImagePublicView.projection(source: source,
                 states: Array(repeating: .staged, count: count)))

@@ -23,7 +23,7 @@ def test_compiled_helper_rejects_other_sources_or_workflows(field, value):
         candidate.validate_compile_run(metadata, 'a' * 40)
 
 
-@pytest.mark.parametrize('release_number', ['122', '123', '124', '125', '126', '127', '128'])
+@pytest.mark.parametrize('release_number', ['122', '123', '124', '125', '126', '127', '128', '131'])
 @pytest.mark.parametrize('change', ['owner-source', 'broker-source', 'dependency-change', 'numeric-proof', 'image'])
 def test_owner_connection_image_requires_matching_native_source_and_unchanged_dependencies(change, release_number):
     from scripts.build_jit_update_image import JIT_ROLES
@@ -36,6 +36,12 @@ def test_owner_connection_image_requires_matching_native_source_and_unchanged_de
               'publisher_sandboxed_browser_execution': True,
               'native_audit': {'publisher_signatures_verified': True}, 'jit_roles': sorted(JIT_ROLES),
               'installed_paths_changed': False, 'account_data_used': False}
+    if release_number == '131':
+        from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
+        report.update(filelock_version=FILELOCK_AFTER, filelock_wheel_sha256=FILELOCK_PATCHED)
+        for key, invalid in [('filelock_version', '4.2.4'), ('filelock_wheel_sha256', 'f' * 64)]:
+            with pytest.raises(ValueError, match='target_image_qualification_mismatch'):
+                candidate.verify_target_qualification({**report, key: invalid}, release, {'project_wheel_sha256': 'a' * 64})
     candidate.verify_target_qualification(report, release, {'project_wheel_sha256': 'a' * 64})
     if change == 'owner-source':
         report['owner_source_commit'] = 'b' * 40
@@ -54,6 +60,7 @@ def test_owner_connection_image_requires_matching_native_source_and_unchanged_de
 @pytest.mark.parametrize('trees', [
     plan.DIRECT_TREES[-3:],
     (plan.OPENTELEMETRY, plan.OPENTELEMETRY_OLD, plan.OPENTELEMETRY_NEW),
+    (plan.FILELOCK, plan.FILELOCK_OLD, plan.FILELOCK_NEW),
 ])
 def test_security_patch_replaces_package_and_both_versioned_metadata_trees(trees):
     package, old_info, new_info = trees
@@ -69,12 +76,14 @@ def test_security_patch_replaces_package_and_both_versioned_metadata_trees(trees
     assert sorted(p for u in units for p in u['changed']) == changed
 
 
-def test_opentelemetry_update_cannot_reinstall_the_predecessor():
+@pytest.mark.parametrize(('old_info', 'new_info'), [
+    (plan.OPENTELEMETRY_OLD, plan.OPENTELEMETRY_NEW),
+    (plan.FILELOCK_OLD, plan.FILELOCK_NEW),
+])
+def test_security_update_cannot_reinstall_the_predecessor(old_info, new_info):
     directory = {'kind': 'directory', 'mode': 0o755}
-    patched = {'': directory, plan.OPENTELEMETRY_NEW: directory,
-               plan.OPENTELEMETRY_NEW + '/RECORD': file('a')}
-    vulnerable = {'': directory, plan.OPENTELEMETRY_OLD: directory,
-                  plan.OPENTELEMETRY_OLD + '/RECORD': file('b')}
+    patched = {'': directory, new_info: directory, new_info + '/RECORD': file('a')}
+    vulnerable = {'': directory, old_info: directory, old_info + '/RECORD': file('b')}
     with pytest.raises(plan.Refused):
         plan._units({'roots': {plan.SUPPORT: patched}}, {'roots': {plan.SUPPORT: vulnerable}})
 
