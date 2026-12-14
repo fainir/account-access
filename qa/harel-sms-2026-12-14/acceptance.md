@@ -23,6 +23,12 @@ The source probes the offline browser once during worker startup, so a transient
 
 A check-before-prepare regression also verifies a positive, stable terminal revision across restart; delayed prepare/start cannot issue a sign-in.
 
+## Storage handoff
+
+After the77-case recovery pass, the complete verification retry again exhausted disk space with no concurrent compilation. It ended at340 passes, one skip,109 errors and one failure; the errors are SQLite disk-I/O failures. The runner recorded committed/pushed PASS and tests FAIL. This is not a green complete CI result.
+
+System Settings > General > Storage is open for owner25. The native panel shows roughly1.7GB including reclaimable capacity, while actual filesystem free space repeatedly fell below250MiB. About289MB of old unused compiler modules was removed. The keep list protects the large workspace folders. No test/build is still running; require at least8GiB actual free space before the next broad run.
+
 ## Still unverified
 
 The new source is not installed. Real Harel email enrollment/action22 is unchanged; SMS follows it. Actual carrier SMS and the existing Google Authenticator transfer/login remain owner/device acceptance. A public example or synthetic factor is not private MFA proof. The paused Lemon Squeezy and Namecheap challenges are preserved.
