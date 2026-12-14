@@ -35,6 +35,10 @@ The follow-up check found about3.1GiB actual free space, below the8GiB minimum; 
 
 The description passed an independent same-tool fallback [quality review](quality/pr-description.md-b90f99-20261214-154449.json). The GitHub connector lacks workflow configuration listing, so a read-only CLI query supplied the current [workflow states](workflow-states.tsv):31 repository-managed workflows disabled manually, two generated security workflows active. No workflow was dispatched, rerun or enabled.
 
+## Final blocking check
+
+The third consecutive goal turn found112,652KiB (about110MiB) actual free space. No owned QA/build process remains live. System Settings > General > Storage was reopened and raised; its roughly1.6GB displayed available includes reclaimable capacity. Owner25 remains the exact storage action. No further test/build was attempted below the recorded minimum.
+
 ## Still unverified
 
 The new source is not installed. Real Harel email enrollment/action22 is unchanged; SMS follows it. Actual carrier SMS and the existing Google Authenticator transfer/login remain owner/device acceptance. A public example or synthetic factor is not private MFA proof. The paused Lemon Squeezy and Namecheap challenges are preserved.
