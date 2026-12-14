@@ -1,0 +1,33 @@
+Android login-code journey	disabled_manually	.github/workflows/android.yml
+Account Access checks	disabled_manually	.github/workflows/check.yml
+Broker repair 86 Installer acceptance	disabled_manually	.github/workflows/mac-broker-repair86-installer-review.yml
+Broker repair 87 Installer acceptance	disabled_manually	.github/workflows/mac-broker-repair87-installer-review.yml
+Broker repair 88 Installer acceptance	disabled_manually	.github/workflows/mac-broker-repair88-installer-review.yml
+Broker repair 90 Installer acceptance	disabled_manually	.github/workflows/mac-broker-repair90-installer-review.yml
+Broker repair 91 Installer acceptance	disabled_manually	.github/workflows/mac-broker-repair91-installer-review.yml
+Completed repair predecessor acceptance	disabled_manually	.github/workflows/mac-completed-repair-review.yml
+Signed component update Installer review	disabled_manually	.github/workflows/mac-component-update-review.yml
+Direct runtime root recovery Installer acceptance	disabled_manually	.github/workflows/mac-direct-runtime-recovery-review.yml
+Fresh image 80 package build and static review	disabled_manually	.github/workflows/mac-fresh-image-build-review.yml
+Fresh image 80 Installer acceptance	disabled_manually	.github/workflows/mac-fresh-image-installer-review.yml
+Fresh image 84 package build and static review	disabled_manually	.github/workflows/mac-fresh-image84-build-review.yml
+Fresh image 84 Installer acceptance	disabled_manually	.github/workflows/mac-fresh-image84-installer-review.yml
+Fresh repaired image 87 build and static review	disabled_manually	.github/workflows/mac-fresh-image87-build-review.yml
+Fresh image 89 Installer acceptance	disabled_manually	.github/workflows/mac-fresh-image89-installer-review.yml
+Fresh image 92 Installer acceptance	disabled_manually	.github/workflows/mac-fresh-image92-installer-review.yml
+Full image 79 disposable Installer acceptance	disabled_manually	.github/workflows/mac-full-image-installer-review.yml
+Full image 81 normal Installer acceptance	disabled_manually	.github/workflows/mac-full-image-normal-installer-review.yml
+Full image 82 diagnostic Installer acceptance	disabled_manually	.github/workflows/mac-full-image82-installer-review.yml
+Full image 83 volume-binding Installer acceptance	disabled_manually	.github/workflows/mac-full-image83-installer-review.yml
+Full image 84 configuration-upgrade Installer acceptance	disabled_manually	.github/workflows/mac-full-image84-installer-review.yml
+Full image 84 deadline-only Installer acceptance	disabled_manually	.github/workflows/mac-full-image85-installer-review.yml
+Installer script deadline qualification	disabled_manually	.github/workflows/mac-installer-timeout-review.yml
+Owner successor Installer acceptance	disabled_manually	.github/workflows/mac-owner-upgrade-review.yml
+Genuine publisher transport review	disabled_manually	.github/workflows/mac-publisher-transport.yml
+Mac release native qualification	disabled_manually	.github/workflows/mac-release-native-review.yml
+Mac runtime successor owner image	disabled_manually	.github/workflows/mac-runtime-owner-release.yml
+Runtime successor Installer acceptance	disabled_manually	.github/workflows/mac-runtime-upgrade-review.yml
+Mac separate-user worker acceptance	disabled_manually	.github/workflows/mac-worker.yml
+Separate-user worker acceptance	disabled_manually	.github/workflows/worker-boundary.yml
+Dependabot Updates	active	dynamic/dependabot/dependabot-updates
+Dependency Graph	active	dynamic/dependabot/update-graph

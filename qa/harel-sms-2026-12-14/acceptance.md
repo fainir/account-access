@@ -29,6 +29,12 @@ After the77-case recovery pass, the complete verification retry again exhausted 
 
 System Settings > General > Storage is open for owner25. The native panel shows roughly1.7GB including reclaimable capacity, while actual filesystem free space repeatedly fell below250MiB. About289MB of old unused compiler modules was removed. The keep list protects the large workspace folders. No test/build is still running; require at least8GiB actual free space before the next broad run.
 
+## Pull request read-back
+
+The follow-up check found about3.1GiB actual free space, below the8GiB minimum; no test/build was restarted. Existing [PR3](https://github.com/fainir/account-access/pull/3) targeted `codex/full-image-update`, so that base was preserved. It is now draft, and a separate API read-back matches the complete [prepared description](pr-description.md). Historical126 results no longer stand as current release acceptance in its body.
+
+The description passed an independent same-tool fallback [quality review](quality/pr-description.md-b90f99-20261214-154449.json). The GitHub connector lacks workflow configuration listing, so a read-only CLI query supplied the current [workflow states](workflow-states.tsv):31 repository-managed workflows disabled manually, two generated security workflows active. No workflow was dispatched, rerun or enabled.
+
 ## Still unverified
 
 The new source is not installed. Real Harel email enrollment/action22 is unchanged; SMS follows it. Actual carrier SMS and the existing Google Authenticator transfer/login remain owner/device acceptance. A public example or synthetic factor is not private MFA proof. The paused Lemon Squeezy and Namecheap challenges are preserved.

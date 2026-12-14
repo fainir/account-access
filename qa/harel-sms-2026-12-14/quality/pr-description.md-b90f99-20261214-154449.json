@@ -1,0 +1,132 @@
+{
+ "artifact": "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/pr-description.md",
+ "requirements": [
+  {
+   "requirement": "Provide the current full-scope description for existing PR3.",
+   "met": true,
+   "evidence": "The opening covers password import, reusable email, Android SMS, authenticator setup, both agents and browser recovery; the second paragraph retains protected update scope."
+  },
+  {
+   "requirement": "Clearly disclose incomplete production qualification.",
+   "met": true,
+   "evidence": "The description says the PR stays draft and that no qualified build131 image, notarized update or installed acceptance exists."
+  },
+  {
+   "requirement": "Do not use historical CI or examples as current private MFA proof.",
+   "met": true,
+   "evidence": "It explicitly says historical build126 results do not qualify current source and fixture results are not private MFA or physical-phone acceptance."
+  },
+  {
+   "requirement": "Distinguish controlled checks from installed130 and unqualified131.",
+   "met": true,
+   "evidence": "Separate bullets report77/66/87/111 controlled checks, installed130 with browser UNAVAILABLE and failed131 qualification."
+  },
+  {
+   "requirement": "Report complete CI and build failures.",
+   "met": true,
+   "evidence": "The description reports disk-exhaustion failures, including a test-only retry. Raw logs confirm failed runs at680 and340 passes; owner build reports No space left on device."
+  },
+  {
+   "requirement": "Keep private email, SMS and authenticator verification explicitly unverified.",
+   "met": true,
+   "evidence": "The final paragraph explicitly leaves native Harel email enrollment, real SMS delivery and authenticator transfer/sign-in unverified."
+  },
+  {
+   "requirement": "Preserve exact-predecessor and recovery scope.",
+   "met": true,
+   "evidence": "The second paragraph retains exact predecessor updates and prior recovery histories; READINESS D34/D37 and acceptance support the scope."
+  },
+  {
+   "requirement": "Avoid claiming all GitHub-managed security workflows are disabled.",
+   "met": true,
+   "evidence": "Wording is limited to Repository-managed Actions workflows. Current33-row read-back has31 repository workflows disabled_manually and two generated security workflows active."
+  }
+ ],
+ "criteria": [
+  {
+   "id": "answers-request",
+   "pass": true,
+   "evidence": "Covers current changes, controlled evidence, installed limitations, failed qualification and explicit private MFA gaps."
+  },
+  {
+   "id": "makes-sense",
+   "pass": true,
+   "evidence": "Reviewer can distinguish changes, passes, failures and draft reason without conversation."
+  },
+  {
+   "id": "true-and-supported",
+   "pass": true,
+   "evidence": "Raw logs confirm77/111 cases; native66 PASS groups; gateway87 with production_ready=false; current sources match installed130/browser UNAVAILABLE and unqualified131."
+  },
+  {
+   "id": "finished",
+   "pass": true,
+   "evidence": "Complete prose, four validation bullets and two evidence links, without placeholders."
+  },
+  {
+   "id": "safe-to-show",
+   "pass": true,
+   "evidence": "No secrets, private account identifiers, personal enrollment values, local paths or challenge IDs."
+  },
+  {
+   "id": "leads-with-answer",
+   "pass": true,
+   "evidence": "Opening describes native setup, approved reuse, status-only publication and recovery."
+  },
+  {
+   "id": "complete",
+   "pass": true,
+   "evidence": "Includes scope, evidence, failures and storage/local-CI/signed-install/read-back exit conditions."
+  },
+  {
+   "id": "consistent",
+   "pass": true,
+   "evidence": "Build130/candidate131, versions and four controlled counts agree with supplied sources; no incorrect cohort sums."
+  },
+  {
+   "id": "structure",
+   "pass": true,
+   "evidence": "Summary, update scope, validation/limits, draft exit conditions and readiness link."
+  },
+  {
+   "id": "plain",
+   "pass": true,
+   "evidence": "Direct statements explicitly say recovery is not installed and results are fixtures."
+  },
+  {
+   "id": "renders",
+   "pass": true,
+   "evidence": "Conventional Markdown paragraphs, four-item list and valid inline links; no special render structures."
+  },
+  {
+   "id": "check-1",
+   "pass": true,
+   "evidence": "Controlled, installed130 and failed131 boundaries are explicit."
+  },
+  {
+   "id": "check-2",
+   "pass": true,
+   "evidence": "Full CI/build and test-only retry failures disclosed; private factors unverified."
+  },
+  {
+   "id": "check-3",
+   "pass": true,
+   "evidence": "Exact-predecessor/recovery retained; workflow statement excludes two active generated services."
+  }
+ ],
+ "defects": [],
+ "unverified": [],
+ "overall": "ship",
+ "summary": "Description accurately reports current scope and incomplete qualification. Same-tool Codex fallback after Claude auth failure; verdict applies to description, not production readiness.",
+ "artifacts": [
+  "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/pr-description.md"
+ ],
+ "decision": "ship",
+ "problems": [],
+ "judge": "",
+ "artifact_sha256": "d795f637b1ae",
+ "sha256": {
+  "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/pr-description.md": "d795f637b1ae"
+ },
+ "recorded": "2026-12-14T15:44:49"
+}
