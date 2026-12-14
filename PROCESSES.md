@@ -4,11 +4,11 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Diagnosis: build130 is installed and its recovery, patched runtime and both approved launcher checks passed on November 17. Native Harel email still needs one-time owner enrollment. D35 native SMS, D36 offline browser recovery and D37 matching release are the current buildable rows.
+- Diagnosis: build130 is installed and its recovery, patched runtime and both approved launcher checks passed on November 17. Native Harel email still needs one-time owner enrollment. D35 native SMS and D36 browser recovery are source-qualified. D37 has signed packages staged for the isolated Installer journey.
 - Guiding policy: qualify source and native setup with controlled data while the existing owner email step stays staged. Live verification follows Chrome/password, Harel email, SMS, then Google Authenticator.
 - Coherent actions: implement D35 using the fixed Harel SMS adapter, existing Android relay and verified email authority. Preserve the email grant and test fresh SMS delivery after session expiry, pairing changes and cancellation. Include the newly audited filelock patch. Qualify signed delivery from actual130 after source/native checks pass.
-- Feasible because: the installed signed browser and local Python/native fixture runners are available. Native identity entry and pairing stay local. The GitHub Actions budget is $0. The storage prerequisite is complete. Recheck actual capacity before starting large test or build stages.
-- Next objective: qualify the native Harel SMS candidate and its source/refusal tests by December 15, then prepare the exact signed update. Complete real email when owner action22 is supplied.
+- Feasible because: the installed signed browser and local Python/native fixture runners are available. Native identity entry and pairing stay local. The GitHub Actions budget is $0. Local signing storage is available. The disposable macOS test needs the external drive in action26.
+- Next objective: verify the exact signed build131 update in an isolated macOS guest after action26, then accept it on the installed Mac. Complete real email when owner action22 is supplied.
 - Review by: 2026-12-15
 
 ## Processes
@@ -17,19 +17,19 @@ READINESS.md defines completion. This file assigns the work and its runners.
 |---|---|---|---|---|---|---|---|
 | P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md; qa/ordered-verification-2026-11-04/one-time-flow-verification.md | fresh sign-in reuses saved setup; real private result or a reproduced technical defect is recorded | 2026-12-14 | building |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md; READINESS.md | concrete findings fixed and exact release inputs identified | 2026-12-14 | ok |
-| P3 | Run and read local qualification | on source change | session | shared local CI wrapper; READINESS.md | exact-source local reports inspected; failures fixed; no GitHub Actions | 2026-12-14 | building |
-| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-11-17 | ok |
+| P3 | Run and read local qualification | on source change | session | shared local CI wrapper; READINESS.md | exact-source local reports inspected; failures fixed; full check passes with the fixture browser before merge; no GitHub Actions | 2026-12-14 | building |
+| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-12-14 | owner |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | /Users/nirfeinstein/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-14 | ok |
 
 ## Lanes
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
-| Ordered email then SMS | F3/F9/F4/D35/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22; D35 source can proceed |
+| Ordered email then SMS | F3/F9/F4/D35/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
-| Installed service reliability | product, P4 | session | browser health recovery, build131 security inputs and installed acceptance (D36/D37) | 1 | |
+| Installed service reliability | product, P4 | session | browser health recovery, build131 security inputs and installed acceptance (D36/D37) | 1 | action26 |
 
-Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Local CI and isolated Installer acceptance are the next release steps. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
+Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. The signed build131 packages are ready for isolated Installer acceptance after action26. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
 
