@@ -20,8 +20,16 @@ On December 15 the packaged browser reported ready and the [unchanged four-accou
 
 The first run stopped at the browser probe during heavy system load. The checker now reports failures separately and still requires both checks. Both passed with unchanged browser and task deadlines. The test used a local mailbox and simulated messages. It did not exercise the native import dialog, carrier delivery, a Mac restart or a personal second factor.
 
+## Publisher review
+
+On December 15 the installed owner executable, property list and broker matched build 130 byte for byte. Both signatures passed strict verification. The service kept the same running PID across three samples. A new Codex task returned a live authenticated Betterloop status through Claude Code. The focused release, browser and verification suite passed 236 tests.
+
+The first interactive run exited before producing a signed image. The original Terminal error was unavailable. The new [native review](../../scripts/PublisherReview.swift) follows [Apple’s alert guidance](https://developer.apple.com/design/human-interface-guidelines/alerts). The [builder](../../scripts/build_signin_update_image.py) accepts `--sign --review-window` in a local terminal. It checks the candidate against the tested copy before showing the dialog and again after approval. Cancel is the default. A missing dialog, changed checkout or unrecognized response stops the operation.
+
+Swift typechecking with warnings treated as errors passed. The [publisher decision tests](../../tests/test_publisher_review.py) and [release input tests](../../tests/test_signin_update_image.py) passed 24 cases without invoking signing. No owner approval is inferred from those results.
+
 ## Remaining acceptance
 
 Harel email needs local enrollment with the checked mailbox, followed by a fresh automatic sign-in. SMS requires the paired device, then Google Authenticator needs its own approved transfer. Passkey prompts stay with the owner. Existing private challenges remain paused.
 
-Build 132 has no Developer ID signature, notarization or installed acceptance yet. Only the local publisher can opt in to the same check with `--sign` and confirm in Terminal. That produces a signed target image only. Bind the installer to its actual signed manifest, test the update from 130 on an isolated Mac, then check the installed worker and both agents after restart. Keep the existing packages until this succeeds.
+Build 132 still needs publisher confirmation, notarization and installed acceptance. Check the signed app and public manifest under `dist/agent-signin-release132/publisher` before binding the installer to that manifest. Test the update from 130 on an isolated Mac, then check the installed worker and both agents after restart. Keep the existing packages until this succeeds.

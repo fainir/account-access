@@ -70,6 +70,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D40 | Repair the public example after SauceDemo retired its script | connector source | verified | Only two reviewed prior profiles qualify for the new script. The isolated public example returned six products on first and repeat reads. The installed profile still needs D37 and native review. [December 15 checks](qa/agent-sign-in-2026-12-15/notes.md). Serves D1/F6. | 2026-12-15 |
 | D41 | Restore both launchers after an older preview changes the connection | installed app and upgrade helper | verified | The old preview switched both launchers to demo accounts during QA. Both returned to protected 0.8.0 through native upgrade, with the original task and both live checks confirmed. New source handles repeated identical backups inside the upgrade and refuses changes on either host. Delivery remains D37. [December 15 checks](qa/agent-sign-in-2026-12-15/notes.md). Serves F6. | 2026-12-15 |
 | D42 | Test the packaged Mac sign-in and recovery fixes before publisher signing | build 132 for installed 130 | verified | [All three packaged journeys and 511 regression tests](qa/agent-sign-in-2026-12-15/build132.md) passed, including restart and both agents. The signed 131 dependency image and 130 baseline passed inventory checks. [Apple’s distribution steps](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) remain under D37. Serves D37/F6/F12. | 2026-12-15 |
+| D43 | Let the Mac publisher review build 132 without typing in Terminal | local publisher | owner | [24 checks and Swift typechecking](qa/agent-sign-in-2026-12-15/build132.md#publisher-review) cover explicit approval, cancellation, changed inputs and malformed responses. The [AppKit alert](https://developer.apple.com/documentation/appkit/nsalert) defaults to Cancel. Approval and signed read-back remain open under action 26. Serves D37/F1. | |
 
 ## Gates
 
@@ -90,7 +91,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 
 22. In the installed Account Access app, **Automatic sign-in** > **Connect Harel with email** is open with the checked mailbox selected on December 15. Enter your identity number and registered mobile locally, check **Allow this Harel email setup** and choose **Send Harel login email**. Keep the first code and any approvals inside the app. This enables F3/F9/F12.
 
-26. Later, for D37, the Mac publisher can open `dist/agent-signin-release132/Review build 132 for signing.command` and review the local Developer ID signing request in Terminal. The [checked builder](qa/agent-sign-in-2026-12-15/build132.md) signs only the candidate app on confirmation. Installer qualification, signing, notarization and isolated installation acceptance must follow before delivery. No change to the working 130 installation.
+26. For D37 and D43, review **Sign Account Access build 132?** on the Mac and click **Sign Build 132** to sign this app and its background helper with Developer ID. The [publisher review](qa/agent-sign-in-2026-12-15/build132.md#publisher-review) leaves the installed 130 unchanged. Check the signed output before preparing, signing and notarizing the installer.
 
 25. Done on December 14. Actual filesystem headroom exceeded 10 GiB. Local CI resumed, and the signed and notarized 130-to-131 update was built. [Build 131 evidence](qa/harel-sms-2026-12-14/build131.md).
 
@@ -141,7 +142,7 @@ First Android identity approval received on 31 October: the owner selected “Fi
 
 ## Release testing
 
-26. The isolated macOS install test for D37 needs sufficient disk space or a spare disposable Apple silicon Mac. A local guest is one option. This affects distribution only. Continue the agent sign-in journey on the installed release. [Package evidence](qa/harel-sms-2026-12-14/build131.md).
+27. The isolated macOS install test for D37 needs sufficient disk space or a spare disposable Apple silicon Mac. A local guest is one option. This affects distribution only. Continue the agent sign-in journey on the installed release. [Package evidence](qa/harel-sms-2026-12-14/build131.md).
 
 ## Waiting on third parties
 

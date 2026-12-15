@@ -150,6 +150,22 @@ def prepare(scratch, donor, source_app):
     return image
 
 
+def review_window():
+    """Accept only the explicit build-specific button from this checkout."""
+    source = ROOT / 'scripts/PublisherReview.swift'
+    require(source.resolve(strict=True) == source and source.is_file(), 'publisher_review_source_required')
+    command(['git', 'ls-files', '--error-unmatch', '--', source.relative_to(ROOT)], cwd=ROOT)
+    result = subprocess.run(['/usr/bin/xcrun', 'swift', str(source)], cwd=ROOT,
+                            stdin=subprocess.DEVNULL, capture_output=True,
+                            env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(Path.home()),
+                                 'LANG': 'en_US.UTF-8'})
+    if result.returncode == 2:
+        return False
+    require(result.returncode == 0 and result.stdout == b'APPROVED_ACCOUNT_ACCESS_132\n',
+            'publisher_review_failed')
+    return True
+
+
 def sign_image(image, revision):
     payload = image / SUPPORT
     app = payload / 'owner.app'
@@ -183,7 +199,10 @@ def sign_image(image, revision):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--sign', action='store_true', help='publisher only, requires local confirmation')
+    parser.add_argument('--review-window', action='store_true', help='show the publisher a native approval dialog')
     args = parser.parse_args()
+    if args.review_window and not args.sign:
+        parser.error('--review-window requires --sign')
     require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_required')
     revision = publisher_revision() if args.sign else None
     output = ROOT / 'dist/agent-signin-release132'
@@ -213,8 +232,14 @@ def main():
         stage = scratch / 'release'
         stage.mkdir(mode=0o700)
         target = prepare(stage, donor, source_app)
-        require(input('Sign the build 132 Mac app with Developer ID? Type SIGN to continue: ') == 'SIGN',
-                'publisher_cancelled')
+        if args.review_window:
+            preassembled_inventory(target, tested)
+            require(publisher_revision() == revision, 'publisher_revision_changed')
+            print('Ready for local publisher review. No signature has been applied.', flush=True)
+            approved = review_window()
+        else:
+            approved = input('Sign the build 132 Mac app with Developer ID? Type SIGN to continue: ') == 'SIGN'
+        require(approved, 'publisher_cancelled')
         preassembled_inventory(target, tested)
         require(publisher_revision() == revision, 'publisher_revision_changed')
         raw, report = sign_image(target, revision)
