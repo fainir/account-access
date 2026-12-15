@@ -28,8 +28,18 @@ The first interactive run exited before producing a signed image. The original T
 
 Swift typechecking with warnings treated as errors passed. The [publisher decision tests](../../tests/test_publisher_review.py) and [release input tests](../../tests/test_signin_update_image.py) passed 24 cases without invoking signing. No owner approval is inferred from those results.
 
+The native app review completed successfully. The job reported a signed target image. Independent inspection verified the Developer ID signatures on the owner app and background helper, the required system install flag, build 132 and the original tested wheel. All 27,552 entries under the support directory matched the public manifest and the outer package layout passed. The signed app is under `dist/agent-signin-release132/publisher`. Its [builder revision](https://github.com/fainir/account-access/commit/dc17fe8c1c400db584e97dbef3d45e13a657a4e9) predates the installer source changes. Reuse this image.
+
+## Update from build 130
+
+The [upgrade planner](../../macos/direct_runtime_upgrade_plan.py) matched 74 project Python files to the signed image. The direct native check passed 145 public changes in 20 units. The shared native probe passed all six entry guards without installed reads. The app update retains the installed 130 baseline and uses the unchanged 131 native components. A separate journal directory preserves previous recovery histories.
+
+The runtime compatibility probe passed all 72 checks without reading the installed system. The package builder matched the three native reports against 29 source inputs, the upgrade plan and the signed target qualification.
+
+The release test group passed 251 cases. An independent review confirmed the source, plan and both manifests. The [installer tests](../../tests/test_agent_signin_installer.py) reject an incorrect predecessor, mixed program identities, a changed helper, cancellation, and an app-only response used for Apple submission.
+
 ## Remaining acceptance
 
 Harel email needs local enrollment with the checked mailbox, followed by a fresh automatic sign-in. SMS requires the paired device, then Google Authenticator needs its own approved transfer. Passkey prompts stay with the owner. Existing private challenges remain paused.
 
-Build 132 still needs publisher confirmation, notarization and installed acceptance. Check the signed app and public manifest under `dist/agent-signin-release132/publisher` before binding the installer to that manifest. Test the update from 130 on an isolated Mac, then check the installed worker and both agents after restart. Keep the existing packages until this succeeds.
+Build 132 still needs separate installer approval, Apple notarization and installed acceptance. Verify the notarized package and test the update from 130 on an isolated Mac, then check the installed worker and both agents after restart. Keep the existing packages until this succeeds.

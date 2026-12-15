@@ -112,9 +112,14 @@ RELEASE131 = Release('131', '5558850af039b0a1b190e396e6a0df4f06ea87178e242224264
     '38888a0b855b440b156f1421597ab78e22c3d819', '38888a0b855b440b156f1421597ab78e22c3d819', RELEASE130.after,
     '283c045580ef723f41501a37c2b937a8e6d9ebec798b167ffbfecae4b7abefaa',
     'com.fainir.accountaccess.harelsmssecurity131', 'Account-Access-Harel-SMS-Security-131')
+RELEASE132 = Release('132', 'bc2b70c8ee5cd555272688b3255f1c78e59033d20e695aee7cdfd6947e7b9433',
+    RELEASE130.after, 'f8bfd0bbfb9f69a00db2ef766234646f26efb244dfb3cba47ef5f13884e8ea08',
+    'dce945c3acbef05dd2fbb33df15d3fc294103f3e', 'dc17fe8c1c400db584e97dbef3d45e13a657a4e9', RELEASE130.after,
+    RELEASE131.base_identity, 'com.fainir.accountaccess.agentsignin132',
+    'Account-Access-Agent-Sign-In-132', predecessor_build=130)
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
-            '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131}
+            '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132}
 
 
 def require(value: bool, reason: str) -> None:
@@ -512,11 +517,13 @@ def verify_target_qualification(report, release, plan):
             and report.get('native_audit', {}).get('publisher_signatures_verified') is True
             and report.get('installed_paths_changed') is False and report.get('account_data_used') is False
             and report.get('jit_roles') == sorted(JIT_ROLES) and report.get('entitlements') == JIT)
-    elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131'}:
+    elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131', '132'}:
         from scripts.build_jit_update_image import JIT_ROLES
+        native_source = RELEASE131.target_source if release.number == '132' else release.target_source
         qualified = (report.get('base_manifest_sha256') == release.image_base
             and report.get('manifest_sha256') == release.after
-            and report.get('owner_source_commit') == report.get('native_source_commit') == release.target_source
+            and report.get('owner_source_commit') == release.target_source
+            and report.get('native_source_commit') == native_source
             and report.get('native_dependency_bytes_unchanged') is True
             and report.get('publisher_sandboxed_browser_execution') is True
             and report.get('native_audit', {}).get('publisher_signatures_verified') is True
@@ -526,13 +533,26 @@ def verify_target_qualification(report, release, plan):
             from scripts.build_owner_routes_update_image import OTEL_AFTER, OTEL_PATCHED
             qualified = (qualified and report.get('opentelemetry_api_version') == OTEL_AFTER
                 and report.get('opentelemetry_wheel_sha256') == OTEL_PATCHED)
-        if release.number == '131':
+        if release.number == '132':
+            qualified = qualified and report.get('dependency_manifest_sha256') == RELEASE131.after
+        if release.number in {'131', '132'}:
             from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
             qualified = (qualified and report.get('filelock_version') == FILELOCK_AFTER
                 and report.get('filelock_wheel_sha256') == FILELOCK_PATCHED)
     else:
         qualified = False
     require(common and qualified, 'target_image_qualification_mismatch')
+
+
+def review_signin_installer(scripts, revision):
+    """Bind the local publisher's separate notarization decision to the staged update."""
+    from scripts.build_signin_update_image import publisher_revision, review_window
+
+    require(publisher_revision() == revision, 'publisher_revision_changed')
+    tested = public_payload_inventory(scripts)
+    require(review_window(installer=True), 'publisher_cancelled')
+    require(public_payload_inventory(scripts) == tested, 'installer_inputs_changed')
+    require(publisher_revision() == revision, 'publisher_revision_changed')
 
 
 def build(args):
@@ -612,6 +632,9 @@ def build(args):
             "-target", "arm64-apple-macos14", "-module-cache-path", output / "module-cache",
             "-framework", "Foundation", "-framework", "CryptoKit", "-framework", "Security", *paths, "-o", helper], timeout=1800)
     helper.chmod(0o755)
+    if release.number == '132':
+        print('Updater checks passed. Waiting for local installer signing and Apple submission approval.', flush=True)
+        review_signin_installer(scripts, args.source)
     command("sign-updater", ["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--identifier",
         HELPER_ID, "--sign", args.application_identity, helper], timeout=180)
     command("verify-updater-signature", ["/usr/bin/codesign", "--verify", "--strict", "-R=anchor apple generic and identifier "

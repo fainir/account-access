@@ -150,18 +150,23 @@ def prepare(scratch, donor, source_app):
     return image
 
 
-def review_window():
+def review_window(*, installer=False):
     """Accept only the explicit build-specific button from this checkout."""
     source = ROOT / 'scripts/PublisherReview.swift'
     require(source.resolve(strict=True) == source and source.is_file(), 'publisher_review_source_required')
     command(['git', 'ls-files', '--error-unmatch', '--', source.relative_to(ROOT)], cwd=ROOT)
-    result = subprocess.run(['/usr/bin/xcrun', 'swift', str(source)], cwd=ROOT,
+    argv = ['/usr/bin/xcrun', 'swift', str(source)]
+    expected = b'APPROVED_ACCOUNT_ACCESS_132\n'
+    if installer:
+        argv.append('--installer-130-to-132')
+        expected = b'APPROVED_INSTALLER_130_TO_132\n'
+    result = subprocess.run(argv, cwd=ROOT,
                             stdin=subprocess.DEVNULL, capture_output=True,
                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(Path.home()),
                                  'LANG': 'en_US.UTF-8'})
     if result.returncode == 2:
         return False
-    require(result.returncode == 0 and result.stdout == b'APPROVED_ACCOUNT_ACCESS_132\n',
+    require(result.returncode == 0 and result.stdout == expected,
             'publisher_review_failed')
     return True
 

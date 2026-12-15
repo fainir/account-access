@@ -157,11 +157,13 @@ import Darwin
             let opentelemetrySecurity = source.planSHA256 == FullImageFileOperation.opentelemetrySecurityPlanSHA256
             let brokerStartupSecurity = source.planSHA256 == FullImageFileOperation.brokerStartupSecurityPlanSHA256
             let harelSmsSecurity = source.planSHA256 == FullImageFileOperation.harelSmsSecurityPlanSHA256
+            let agentSignIn = source.planSHA256 == FullImageFileOperation.agentSignInPlanSHA256
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if harelSmsSecurity {
+            if harelSmsSecurity || agentSignIn {
                 try require(treeCount == 5 && fixedCount == 4)
-                try require(selected.namespace.name == "Account Access Harel SMS Security")
+                try require(selected.namespace.name == (agentSignIn
+                    ? "Account Access Agent Sign In" : "Account Access Harel SMS Security"))
                 try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
                     if case .tree(let tree, _, _) = unit { return tree }
                     return nil
@@ -182,7 +184,8 @@ import Darwin
                 try require(count == 20 && source.changed.count == 35 && directCount == 11)
             }
             if brokerStartupSecurity { try require(source.changed.contains("bin/AccountAccess-broker")) }
-            if harelSmsSecurity { try require(count == 20 && source.changed.count == 141 && directCount == 11) }
+            if agentSignIn { try require(count == 20 && source.changed.count == 145 && directCount == 11) }
+            else if harelSmsSecurity { try require(count == 20 && source.changed.count == 141 && directCount == 11) }
             try require(source.targetSourceCommit == selected.pins.targetSourceCommit)
             let stagedRows = try rows(FullImagePublicView.projection(source: source,
                 states: Array(repeating: .staged, count: count)))
