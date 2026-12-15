@@ -14,6 +14,8 @@ The [regression tests](../../tests/test_signin_update_image.py) cover changed in
 
 ## Packaged sign-in result
 
+The final verification of [the pushed change](https://github.com/fainir/account-access/commit/1a07fad8008ca9cb676dc04df88cccf0a01d7d83) passed **511 tests in 201.47 seconds** across 17 test files. The run covered release input checks, access rules, recovery, both agent launchers, mailbox reuse, Harel email and SMS fixtures, authenticator import and verification failures. It overlaps the earlier source CI run. The working tree was clean and the upstream revision matched.
+
 On December 15 the packaged browser reported ready and the [unchanged four-account test](../../tests/test_verification_journey.py) passed directly, after starting a new worker process and through the generated Codex and Claude Code launchers. The checker exited successfully. Each run imported a synthetic Chrome-format export and connected the example accounts once. After the provider cleared the sessions, the four reads completed with fresh password, email, SMS and authenticator sign-ins. The sources, grants and enrollment records stayed unchanged. The test checked for secret leakage in task results and the audit trail.
 
 The first run stopped at the browser probe during heavy system load. The checker now reports failures separately and still requires both checks. Both passed with unchanged browser and task deadlines. The test used a local mailbox and simulated messages. It did not exercise the native import dialog, carrier delivery, a Mac restart or a personal second factor.
