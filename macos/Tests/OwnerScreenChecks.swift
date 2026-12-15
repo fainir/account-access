@@ -418,6 +418,109 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         print("PASS: native Harel SMS requires verified email, exact filter consent and a separate test before completion")
         print("PASS: Harel SMS serializes held pairing and start, refreshes saved access and ignores stale navigation replies")
     }
+    static func setupProgressFixture(_ owner: AccountAccess) {
+        owner.accept(["environment": "mixed", "accounts": [
+            ["account": "fixture", "label": "GitHub fixture", "environment": "live", "connected": true,
+             "portable_ready": true, "saved_login_available": true, "saved_login_exportable": true,
+             "challenges": [["kind": "passkey"]]],
+            ["account": "example", "environment": "public-example", "connected": false,
+             "saved_login_exportable": true, "portable_ready": true],
+            ["account": "session", "environment": "live", "connected": true, "portable_ready": true,
+             "saved_login_available": true, "saved_login_exportable": false]],
+            "mailboxes": [["host": "imap.example.test", "connection_check": ["status": "VERIFIED"]]],
+            "harel_email_setup": ["available": true],
+            "android_connection_test": ["available": true, "pairing_prepared": true],
+            "code_sources": [
+                ["kind": "totp", "accounts": ["fixture"], "enrolled": true],
+                ["kind": "totp", "accounts": ["example"], "enrolled": true],
+                ["kind": "phone_relay", "accounts": ["fixture"], "enrolled": true]],
+            "browser_session_accounts": [["account": "fixture", "label": "GitHub fixture", "username_hint": "fixture-owner",
+                                          "fingerprint": "fictional"]]])
+    }
+
+    static func checkStatusContrast(_ labels: [NSTextField]) {
+        func luminance(_ color: NSColor) -> CGFloat {
+            let rgb = color.usingColorSpace(.sRGB)!
+            func linear(_ c: CGFloat) -> CGFloat {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(rgb.redComponent) + 0.7152 * linear(rgb.greenComponent) + 0.0722 * linear(rgb.blueComponent)
+        }
+        for style in [NSAppearance.Name.aqua, .darkAqua] {
+            NSAppearance(named: style)!.performAsCurrentDrawingAppearance {
+                let background = luminance(.controlBackgroundColor)
+                for value in ["Mailbox checked", "Owner confirmation"] {
+                    let foreground = luminance(labels.first { $0.stringValue == value }!.textColor!)
+                    let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
+                    precondition(ratio >= 4.5)
+                    print(String(format: "Status contrast %@ %@ %.2f:1", style.rawValue, value, Double(ratio)))
+                }
+            }
+        }
+        print("PASS: card status text meets 4.5:1 contrast in light and dark appearances")
+    }
+
+    static func checkSetupProgress(_ owner: AccountAccess) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        func controls() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
+        setupProgressFixture(owner)
+        owner.showAutomaticSetup()
+        checkStatusContrast(views(owner.stack).compactMap { $0 as? NSTextField })
+        let text = labels()
+        precondition(text.contains("1 saved") && text.contains("Mailbox checked"))
+        precondition(text.contains("1 linked") && text.contains("SMS source saved"))
+        precondition(text.contains { $0.contains("Transfer codes → Export codes") })
+        precondition(controls().contains { $0.title == "Review 1 account that needs attention" })
+        precondition(controls().contains { $0.title == "Import more passwords" })
+        precondition(controls().contains { $0.title == "Review SMS verification" })
+        precondition(!controls().contains { $0.title == "Connect my Android phone" })
+        let sms = controls().first { $0.title == "Connect Harel with SMS" }!
+        let smsPanel = owner.stack.arrangedSubviews.first { views($0).contains(sms) }!
+        precondition(views(smsPanel).contains { ($0 as? NSTextField)?.stringValue == "SMS on Android" })
+        let chrome = controls().filter { $0.title == "Use signed-in Chrome" }
+        precondition(chrome.count == 1 && chrome[0].identifier?.rawValue == "fixture")
+        chrome[0].performClick(nil)
+        precondition(controls().contains { $0.title == "Prepare Chrome connection" })
+        owner.fixtureSystemOwnerSelected = true
+        owner.systemOwnerReady = true
+        owner.startBrowserSession()
+        precondition(!owner.busy && owner.browserSessionChoice == nil)
+        precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
+        owner.showAutomaticSetup()
+        precondition(labels().contains("Owner confirmation") && !labels().contains { $0.contains("GitHub in Chrome") })
+        precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
+        owner.showBrowserSession(chrome[0])
+        precondition(!controls().contains { $0.title == "Prepare Chrome connection" })
+        owner.ready()
+        precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
+        owner.fixtureSystemOwnerSelected = false
+        owner.systemOwnerReady = false
+        owner.ready()
+        precondition(controls().contains { $0.title == "Use signed-in Chrome" })
+        print("PASS: protected Accounts and Automatic sign-in hide unsupported Chrome transfer and reject stale actions, while legacy review stays available")
+        owner.accounts[0]["portable_ready"] = false
+        owner.sources[0]["enrolled"] = false
+        owner.sources[2]["accounts"] = []
+        owner.mailboxes[0]["connection_check"] = ["status": "UNTESTED"]
+        owner.showAutomaticSetup()
+        precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
+        precondition(controls().contains { $0.title == "Connect my Android phone" })
+        precondition(!labels().contains { ["1 linked", "SMS source saved", "Mailbox checked"].contains($0) })
+        owner.accounts[0]["portable_ready"] = true
+        owner.browserSessionAccounts = []
+        owner.mailboxOAuth = [["environment": "personal", "publisher_configured": true,
+                               "connected": true, "renewable_access_saved": true,
+                               "mailbox_identity_verified": true, "reusable_mailbox": ["recipient": "fixture@example.test"]]]
+        owner.showAutomaticSetup()
+        precondition(labels().contains("Mailbox checked"))
+        precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
+        owner.mailboxOAuth[0]["connection_state"] = "needs_attention"
+        owner.showAutomaticSetup()
+        precondition(!labels().contains("Mailbox checked"))
+        print("PASS: automatic setup distinguishes saved passwords, checked mailboxes and linked methods, with Chrome review only for approved eligible accounts")
+    }
+
     static func main() {
         setbuf(stdout, nil)
         let legacy = Bundle.main
@@ -510,7 +613,14 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             if ProcessInfo.processInfo.environment["ACCOUNT_ACCESS_QA_NARROW"] == "1" {
                 owner.window.setContentSize(NSSize(width: 880, height: 740))
             }
-            if mode == "empty-import" {
+            if mode == "automatic-progress" || mode == "automatic-methods" {
+                owner.fixtureSystemOwnerSelected = true
+                owner.systemOwnerReady = true
+                setupProgressFixture(owner)
+                owner.showAutomaticSetup()
+                owner.window.contentView?.layoutSubtreeIfNeeded()
+                if mode == "automatic-methods", let last = owner.stack.arrangedSubviews.last { last.scrollToVisible(last.bounds) }
+            } else if mode == "empty-import" {
                 owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
             } else if mode == "harel-sms" {
                 owner.harelSmsSetup = ["available": true]
@@ -537,14 +647,23 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             NSApp.activate(ignoringOtherApps: true)
             if let output = ProcessInfo.processInfo.environment["ACCOUNT_ACCESS_QA_SNAPSHOT_OUTPUT"],
                let view = owner.window.contentView {
-                owner.window.appearance = NSAppearance(named: .aqua)
+                let dark = ProcessInfo.processInfo.environment["ACCOUNT_ACCESS_QA_DARK"] == "1"
+                owner.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 view.wantsLayer = true
-                view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                owner.window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                    view.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+                }
                 view.layoutSubtreeIfNeeded()
                 view.displayIfNeeded()
                 RunLoop.current.run(until: Date().addingTimeInterval(0.2))
                 if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
                     view.cacheDisplay(in: view.bounds, to: bitmap)
+                    // The window backing is not included in the cached content view.
+                    if dark, let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext {
+                        context.setBlendMode(.destinationOver)
+                        context.setFillColor(view.layer!.backgroundColor!)
+                        context.fill(CGRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh))
+                    }
                     try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: output))
                 }
                 owner.clearHarelSetup(cancel: false)
@@ -567,6 +686,11 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(setupButtons.contains("Review SMS verification"))
         precondition(setupViews.compactMap { ($0 as? NSTextField)?.stringValue }.contains("Owner confirmation"))
         precondition(setupViews.compactMap { ($0 as? NSTextField)?.stringValue }.contains { $0.contains("cannot import passkeys") })
+        let progressOwner = AccountAccess(fixtureRoot: fixtureRoot, session: fixtureSession,
+                                          managedAgents: blockedHelpers, ownerProfile: missingFixtureProfile)
+        progressOwner.window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 740),
+                                        styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        checkSetupProgress(progressOwner)
         owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
         setupViews = descendants(owner.stack)
         let emptyButtons = setupViews.compactMap { ($0 as? NSButton)?.title }

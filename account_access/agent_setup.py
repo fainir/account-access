@@ -394,8 +394,37 @@ def _current_skill(path, target, config, python):
     return snapshot
 
 
+def _retain_repeated_previews(home, legacy, config, python):
+    """Free an occupied upgrade slot only for a verified duplicate public skill."""
+    duplicates = []
+    for target, reviewed in legacy.items():
+        slot = target.with_name(UPGRADE_SLOT)
+        if not os.path.lexists(slot):
+            continue
+        active, payload = _skill_snapshot(target)
+        if active != reviewed:
+            raise AccessError("RETRYABLE", "client_setup_changed")
+        stamp, saved = _skill_snapshot(slot)
+        if saved != payload:
+            # Only an interrupted, fully staged upgrade may differ.
+            _current_skill(slot, target, config, python)
+            continue
+        duplicates.append((target, slot, stamp))
+    if not duplicates:
+        return
+    archive = _directories(home, ".local/share/account-access-retained-skills", create=True)
+    _checked(archive, directory=True, private=True)
+    for target, slot, stamp in duplicates:
+        if _skill_snapshot(target)[0] != legacy[target] or _skill_snapshot(slot)[0] != stamp:
+            raise AccessError("RETRYABLE", "client_setup_changed")
+        destination = archive / (target.parent.parent.name.lstrip(".") + "-" + secrets.token_hex(12))
+        _rename_directory(slot, destination)  # Exclusive. Never execute or overwrite a backup.
+        _sync_directory(archive)
+        _sync_directory(slot.parent)
+
+
 def _upgrade_skills(home, hosts, config, python, finish, codex_home):
-    """Publish only after enrollment; keep at most one credential-free backup.
+    """Publish only after enrollment; keep one credential-free backup in the slot.
 
     Atomic exchange means an interrupted alias is always either the complete
     preview skill or the complete new skill. A subsequent explicit upgrade can
@@ -415,6 +444,7 @@ def _upgrade_skills(home, hosts, config, python, finish, codex_home):
         except BlockingIOError:
             raise AccessError("RETRYABLE", "client_setup_busy") from None
         _, legacy = _preflight(home, hosts, upgrade=True, codex_home=codex_home)
+        _retain_repeated_previews(home, legacy, config, python)
         staged, published = [], []
         try:
             for target in _targets(home, hosts):

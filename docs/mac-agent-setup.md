@@ -41,6 +41,14 @@ narrow client rule use that namespace; the shared skill remains in `.agents`.
 
 ## Upgrade a preview connection
 
+Open **Account Access** from the system Applications folder. A previous preview
+in your home Applications folder can still point your AI tools at demo accounts.
+If you see only examples after opening that copy, quit it and reopen the system
+app. Choose **Upgrade AI connection** there. The app checks the protected
+connection before it changes either launcher. If the preview recreated an
+identical public backup, the new upgrader keeps the extra copy outside the
+skills folders. It stops if the backup contains unfamiliar files.
+
 A recognized preview skill shows **Upgrade AI connection**. Choose it once to
 connect both detected agents to the new protected store. The helper first
 prepares a separate capability, the native app obtains owner approval, and the

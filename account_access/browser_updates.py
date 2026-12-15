@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from .errors import AccessError
 from .models import BrowserAccount, LoginChoice, LoginFactor, origin
+from .public_demo import PUBLIC_SCRIPT_CURRENT
 
 METHOD_PAGE = "https://github.com/sessions/two-factor/webauthn"
 APP_PAGE = "https://github.com/sessions/two-factor/app"
@@ -19,7 +20,7 @@ RECOVERY_SELECTOR = '#recovery_code, input[name="recovery_code"]'
 PROFILE_HEADING = "main #public-profile-heading"
 LEGACY_PROFILE_HEADINGS = {"h1", "main h1", "#settings-frame h1", "#settings-frame h2", PROFILE_HEADING}
 PUBLIC_SCRIPT_PREDECESSOR = "https://www.saucedemo.com/assets/index-D3OxT1jE.js"
-PUBLIC_SCRIPT_CURRENT = "https://www.saucedemo.com/assets/index-DnLqFcJI.js"
+PUBLIC_SCRIPT_BUILD_130 = "https://www.saucedemo.com/assets/index-DnLqFcJI.js"
 
 
 def public_example_proposal(config, account):
@@ -33,24 +34,22 @@ def public_example_proposal(config, account):
     if any(getattr(current, name).count(PUBLIC_SCRIPT_CURRENT) != 1
            for name in ('read_resources', 'login_resources')):
         return None
-    legacy = current.model_copy(deep=True)
-    for name in ('read_resources', 'login_resources'):
-        setattr(legacy, name, [url.replace(PUBLIC_SCRIPT_CURRENT, PUBLIC_SCRIPT_PREDECESSOR)
-                              for url in getattr(legacy, name)])
-
     def shape(spec):
         value = spec.model_dump(exclude={'label'})
         for operation in value['operations'].values():
             operation.pop('description', None)
         return value
 
-    if shape(previous) != shape(legacy):
-        return None
-    updated = previous.model_copy(deep=True)
-    for name in ('read_resources', 'login_resources'):
-        setattr(updated, name, [PUBLIC_SCRIPT_CURRENT if url == PUBLIC_SCRIPT_PREDECESSOR else url
-                               for url in getattr(previous, name)])
-    return updated
+    for prior in (PUBLIC_SCRIPT_PREDECESSOR, PUBLIC_SCRIPT_BUILD_130):
+        if prior not in previous.login_resources or prior not in previous.read_resources:
+            continue
+        updated = previous.model_copy(deep=True)
+        for name in ('read_resources', 'login_resources'):
+            setattr(updated, name, [PUBLIC_SCRIPT_CURRENT if url == prior else url
+                                    for url in getattr(previous, name)])
+        if shape(updated) == shape(current):
+            return updated
+    return None
 
 
 def profile_marker_repair(previous, updated):

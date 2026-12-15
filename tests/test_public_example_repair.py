@@ -7,13 +7,13 @@ from account_access.errors import AccessError
 from account_access.public_demo import configuration
 
 
-def legacy_public(broker):
+def legacy_public(broker, prior=repair.PUBLIC_SCRIPT_PREDECESSOR):
     config = broker.store.config()
     spec = configuration().accounts['sauce-standard'].model_copy(deep=True)
     spec.label = 'Owner public example'
     spec.operations['inventory'].description = 'Read product names and prices'
     for field in ('read_resources', 'login_resources'):
-        setattr(spec, field, [url.replace(repair.PUBLIC_SCRIPT_CURRENT, repair.PUBLIC_SCRIPT_PREDECESSOR)
+        setattr(spec, field, [url.replace(repair.PUBLIC_SCRIPT_CURRENT, prior)
                               for url in getattr(spec, field)])
     config.accounts['public-example'] = spec
     broker.store.configure(config)
@@ -21,9 +21,10 @@ def legacy_public(broker):
     return config
 
 
-def test_exact_public_script_repair_preserves_credentials_reads_other_accounts_and_expiry(env):
+@pytest.mark.parametrize("prior", [repair.PUBLIC_SCRIPT_PREDECESSOR, repair.PUBLIC_SCRIPT_BUILD_130])
+def test_exact_public_script_repair_preserves_credentials_reads_other_accounts_and_expiry(env, prior):
     _, broker, _ = env
-    before = legacy_public(broker)
+    before = legacy_public(broker, prior)
     fingerprint = before.fingerprint('public-example')
     broker.store.put('credential:public-example', {'username': 'published-test-user', 'password': 'fixture'})
     with broker.store.db() as db:
@@ -35,7 +36,7 @@ def test_exact_public_script_repair_preserves_credentials_reads_other_accounts_a
     after = broker.store.config()
     for field in ('read_resources', 'login_resources'):
         assert getattr(after.accounts['public-example'], field) == [
-            repair.PUBLIC_SCRIPT_CURRENT if url == repair.PUBLIC_SCRIPT_PREDECESSOR else url
+            repair.PUBLIC_SCRIPT_CURRENT if url == prior else url
             for url in getattr(before.accounts['public-example'], field)]
     old = before.model_dump()
     new = after.model_dump()
@@ -50,6 +51,15 @@ def test_exact_public_script_repair_preserves_credentials_reads_other_accounts_a
     assert repair.view(broker.store) == []
     with pytest.raises(AccessError, match='browser_update_changed'):
         repair.apply(broker, 'public-example', fingerprint)
+
+
+def test_mismatched_example_scripts_are_never_repaired(env):
+    _, broker, _ = env
+    config = legacy_public(broker)
+    spec = config.accounts['public-example']
+    spec.read_resources = [repair.PUBLIC_SCRIPT_BUILD_130 if url == repair.PUBLIC_SCRIPT_PREDECESSOR else url
+                           for url in spec.read_resources]
+    assert repair.public_example_proposal(config, 'public-example') is None
 
 
 @pytest.mark.parametrize('change', ['origin', 'script', 'extra-resource', 'read', 'post', 'selector'])

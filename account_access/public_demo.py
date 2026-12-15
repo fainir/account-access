@@ -5,6 +5,8 @@ import re
 from .errors import AccessError
 from .models import Configuration
 
+PUBLIC_SCRIPT_CURRENT = "https://www.saucedemo.com/assets/index-_YRElQXA.js"
+
 
 def inventory_result(page, operation, account):
     """The reviewed store example returns only names/prices, never card text."""
@@ -40,7 +42,7 @@ def configuration():
     sauce = "https://www.saucedemo.com"
     internet = "https://the-internet.herokuapp.com"
     duende = "https://demo.duendesoftware.com"
-    assets = [sauce + "/assets/index-DnLqFcJI.js", sauce + "/assets/index-aSZoiKGF.css"]
+    assets = [PUBLIC_SCRIPT_CURRENT, sauce + "/assets/index-aSZoiKGF.css"]
     accounts = {}
     for handle, user in [("sauce-standard", "standard_user"), ("sauce-problem", "problem_user"),
                          ("sauce-locked", "locked_out_user")]:

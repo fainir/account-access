@@ -64,7 +64,7 @@ def reviewed_preview(home, target, data):
     require(data['scripts/access'] == launcher)
 
 
-def retain_duplicates(home, *, apply=False):
+def retain_duplicates(home, *, apply=False, retain_again=False):
     home = Path(home)
     plans = []
     for host in ('.agents', '.claude'):
@@ -80,6 +80,12 @@ def retain_duplicates(home, *, apply=False):
         content_id = hashlib.sha256(b''.join(name.encode() + b'\0' + active[name]
                                             for name in sorted(active))).hexdigest()[:16]
         destination = home / '.local/share/account-access-retained-skills' / (host[1:] + '-' + content_id)
+        if retain_again and os.path.lexists(destination):
+            # A second launch of an older preview can recreate both backups.
+            # Keep every copy, and never treat a different archive as ours.
+            _directories(home, destination.parent.relative_to(home))
+            require(_skill_snapshot(destination)[1] == active)
+            destination = destination.with_name(destination.name + '-' + str(backup.lstat().st_ino))
         require(not os.path.lexists(destination))
         plans.append((target, backup, destination, active_stamp, backup_stamp))
     if apply:
@@ -96,11 +102,14 @@ def retain_duplicates(home, *, apply=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--retain-again', action='store_true',
+                        help='Keep a second identical public backup without replacing the first.')
     args = parser.parse_args()
     if os.getuid() == 0 or os.getuid() != os.geteuid():
         parser.error('Run as the ordinary signed-in owner, without sudo.')
     try:
-        print(json.dumps(retain_duplicates(Path(pwd.getpwuid(os.getuid()).pw_dir), apply=args.apply)))
+        print(json.dumps(retain_duplicates(Path(pwd.getpwuid(os.getuid()).pw_dir),
+                                           apply=args.apply, retain_again=args.retain_again)))
     except Exception:
         print(json.dumps({'status': 'REFUSED', 'reason': 'duplicate_preview_backup_not_verified'}))
         sys.exit(1)

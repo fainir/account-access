@@ -411,6 +411,41 @@ def test_finalization_failure_restores_preview_connections(tmp_path, monkeypatch
     assert not (home / RELATIVE / "installed.json").exists()
 
 
+@pytest.mark.parametrize("change", ["identical", "different", "different_second", "unconfirmed"])
+def test_repeated_preview_upgrade_keeps_both_backups_and_existing_identity(tmp_path, monkeypatch, change):
+    from account_access.client import Client
+    home = home_at(tmp_path)
+    targets, _ = legacy_skills(home)
+    hosts = ["codex", "claude"]
+    kwargs = {"python": sys.executable, "socket": home / "new.sock"}
+    monkeypatch.setattr(Client, "request", lambda *_: {"accounts": []})
+    first = install(home, hosts, upgrade=True, **kwargs)
+    # An old app refreshes both launchers in place after the first upgrade.
+    for target in targets:
+        shutil.copytree(target.with_name(UPGRADE_SLOT), target, dirs_exist_ok=True)
+    slots = [target.with_name(UPGRADE_SLOT) for target in targets]
+    if change in {"different", "different_second"}:
+        slot = slots[1 if change == "different_second" else 0]
+        (slot / "SKILL.md").write_text("Personal instructions")
+    elif change == "unconfirmed":
+        monkeypatch.setattr(Client, "request", lambda *_: {"status": "DENIED"})
+    before = {slot.stat().st_ino: file_bytes(slot) for slot in slots}
+    active = [file_bytes(target) for target in targets]
+    assert status(home, hosts, **kwargs)["status"] == "MIGRATION_REQUIRED"
+    archives = home / ".local/share/account-access-retained-skills"
+    if change != "identical":
+        with pytest.raises(AccessError):
+            install(home, hosts, upgrade=True, **kwargs)
+        assert not archives.exists()
+        assert {slot.stat().st_ino: file_bytes(slot) for slot in slots} == before
+        assert [file_bytes(target) for target in targets] == active
+        return
+    assert install(home, hosts, upgrade=True, **kwargs)["client_id"] == first["client_id"]
+    assert status(home, hosts, **kwargs)["status"] == "INSTALLED"
+    assert {path.stat().st_ino: file_bytes(path) for path in archives.iterdir()} == before
+    assert [file_bytes(slot) for slot in slots] == active
+
+
 def test_unknown_upgrade_slot_is_preserved_without_replacing_preview(tmp_path, monkeypatch):
     from account_access.client import Client
     home = home_at(tmp_path)

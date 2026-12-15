@@ -94,6 +94,30 @@ def test_existing_retention_destination_is_never_overwritten(tmp_path, monkeypat
     assert all(target.with_name(UPGRADE_SLOT).is_dir() for target in targets)
 
 
+@pytest.mark.parametrize('modified', [False, True])
+def test_retain_again_preserves_first_archive_and_rejects_any_difference(tmp_path, modified):
+    home, targets, _ = duplicate_previews(tmp_path)
+    repair.retain_duplicates(home, apply=True)
+    root = home / '.local/share/account-access-retained-skills'
+    for target in targets:
+        shutil.copytree(target, target.with_name(UPGRADE_SLOT))
+    if modified:
+        (next(root.glob('claude-*')) / 'SKILL.md').write_text('Personal edit')
+    original = {path: (path.stat().st_ino, file_bytes(path)) for path in [*targets, *root.iterdir()]}
+    if modified:
+        with pytest.raises(ValueError):
+            repair.retain_duplicates(home, apply=True, retain_again=True)
+        assert all(target.with_name(UPGRADE_SLOT).is_dir() for target in targets)
+        assert len(list(root.iterdir())) == 2
+    else:
+        assert repair.retain_duplicates(home, retain_again=True)['duplicate_public_backups'] == 2
+        assert len(list(root.iterdir())) == 2
+        assert repair.retain_duplicates(home, apply=True, retain_again=True)['duplicate_public_backups'] == 2
+        assert len(list(root.iterdir())) == 4
+        assert all(not target.with_name(UPGRADE_SLOT).exists() for target in targets)
+    assert all((path.stat().st_ino, file_bytes(path)) == entry for path, entry in original.items())
+
+
 def test_changed_active_skill_after_validation_prevents_relocation(tmp_path, monkeypatch):
     home, targets, _ = duplicate_previews(tmp_path)
     original = repair._directories

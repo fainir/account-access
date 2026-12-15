@@ -552,6 +552,18 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         return field
     }
 
+    // The system accent colors are too light for small status text on white cards.
+    private static let successText = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.49, green: 0.90, blue: 0.65, alpha: 1)
+            : NSColor(srgbRed: 0.04, green: 0.40, blue: 0.22, alpha: 1)
+    }
+    private static let attentionText = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 1.00, green: 0.80, blue: 0.45, alpha: 1)
+            : NSColor(srgbRed: 0.55, green: 0.29, blue: 0.02, alpha: 1)
+    }
+
     @discardableResult func card(_ title: String, _ detail: String, status: String? = nil,
                                 good: Bool = true) -> NSStackView {
         let surface = SurfaceView()
@@ -565,7 +577,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let heading = NSStackView()
         heading.orientation = .horizontal
         heading.addArrangedSubview(makeLabel(title, 18, .labelColor, .semibold))
-        if let status { heading.addArrangedSubview(makeLabel(status, 13, good ? .systemGreen : .systemOrange, .medium)) }
+        if let status { heading.addArrangedSubview(makeLabel(status, 13, good ? Self.successText : Self.attentionText, .medium)) }
         body.addArrangedSubview(heading)
         let description = makeLabel(detail, 14, .secondaryLabelColor)
         body.addArrangedSubview(description)
@@ -2230,25 +2242,84 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     @objc func showAutomaticSetup() {
         guard !busy else { return }
         section = "automatic-setup"
-        page("Set up automatic sign-in", "Save your logins and connect their verification methods once. Account Access reuses them for your approved account reads.")
-        card("Passwords", "Import one password export and review all matching accounts together. Saved passwords are reused without another import. If a password changes, update it or connect a live password source.")
-        action("Import my passwords", #selector(importPasswords))
-        action("Keep passwords current", #selector(showPasswordSync))
-        card("Gmail or email", "Connect your mailbox once. Supported websites reuse that connection for fresh matching sign-in emails. A saved mailbox alone does not enable an unsupported website.")
-        action("Review my email connection", #selector(showFactors))
-        if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
-        action("Connect Harel with SMS", #selector(showHarelSmsSetup))
-        card("SMS on Android", "Pair your phone once and approve its SMS notification permissions. Future supported logins use matching fresh messages while your phone is connected. An emulator cannot receive your real phone's SMS.")
-        if androidConnectionTest["available"] as? Bool == true {
-            action("Connect my Android phone", #selector(showAndroidTest))
-        } else {
-            action("Review SMS verification", #selector(showFactors))
+        page("Set up automatic sign-in", "Connect each method once. Your AI can then use supported accounts with your permission, without seeing passwords or codes.")
+        func buttons(in panel: NSStackView, _ actions: [(String, Selector)]) {
+            let row = NSStackView()
+            row.orientation = .horizontal
+            for (title, selector) in actions {
+                row.addArrangedSubview(NSButton(title: title, target: self, action: selector))
+            }
+            panel.addArrangedSubview(row)
         }
-        card("Authenticator app", "Transfer existing authenticator keys locally, then select which website each key belongs to. Account Access generates future codes itself; you do not copy each changing code. Gmail does not connect an authenticator app.")
-        action("Import my authenticator accounts", #selector(readAuthenticatorBatchQR))
-        action("Review saved authenticators", #selector(showFactors))
-        card("Passkeys and approval prompts", "Passkeys may ask for your fingerprint, PIN or security-key touch. That approval stays with you. Account Access cannot import passkeys from a password CSV or turn an owner-presence check into unattended sign-in.", status: "Owner confirmation", good: false)
-        card("What runs automatically", "For a supported website with saved access and approved reads, your AI can request work without asking for the password or each login code. A new website, missing verification method, revoked permission or owner-presence challenge still needs setup or your approval. Reusing a connection does not grant more account access.")
+        let personal = accounts.filter { Self.isLive($0, fallback: serviceEnvironment) }
+        let attention = personal.filter { !Self.isReady($0) }.count
+        if attention > 0 {
+            action(attention == 1 ? "Review 1 account that needs attention" : "Review \(attention) accounts that need attention", #selector(showReady))
+        }
+        let saved = personal.filter { $0["saved_login_exportable"] as? Bool == true }.count
+        let passwords = card("Passwords", saved > 0
+                             ? "Account Access reuses your saved passwords. Import again to add accounts or update a changed password."
+                             : "Choose a password export from Chrome or another password manager, then select the accounts and permissions to allow.",
+                             status: saved > 0 ? "\(saved) saved" : nil)
+        buttons(in: passwords, [(saved > 0 ? "Import more passwords" : "Import my passwords", #selector(importPasswords)),
+                                ("Keep passwords current", #selector(showPasswordSync))])
+
+        let checked = serviceEnvironment != "controlled-demo" && (mailboxes.contains {
+            $0["host"] as? String != "127.0.0.1"
+                && ($0["connection_check"] as? [String: Any])?["status"] as? String == "VERIFIED"
+        } || mailboxOAuth.contains {
+            $0["environment"] as? String == "personal" && $0["publisher_configured"] as? Bool == true
+                && Self.googleMailboxState($0).identityChecked
+        })
+        let email = card("Gmail or email", checked
+                         ? "Choose your checked mailbox when connecting a website. The first sign-in tests delivery."
+                         : "Connect and check your mailbox once so supported websites can use fresh sign-in emails.",
+                         status: checked ? "Mailbox checked" : nil)
+        var emailActions = [("Review my email connection", #selector(showFactors))]
+        if harelEmailSetup["available"] as? Bool == true { emailActions.append(("Connect Harel with email", #selector(showHarelEmailSetup))) }
+        buttons(in: email, emailActions)
+
+        let linked = sources.filter {
+            $0["enrolled"] as? Bool == true && !($0["accounts"] as? [String] ?? []).isEmpty
+                && Self.verificationEnvironment($0, accounts: accounts, fallback: serviceEnvironment) == "live"
+        }
+        let smsSaved = linked.contains { ["phone_relay", "google_messages"].contains($0["kind"] as? String ?? "") }
+        let sms = card("SMS on Android", smsSaved
+                       ? "Keep your phone connected for fresh sign-in texts. Each website needs its own approved message filter."
+                       : "Pair your phone and allow notifications. Keep it connected for fresh sign-in texts. Set up Harel email before Harel SMS.",
+                       status: smsSaved ? "SMS source saved" : nil)
+        var smsActions = [(String, Selector)]()
+        if !smsSaved && androidConnectionTest["available"] as? Bool == true {
+            smsActions.append(("Connect my Android phone", #selector(showAndroidTest)))
+        } else {
+            smsActions.append(("Review SMS verification", #selector(showFactors)))
+        }
+        if harelSmsSetup["connected"] as? Bool != true {
+            smsActions.append(("Connect Harel with SMS", #selector(showHarelSmsSetup)))
+        }
+        buttons(in: sms, smsActions)
+
+        let authenticators = linked.filter { $0["kind"] as? String == "totp" }.count
+        let auth = card("Authenticator app", "Account Access generates codes for linked accounts. To add one, open Google Authenticator on your phone, choose Transfer codes → Export codes, then select all QR images from that export here. Keep them private.",
+                        status: authenticators > 0 ? "\(authenticators) linked" : nil)
+        buttons(in: auth, [("Import my authenticator accounts", #selector(readAuthenticatorBatchQR)),
+                           ("Review saved authenticators", #selector(showFactors))])
+
+        let sessions = availableBrowserSessions
+        let eligible = personal.filter { account in
+            guard let id = account["account"] as? String else { return false }
+            return sessions.contains { $0["account"] as? String == id }
+        }
+        var detail = "Approve a passkey with Touch ID, your PIN or a security key when the website asks. Account Access cannot import passkeys from a password file."
+        if !eligible.isEmpty { detail += " After signing in to GitHub in Chrome, connect that session for approved reads." }
+        let passkeys = card("Passkeys on this Mac", detail, status: "Owner confirmation", good: false)
+        for account in eligible {
+            guard let id = account["account"] as? String else { continue }
+            let title = eligible.count == 1 ? "Use signed-in Chrome" : "Use signed-in Chrome · " + (account["label"] as? String ?? id)
+            let chrome = NSButton(title: title, target: self, action: #selector(showBrowserSession))
+            chrome.identifier = NSUserInterfaceItemIdentifier(id)
+            passkeys.addArrangedSubview(chrome)
+        }
         primary("Use my connected accounts", #selector(showReady))
     }
 
@@ -2415,9 +2486,24 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         action("Back to my accounts", #selector(showReady))
     }
 
+    // The protected owner gateway does not expose browser-session/start.
+    // Recheck at each action in case the route or grant changed after rendering.
+    private var availableBrowserSessions: [[String: Any]] {
+        guard !browserSessionAccounts.isEmpty, !systemOwnerConfigured else { return [] }
+        let approved = Set(accounts.compactMap { account -> String? in
+            guard account["portable_ready"] as? Bool == true else { return nil }
+            return account["account"] as? String
+        })
+        return browserSessionAccounts.filter {
+            guard let id = $0["account"] as? String, !id.isEmpty,
+                  let fingerprint = $0["fingerprint"] as? String, !fingerprint.isEmpty else { return false }
+            return approved.contains(id)
+        }
+    }
+
     @objc func showBrowserSession(_ sender: NSButton) {
         guard let account = sender.identifier?.rawValue,
-              let choice = browserSessionAccounts.first(where: { $0["account"] as? String == account }) else { return }
+              let choice = availableBrowserSessions.first(where: { $0["account"] as? String == account }) else { return }
         browserSessionChoice = choice
         page("Use your signed-in Chrome account", "Connect an existing GitHub sign-in once, then let your AI reuse it for your approved reads.")
         card(choice["label"] as? String ?? "GitHub", "Your GitHub session cookies will be copied directly into this Mac's encrypted store. Account Access checks the signed-in username before saving. Cookies stay out of AI chat. Chrome will ask for temporary cookie and GitHub site access; the cookie permission can also cover sites already granted to this helper. The helper reads only GitHub cookies for this transfer and removes the temporary permissions afterward.")
@@ -2434,6 +2520,13 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     @objc func startBrowserSession() {
         guard let choice = browserSessionChoice, let account = choice["account"] as? String,
               let fingerprint = choice["fingerprint"] as? String else { return }
+        guard availableBrowserSessions.contains(where: {
+            $0["account"] as? String == account && $0["fingerprint"] as? String == fingerprint
+        }) else {
+            browserSessionChoice = nil
+            ready()
+            return
+        }
         let expected = browserSessionUsername.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard expected.range(of: "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$", options: .regularExpression) != nil else {
             status.stringValue = "Enter the GitHub username shown on your signed-in account."
@@ -3128,17 +3221,23 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
+    static func googleMailboxState(_ mailbox: [String: Any]) -> (connected: Bool, needsAttention: Bool, identityChecked: Bool) {
+        let needsAttention = mailbox["connection_state"] as? String == "needs_attention"
+            || (mailbox["connected"] as? Bool == true && mailbox["renewable_access_saved"] as? Bool != true)
+        let connected = mailbox["connected"] as? Bool == true
+            && mailbox["renewable_access_saved"] as? Bool == true && !needsAttention
+        let identityChecked = connected && mailbox["mailbox_identity_verified"] as? Bool == true
+            && mailbox["reusable_mailbox"] is [String: Any]
+        return (connected, needsAttention, identityChecked)
+    }
+
     func showGmailOAuthCards() {
         for mailbox in mailboxOAuth {
             guard let account = mailbox["account"] as? String else { continue }
             let ready = mailbox["publisher_configured"] as? Bool == true
-            let needsAttention = mailbox["connection_state"] as? String == "needs_attention"
-                || (mailbox["connected"] as? Bool == true && mailbox["renewable_access_saved"] as? Bool != true)
-            let connected = mailbox["connected"] as? Bool == true
-                && mailbox["renewable_access_saved"] as? Bool == true && !needsAttention
+            let (connected, needsAttention, identityChecked) = Self.googleMailboxState(mailbox)
             let recipients = (mailbox["sources"] as? [[String: Any]] ?? []).compactMap { $0["recipient"] as? String }
             let reusable = mailbox["reusable_mailbox"] as? [String: Any]
-            let identityChecked = connected && mailbox["mailbox_identity_verified"] as? Bool == true && reusable != nil
             let addresses = reusable?["recipient"] as? String ?? Array(Set(recipients)).sorted().joined(separator: ", ")
             let panel = card(addresses.isEmpty ? "Gmail" : "Gmail · " + addresses,
                              "Connect in Google's own browser page. Google grants mailbox read access; Account Access uses matching login messages for your configured websites. Website permissions stay the same."
@@ -4349,6 +4448,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         if !unclassified.isEmpty {
             label(String(unclassified.count) + " connections · source unverified", 14, .secondaryLabelColor)
         }
+        let sessions = availableBrowserSessions
         for account in accounts {
             let allowed = account["portable_ready"] as? Bool != false
             let active = account["connected"] as? Bool == true
@@ -4375,7 +4475,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 message.font = .systemFont(ofSize: 14)
                 body.addArrangedSubview(message)
             }
-            if allowed && browserSessionAccounts.contains(where: { $0["account"] as? String == account["account"] as? String }) {
+            if allowed && sessions.contains(where: { $0["account"] as? String == account["account"] as? String }) {
                 let chrome = NSButton(title: "Use signed-in Chrome", target: self, action: #selector(showBrowserSession))
                 chrome.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
                 body.addArrangedSubview(chrome)

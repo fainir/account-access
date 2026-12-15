@@ -34,6 +34,7 @@ class Broker:
         from .browser_health import BrowserHealth
         self.worker_health = WorkerHealth()
         self.browser_health = BrowserHealth()
+        self._last_job_row = 0
         self.store = store
         self.oauth = OAuth(store)
         self.codes = Codes(store, self.oauth)
@@ -265,21 +266,26 @@ class Broker:
         for step in job["steps"]:
             self.permit(principal, step["account"], step["operation"])
         blocked = job.get("blocked")
-        if job["status"] == "NEEDS_USER" and blocked and blocked.get("challenge"):
-            # Owner diagnostics can refine a pending challenge without clearing
-            # it. Show its current explanation without retrying the website or
-            # rewriting the durable task's progress.
-            current = next((item for item in self.store.pending(blocked["account"])
-                            if item["id"] == blocked["challenge"]["id"]), None)
-            if current:
+        status = job["status"]
+        if status in {"NEEDS_USER", "RUNNING"} and blocked and blocked.get("challenge"):
+            # Project current owner action even between repair and the next tick.
+            # Only the worker advances the saved task and checks the site again.
+            pending = self.store.pending(blocked["account"])
+            if pending:
+                status = "NEEDS_USER"
+                current = next((item for item in pending if item["id"] == blocked["challenge"]["id"]), pending[0])
                 blocked = {**blocked, "challenge": self.challenge_view(current)}
                 if "reason" in blocked:
                     blocked["reason"] = current["reason"]
-        result = {"status": job["status"], "task_id": job_id, "progress": len(job["completed"]),
+            else:
+                if status == "NEEDS_USER":
+                    status = "QUEUED"
+                blocked = None
+        result = {"status": status, "task_id": job_id, "progress": len(job["completed"]),
                 "total": len(job["steps"]), "results": [result_view(row) for row in job["completed"]],
                 "blocked": blocked, "untrusted_data": True}
         health = self.worker_health.view()
-        if job["status"] in {"QUEUED", "RUNNING", "RETRYABLE"} and health["status"] in {"RETRYING", "STOPPED"}:
+        if status in {"QUEUED", "RUNNING", "RETRYABLE"} and health["status"] in {"RETRYING", "STOPPED"}:
             result["background_recovery"] = health
         return result
 
@@ -288,12 +294,23 @@ class Broker:
             self.store.put("job:" + job["id"], job, db=db)
             db.execute("UPDATE jobs SET status=?,next_at=? WHERE id=?", (job["status"], next_at, job["id"]))
 
-    def advance(self, job_id):
+    def advance(self, job_id, *, scheduled=False):
         with self.store.lock("job:" + job_id, timeout=0):
+            if scheduled:
+                # Another worker may have deferred the retry since our batch scan.
+                with self.store.db() as db:
+                    due = db.execute("SELECT 1 FROM jobs WHERE id=? AND next_at<=?",
+                                     (job_id, time.time())).fetchone()
+                if not due:
+                    return
             job = self.store.get("job:" + job_id)
             if not job or job["status"] in {"COMPLETED", "DENIED", "FAILED"}:
                 return
+            blocked = job.get("blocked")
+            if scheduled and blocked and blocked.get("status") == "NEEDS_USER" and self.store.pending(blocked["account"]):
+                return
             job["status"] = "RUNNING"
+            job.pop("blocked", None)
             self.save_job(job)
             while len(job["completed"]) < len(job["steps"]):
                 step = job["steps"][len(job["completed"])]
@@ -306,7 +323,6 @@ class Broker:
                     self.save_job(job, time.time() + delay)
                     return
                 job["completed"].append(result)
-                job.pop("blocked", None)
                 job["attempts"] = 0
                 self.save_job(job)
             job["status"] = "COMPLETED"
@@ -319,15 +335,16 @@ class Broker:
         recover(self.store)
         self.tick_schedules()
         with self.store.db() as db:
-            ids = [r[0] for r in db.execute("SELECT id FROM jobs WHERE status IN ('QUEUED','RUNNING','NEEDS_USER','RETRYABLE') AND next_at<=? ORDER BY rowid LIMIT 20", (time.time(),))]
-        for job_id in ids:
+            # Rotate the bounded batch so paused sign-ins cannot monopolize it.
+            jobs = db.execute("""
+                SELECT rowid, id FROM jobs
+                WHERE status IN ('QUEUED','RUNNING','NEEDS_USER','RETRYABLE') AND next_at<=?
+                ORDER BY rowid<=?, rowid LIMIT 20
+            """, (time.time(), self._last_job_row)).fetchall()
+        for row, job_id in jobs:
+            self._last_job_row = row
             try:
-                job = self.store.get("job:" + job_id)
-                if job.get("blocked", {}).get("status") == "NEEDS_USER":
-                    # Do not keep hitting a provider while the same challenge is pending.
-                    if self.store.pending(job["blocked"]["account"]):
-                        continue
-                self.advance(job_id)
+                self.advance(job_id, scheduled=True)
             except AccessError:
                 continue
 
