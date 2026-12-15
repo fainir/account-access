@@ -38,8 +38,28 @@ The runtime compatibility probe passed all 72 checks without reading the install
 
 The release test group passed 251 cases. An independent review confirmed the source, plan and both manifests. The [installer tests](../../tests/test_agent_signin_installer.py) reject an incorrect predecessor, mixed program identities, a changed helper, cancellation, and an app-only response used for Apple submission.
 
+## Notarized update
+
+On December 15 the publisher approved signing the updater and submitting the installer to Apple in a separate local dialog. The [installer revision](https://github.com/fainir/account-access/commit/a53d09957f0647f8674408b53357496a3e0a93d8) passed the 251 release tests on the pushed commit. The signed helper refused ordinary execution. Apple returned **Accepted**, the stapled ticket validated, and a fresh Gatekeeper check with both caches disabled returned **Notarized Developer ID**. Installer parsed one selected choice for the expected update. Independent review confirmed the installed predecessor, signatures, app, wheel, plan and package digest.
+
+The local update is `dist/agent-signin-release132/Account-Access-0.8.0-build-132-update-from-130.pkg`, 6,630,306 bytes. Its SHA-256 is `be96d9ce35b046fa69ea770daeab92c8f38fc9da0e2ee34219b552b0128b2fa6`. The independent expansion matched all eight Installer resources. The Mac still reports build 130. No Installer scripts ran.
+
+## Test with the actual package contents
+
+The two installed launchers still reported four accounts including Betterloop after notarization. Neither had a Harel grant. The installed app remained on 130.
+
+On a private copy of the qualified 130 public files, each of the 20 units in the expanded package's `RuntimeUpgradePlan.json` supplied a replacement, addition or removal from `TargetImage`. Unchanged files came from 130. The complete result matched the 132 manifest, and the app passed strict signature verification. The packaged browser, the four sign-in methods, worker restart and both launchers passed with synthetic accounts.
+
+The first reverse comparison failed on the writable copy. The restart fixture starts an isolated Python subprocess without disabling bytecode. A separate import of the worker modules with `-I` produced 650 cache changes, including 610 outside the replaced trees. The same import with `-I -B` produced zero. The installed runtime is root-owned and the product launchers use `-B`. Keep release files separate from writable test copies.
+
+The second run removed write access to the 1,288 runtime directories on the clone during testing, then restored their original modes. The complete 132 manifest still matched. Reversing all 20 units restored the full 130 manifest and preserved the original support directory and app alias. This exercises public file replacement and reversal only. It cannot prove Installer or protected service recovery.
+
+During this run the [connection check](../../tests/test_verification_journey.py#L135) failed to confirm that all four jobs connected. The Mac reported a one-minute load average above 280 on eight cores after the run. The cause of that individual failure is unconfirmed.
+
+After the load eased, the unchanged test passed on a separate copy of the signed 132 runtime with all 1,288 directories protected again. The offline browser check took 17.8 seconds. Direct execution, worker restart and the two agent launchers finished in 148.1 seconds overall, with the original 30-second connection check in each mode. The result covers the local test providers. Reliability under extreme contention remains unproven.
+
 ## Remaining acceptance
 
 Harel email needs local enrollment with the checked mailbox, followed by a fresh automatic sign-in. SMS requires the paired device, then Google Authenticator needs its own approved transfer. Passkey prompts stay with the owner. Existing private challenges remain paused.
 
-Build 132 still needs separate installer approval, Apple notarization and installed acceptance. Verify the notarized package and test the update from 130 on an isolated Mac, then check the installed worker and both agents after restart. Keep the existing packages until this succeeds.
+Test the existing notarized update on an isolated Apple silicon Mac with the exact 130 installation and synthetic accounts. Check restart, saved grants, service recovery and both agents. This Mac has less than 4 GiB free and no disposable guest or external test volume. [Test environment options](../harel-sms-2026-12-14/build131.md#signed-130-to-131-update) remain unchanged. The update is for build 130 only. Clean install, same-image repair and public release remain separate.

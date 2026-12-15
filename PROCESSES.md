@@ -7,7 +7,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Both installed launchers confirmed live Betterloop access on December 15. The next private test is Harel email with the existing checked mailbox.
 - Open the signed app by its full path. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
 - Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
-- Test the embedded wheel through both agents before publisher signing. [Build 132](qa/agent-sign-in-2026-12-15/build132.md) uses the signed 131 dependencies and targets the installed 130 baseline. Keep installer testing separate. The GitHub Actions budget is $0.
+- Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.
 - Review by 2026-12-16.
 
 ## Processes
@@ -26,9 +26,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 |---|---|---|---|---|---|
 | Ordered email then SMS | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
-| Installed service reliability | product, P4 | session | browser health recovery, build131 security inputs and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
+| Installed service reliability | product, P4 | session | browser health recovery, the notarized build 132 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
 
-Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. The signed build 131 packages predate the D38 to D41 changes. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
+Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Reuse the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) for the next isolated Installer test. The 131 packages predate the current product changes. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
 
