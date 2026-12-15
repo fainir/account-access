@@ -1,0 +1,232 @@
+"""Check build 132 against the installed 130 baseline using 131's sealed dependencies.
+
+By default run only offline acceptance on a private disposable copy. A publisher
+can opt in at a local terminal to sign just the changed owner app. This step
+neither authorizes an installer nor submits anything for notarization.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+from account_access.package_manifest import build as manifest, inventory_digest
+from account_access.system_provision import signature
+from macos.payload_audit import audit_payload
+from macos.system_package import preassembled_inventory
+from scripts.build_direct_runtime_target_image import replace_project_wheel, update_derived_metadata
+from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131
+from scripts.build_jit_update_image import IDENTITY, JIT_ROLES, SUPPORT, require, sha
+from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED, OFFLINE_BROWSER_PROBE
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROGRAM = 'dce945c3acbef05dd2fbb33df15d3fc294103f3e'
+WHEEL = '7c1aa097ad0f8d253ffcb617a133ca5bed7404e85e84c1996cb944daa84ac4c2'
+OWNER = '76ae98bc6e0ce8f95b021a6fce184aaf610cfab16973101298f54b9f2794d8ff'
+IDENTIFIER = 'com.fainir.accountaccess'
+
+# Load the test decorator separately. No development package directory is on
+# the search path while importing the product, running it or starting clients.
+JOURNEY = """
+from importlib.metadata import version
+from pathlib import Path
+import runpy, sys
+import account_access, httpx2, uvicorn
+
+runtime, fixture, test_deps = map(Path, sys.argv[1:])
+assert __debug__ and Path(sys.executable).resolve().is_relative_to(runtime)
+for module in (account_access, httpx2, uvicorn):
+    assert Path(module.__file__).resolve().is_relative_to(runtime)
+assert version('filelock') == '4.3.0' and version('opentelemetry-api') == '1.45.2'
+sys.path.append(str(test_deps))
+import pytest
+sys.path.pop()
+run = runpy.run_path(str(fixture))['test_owner_import_and_three_verification_channels_complete_one_task']
+for mode in ('direct', 'restart', 'launchers'):
+    run(mode)
+    print(mode, flush=True)
+"""
+
+
+def checked_image(root, receipt, expected):
+    require(root.resolve(strict=True) == root and root.is_relative_to(ROOT / 'dist'),
+            'public_build_copy_required')
+    require(receipt.resolve(strict=True) == receipt and receipt.is_relative_to(ROOT / 'dist')
+            and receipt.is_file() and receipt.stat().st_size < 8_000_000, 'public_manifest_required')
+    raw = receipt.read_bytes()
+    require(hashlib.sha256(raw).hexdigest() == expected, 'qualified_image_mismatch')
+    preassembled_inventory(root, raw)
+
+
+def publisher_revision():
+    require(sys.stdin.isatty() and sys.stdout.isatty(), 'publisher_terminal_required')
+    command(['git', 'ls-files', '--error-unmatch', '--', Path(__file__).resolve().relative_to(ROOT)], cwd=ROOT)
+    require(not command(['git', 'status', '--porcelain'], cwd=ROOT).stdout, 'clean_tree_required')
+    return command(['git', 'rev-parse', 'HEAD'], cwd=ROOT).stdout.decode().strip()
+
+
+def checked_app(app):
+    require(app.resolve(strict=True) == app and inventory_digest(app) == OWNER,
+            'unreviewed_signin_app')
+    info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+    wheel = app / 'Contents/Resources/account_access.whl'
+    require(info.get('CFBundleVersion') == '132' and info.get('CFBundleIdentifier') == IDENTIFIER
+            and info.get('AccountAccessSystemInstallationRequired') is True
+            and info.get('AccountAccessWheelSHA256') == WHEEL == sha(wheel),
+            'unbound_signin_app')
+    command(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', app])
+    for name in ('AccountAccess', 'AccountAccessBackground'):
+        result = command(['/usr/bin/lipo', '-archs', app / 'Contents/MacOS' / name])
+        require(set(result.stdout.split()) == {b'x86_64', b'arm64'}, 'universal_owner_required')
+    return wheel
+
+
+def command(argv, timeout=180, **kwargs):
+    result = subprocess.run(list(map(str, argv)), capture_output=True, timeout=timeout, **kwargs)
+    if result.returncode and argv[-1] == OFFLINE_BROWSER_PROBE:
+        raise ValueError('packaged_browser_probe_failed')
+    if result.returncode and JOURNEY in argv:
+        # Never display an assertion's contents, even with synthetic accounts.
+        lines = re.findall(rb'test_verification_journey\.py", line ([0-9]+)', result.stderr)
+        line = lines[-1].decode() if lines else 'startup'
+        raise ValueError('packaged_signin_failed_at_' + line)
+    require(result.returncode == 0, 'candidate_check_failed:' + Path(argv[0]).name)
+    return result
+
+
+def check_runtime(payload, scratch):
+    import pytest
+
+    runtime = payload / 'runtime'
+    home = scratch / 'home'
+    home.mkdir(mode=0o700)
+    env = {'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(home), 'LANG': 'en_US.UTF-8',
+           'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')}
+    python = [runtime / 'bin/python', '-I', '-B', '-c']
+    failures = []
+    try:
+        probe = command([*python, OFFLINE_BROWSER_PROBE], env=env, cwd=home, timeout=75)
+        require(probe.stdout.strip() == b'SIGNED_OFFLINE_BROWSER_READY', 'browser_unavailable')
+        print('Packaged offline browser ready.', flush=True)
+    except (ValueError, subprocess.TimeoutExpired) as error:
+        failures.append(str(error) if isinstance(error, ValueError) else 'browser_timeout')
+    try:
+        result = command([*python, JOURNEY, runtime, ROOT / 'tests/test_verification_journey.py',
+                          Path(pytest.__file__).resolve().parents[1]], env=env, cwd=home, timeout=300)
+        require(result.stdout.splitlines() == [b'direct', b'restart', b'launchers'],
+                'incomplete_packaged_journey')
+        print('Passed packaged sign-in, restart and both agent launchers with synthetic accounts.', flush=True)
+    except (ValueError, subprocess.TimeoutExpired) as error:
+        failures.append(str(error) if isinstance(error, ValueError) else 'journey_timeout')
+    if failures:
+        raise ValueError(', '.join(failures))
+
+
+def prepare(scratch, donor, source_app):
+    image = scratch / 'image'
+    command(['/bin/cp', '-cRp', donor, image], timeout=360)
+    checked_image(image, donor.parent / 'target-manifest.json', RELEASE131.after)
+    payload = image / SUPPORT
+    for role in ('broker', 'bootstrap', 'installerverify'):
+        peer = signature(payload / 'bin' / ('AccountAccess-' + role), IDENTIFIER + '.' + role)
+        require(peer['team'] == 'WBULD6N4NQ', 'unexpected_native_publisher')
+    app = payload / 'owner.app'
+    app.rename(scratch / 'previous.app')
+    shutil.copytree(source_app, app, symlinks=True)
+    wheel = scratch / 'account_access-0.8.0-py3-none-any.whl'
+    shutil.copyfile(checked_app(app), wheel)
+    require(sha(wheel) == WHEEL, 'candidate_wheel_changed')
+    replace_project_wheel(payload / 'runtime', wheel, payload / 'wheels')
+    update_derived_metadata(payload, WHEEL)
+    return image
+
+
+def sign_image(image, revision):
+    payload = image / SUPPORT
+    app = payload / 'owner.app'
+    checked_app(app)
+    sign = ['/usr/bin/codesign', '--force', '--options', 'runtime', '--timestamp', '--sign', IDENTITY]
+    command([*sign, '--identifier', IDENTIFIER + '.background', app / 'Contents/MacOS/AccountAccessBackground'])
+    command([*sign, app])
+    command(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', app])
+    identity_path = payload / 'package-identity.json'
+    identity = json.loads(identity_path.read_bytes())
+    owner = signature(app, IDENTIFIER)
+    require(owner['team'] == 'WBULD6N4NQ', 'unexpected_owner_publisher')
+    identity['signatures']['owner'] = owner
+    identity_path.write_text(json.dumps(identity, sort_keys=True) + '\n')
+    audit = audit_payload([app, payload / 'python', payload / 'runtime', payload / 'browsers', payload / 'bin'],
+                          sorted((payload / 'wheels').glob('*.whl')), 'arm64', command, development=False)
+    require(audit['publisher_signatures_verified'] is True, 'publisher_audit_failed')
+    raw = manifest(image, '0.8.0', 'arm64')
+    report = dict(status='TARGET_IMAGE_QUALIFIED', owner_app_build=132, source_image_build=130,
+                  base_manifest_sha256=RELEASE130.after, dependency_manifest_sha256=RELEASE131.after,
+                  manifest_sha256=hashlib.sha256(raw).hexdigest(), builder_commit=revision,
+                  target_source_commit=PROGRAM, owner_source_commit=PROGRAM,
+                  native_source_commit=RELEASE131.target_source, project_wheel_sha256=WHEEL,
+                  filelock_version=FILELOCK_AFTER, filelock_wheel_sha256=FILELOCK_PATCHED,
+                  native_audit=audit, native_dependency_bytes_unchanged=True, jit_roles=sorted(JIT_ROLES),
+                  publisher_sandboxed_browser_execution=True, installed_paths_changed=False,
+                  account_data_used=False)
+    return raw, report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sign', action='store_true', help='publisher only, requires local confirmation')
+    args = parser.parse_args()
+    require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_required')
+    revision = publisher_revision() if args.sign else None
+    output = ROOT / 'dist/agent-signin-release132'
+    require(output.resolve(strict=True) == output and output.stat().st_uid == os.getuid()
+            and stat.S_IMODE(output.stat().st_mode) == 0o700, 'private_build_directory_required')
+    previous = ROOT / 'dist/harel-sms-release131'
+    source_app = output / 'candidate/Account Access.app'
+    checked_app(source_app)
+    checked_image(previous / 'base-image', previous / 'base-manifest.json', RELEASE130.after)
+    donor = previous / 'target-image'
+    checked_image(donor, previous / 'target-manifest.json', RELEASE131.after)
+    print('Verified the build 130 baseline and build 131 dependency image.', flush=True)
+    require(subprocess.run(['git', 'diff', '--quiet', PROGRAM, '--', 'account_access', 'macos',
+                            'tests/test_verification_journey.py'], cwd=ROOT).returncode == 0,
+            'unexpected_program_changes')
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        scratch = Path(temporary)
+        image = prepare(scratch, donor, source_app)
+        tested = manifest(image, '0.8.0', 'arm64') if args.sign else None
+        print('Checking the packaged browser and sign-in methods.', flush=True)
+        check_runtime(image / SUPPORT, scratch)
+        if not args.sign:
+            return
+        destination = output / 'publisher'
+        require(not os.path.lexists(destination), 'publisher_output_exists')
+        # Test subprocesses may have written bytecode. Never sign the exercised copy.
+        stage = scratch / 'release'
+        stage.mkdir(mode=0o700)
+        target = prepare(stage, donor, source_app)
+        require(input('Sign the build 132 Mac app with Developer ID? Type SIGN to continue: ') == 'SIGN',
+                'publisher_cancelled')
+        preassembled_inventory(target, tested)
+        require(publisher_revision() == revision, 'publisher_revision_changed')
+        raw, report = sign_image(target, revision)
+        result = scratch / 'verified'
+        result.mkdir(mode=0o700)
+        target.rename(result / 'target-image')
+        (result / 'target-manifest.json').write_bytes(raw)
+        (result / 'target-qualification.json').write_text(json.dumps(report, sort_keys=True, indent=2) + '\n')
+        require(not os.path.lexists(destination), 'publisher_output_exists')
+        result.rename(destination)
+        print('Signed target image verified. Installer preparation and notarization are separate.')
+
+
+if __name__ == '__main__':
+    main()

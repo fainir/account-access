@@ -138,6 +138,10 @@ def update_derived_metadata(payload: Path, project_sha256: str) -> None:
     require(type(project) is dict and project.get("filename") == f"account_access-{VERSION}-py3-none-any.whl",
             "runtime_project_wheel_receipt_invalid")
     project["sha256"] = project_sha256
+    # Older packages hash only the dependency block, which is unchanged.
+    previous_pin = hashlib.sha256(raw).hexdigest()
+    if prep.get("prepared_requirements_sha256") == previous_pin:
+        prep["prepared_requirements_sha256"] = sha(requirements)
     prep_path.write_text(json.dumps(prep, sort_keys=True, indent=2) + "\n")
 
     runtime = payload / "runtime"
@@ -148,6 +152,8 @@ def update_derived_metadata(payload: Path, project_sha256: str) -> None:
     matches = [row for row in rows if type(row) is dict and row.get("name") == "account-access"]
     require(len(matches) == 1 and matches[0].get("version") == VERSION, "runtime_project_wheel_inventory_invalid")
     matches[0]["sha256"] = project_sha256
+    if image.get("requirements_sha256") == previous_pin:
+        image["requirements_sha256"] = sha(requirements)
     image["runtime_sha256"] = tree_digest(runtime)
     image["runtime_manifest_sha256"] = inventory_digest(runtime)
     image_path.write_text(json.dumps(image, sort_keys=True, indent=2) + "\n")

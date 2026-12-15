@@ -69,6 +69,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D39 | Show saved setup and explain which steps still require the owner | Mac setup source | verified | 69 native groups and both architecture checks pass. The protected app hides unavailable Chrome session transfer and retains password import. Setup explains [Google Authenticator transfer](https://support.google.com/accounts/answer/1066447) and [passkey presence](https://www.w3.org/TR/webauthn-3/). Delivery remains D37. [December 15 checks](qa/agent-sign-in-2026-12-15/notes.md). Serves F12. | 2026-12-15 |
 | D40 | Repair the public example after SauceDemo retired its script | connector source | verified | Only two reviewed prior profiles qualify for the new script. The isolated public example returned six products on first and repeat reads. The installed profile still needs D37 and native review. [December 15 checks](qa/agent-sign-in-2026-12-15/notes.md). Serves D1/F6. | 2026-12-15 |
 | D41 | Restore both launchers after an older preview changes the connection | installed app and upgrade helper | verified | The old preview switched both launchers to demo accounts during QA. Both returned to protected 0.8.0 through native upgrade, with the original task and both live checks confirmed. New source handles repeated identical backups inside the upgrade and refuses changes on either host. Delivery remains D37. [December 15 checks](qa/agent-sign-in-2026-12-15/notes.md). Serves F6. | 2026-12-15 |
+| D42 | Test the packaged Mac sign-in and recovery fixes before publisher signing | build 132 for installed 130 | verified | The [packaged browser and all three synthetic journeys](qa/agent-sign-in-2026-12-15/build132.md) passed using the app’s embedded wheel, including restart and both agents. The signed 131 dependency image and 130 baseline passed inventory checks. [Apple’s distribution steps](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) remain under D37. Serves D37/F6/F12. | 2026-12-15 |
 
 ## Gates
 
@@ -88,6 +89,8 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 ## Owner actions
 
 22. In the installed Account Access app, **Automatic sign-in** > **Connect Harel with email** is open with the checked mailbox selected on December 15. Enter your identity number and registered mobile locally, check **Allow this Harel email setup** and choose **Send Harel login email**. Keep the first code and any approvals inside the app. This enables F3/F9/F12.
+
+26. Later, for D37, the Mac publisher can review and confirm the local build 132 Developer ID signing request in Terminal. The [checked builder](qa/agent-sign-in-2026-12-15/build132.md) signs only the candidate app when invoked with `--sign`. Installer qualification, signing, notarization and isolated installation acceptance must follow before delivery. No change to the working 130 installation.
 
 25. Done on December 14. Actual filesystem headroom exceeded 10 GiB. Local CI resumed, and the signed and notarized 130-to-131 update was built. [Build 131 evidence](qa/harel-sms-2026-12-14/build131.md).
 
@@ -146,7 +149,7 @@ Apple accepted both build130 packages. Their stapled copies pass Gatekeeper. The
 
 ## Next run
 
-Use the installed app for personal enrollment. Keep PR3 in draft while distribution acceptance remains open.
+Use the installed 130 app for personal enrollment. Keep PR3 in draft. On publisher action 26, bind the 130-to-132 installer to the actual signed image and check D37 before release. Never substitute 131 for the tested program.
 
 1. Chrome import and both installed launcher checks passed on build 130. On December 15, both launchers also shared one completed live Betterloop task. [Current acceptance](qa/agent-sign-in-2026-12-15/notes.md).
 2. Complete staged native Harel email enrollment/action22. Use the checked mailbox without asking for its password. Keep identity/mobile/first code local; preserve UID/arrival/profile/attempt binding, exact redacted pattern review and separate automatic second-email approval. Real Harel email is unverified; no Harel grant exists yet.
@@ -156,7 +159,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-15 - Restored both live clients after opening the older preview and reconfirmed Betterloop. Full local CI passed with 5,239 Python tests and five skips. Controlled password, email, SMS and authenticator sign-ins passed. Harel setup is open for action 22. [December 15 checks](qa/agent-sign-in-2026-12-15/notes.md).
+- 2026-12-15 - Restored both launchers and confirmed a shared live Betterloop task on 130. [Full local CI](qa/agent-sign-in-2026-12-15/notes.md) passed 5,239 Python tests with five skips. The [132 package check](qa/agent-sign-in-2026-12-15/build132.md) passed controlled password, email, SMS and authenticator sign-ins. Harel is next under action 22.
 - 2026-12-14 - Storage action25 cleared. The signed and notarized build131 update from130 and the fresh installer passed package checks. Full Python qualification ran with one browser-environment failure that passed its isolated rerun. All native source stages passed. The isolated Installer test remains open. [Evidence](qa/harel-sms-2026-12-14/build131.md).
 - 2026-12-14 - Follow-up finds3.1GiB free, below the recorded8GiB prerequisite; no jobs restarted. Existing PR3 now has current qualification limits and is draft, with an independently checked body and matching API read-back. Owner25 is unchanged. [Evidence](qa/harel-sms-2026-12-14/acceptance.md#pull-request-read-back).
 - 2026-12-14 - Reviewed source is committed/pushed;77 affected regression cases,66 native groups and87 gateway checks pass. The second full-suite attempt and universal builds failed with disk exhaustion. Storage is staged as owner25; no jobs remain running. [Evidence](qa/harel-sms-2026-12-14/acceptance.md).

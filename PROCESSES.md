@@ -7,7 +7,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Both installed launchers confirmed live Betterloop access on December 15. The next private test is Harel email with the existing checked mailbox.
 - Open the signed app by its full path. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
 - Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
-- Installer testing is a separate release step. Keep the signed 131 packages for reference and account for newer source changes when qualifying the next delivery. The GitHub Actions budget is $0.
+- Test the embedded wheel through both agents before publisher signing. [Build 132](qa/agent-sign-in-2026-12-15/build132.md) uses the signed 131 dependencies and targets the installed 130 baseline. Keep installer testing separate. The GitHub Actions budget is $0.
 - Review by 2026-12-16.
 
 ## Processes
