@@ -15,7 +15,15 @@ The installed **Connect Harel with email** screen selected the existing checked 
 - [Upgrade checks](../../tests/test_agent_setup.py) reproduced the failure when both preview backups already existed. The updated native upgrade helper retains identical public copies outside discovery only after confirming the protected client. Four cases pass, including refusal for changed backups on either host and an unconfirmed connection. The [maintenance path](../../tests/test_retain_duplicate_preview_skills.py) also preserves older copies.
 - The Mac setup screen shows saved passwords, checked email and linked methods. A review found a Chrome session-transfer button pointing to an unavailable protected route. Both screens now hide it on protected installations and recheck before use. The [first screen](automatic-progress-880.png) and [remaining methods](automatic-methods-880.png) use synthetic data. Chrome password import is independent of session transfer.
 
-## Local verification
+## Full local CI
+
+The full run of `bash scripts/ci-local.sh` on [dce945c](https://github.com/fainir/account-access/commit/dce945c3acbef05dd2fbb33df15d3fc294103f3e) finished with **zero failed stages**. The existing fixture browser directory supplied both full Chromium and its headless shell. No GitHub Actions ran. Logs are under `dist/local-ci-20261215T114911Z` on the build Mac.
+
+- Python reported **5,239 passed, 5 skipped**. The separate commit check confirmed 105 tests, a clean worktree and the pushed revision.
+- Both architectures passed. All 69 owner UI and 87 gateway checks passed, along with the desktop channel, browser bridge, mailbox callback, startup and update probes. The gateway used test peers. The updater probes reported no installed reads.
+- The dependency audit, pins, lint and Python build passed. The default branch's 31 open alerts covered filelock and opentelemetry-api. The tested branch pins their patched versions 4.3.0 and 1.45.2. The installed service still needs the filelock update.
+
+## Focused verification
 
 The following runs overlap. Counts are reported separately.
 
@@ -28,7 +36,7 @@ The following runs overlap. Counts are reported separately.
 | Agent setup, public backup handling, session guidance, managed client, launcher restrictions and installation | 205 passed, including four repeated-preview scenarios |
 | Mac setup | 69 native groups passed, including light and dark status text contrast. The arm64 and x86_64 typechecks passed. |
 
-An earlier broad test run had setup errors. A later run stopped after 273 passes when the SMS revocation fixture timed out. The affected groups passed in the separate runs above without relaxing deadlines. Ruff passed for the Python packages, scripts and tests. The local CI input check confirmed 30 workflows with no automatic triggers. These are focused checks. The full release suite on this revision and actual Installer qualification remain open.
+An earlier test run had setup errors. A later run stopped after 273 passes when the SMS revocation fixture timed out. The affected groups passed separately and in the final full run without relaxing deadlines. The local CI input check confirmed 30 workflows with no automatic triggers.
 
 ## Release limits
 
