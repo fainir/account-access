@@ -90,6 +90,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D60 | Test the program and agent commands from the new Mac app | Local 133 candidate | verified | [The universal candidate and archive](qa/agent-update-2026-12-16.md#local-mac-candidate) matched. Its embedded program passed 149 checks and eight fresh logins across two service restarts with a separate test authenticator transfer. Local test signature only. Serves F1/F6/F12. | 2026-12-16 |
 | D61 | Deliver broader approved website support in the protected service | Mac publisher and isolated test system | owner | Build 133 has [local app evidence](qa/agent-update-2026-12-16.md#local-mac-candidate) only. Publisher approval must be specific to these bytes. Action 29 follows D37 with a confirmed predecessor. Serves F1/F6/F12. | |
 | D62 | Reuse approved logins without asking for setup again or prompting for an unrelated website | Agents and account screens | verified | [One live task on both installed agents](qa/on-request-2026-12-16.md), 70 optimized Mac screen checks and web tests at 375 and 1440 pixels. The agent commands are installed. The new app screens await D61. Serves F2/F6/F12. | 2026-12-16 |
+| D63 | Review a paused account on a narrow screen while a saved account stays available | Local permission controls and packaged Mac candidate | building (Codex) | The long reference made the page 396 pixels wide at 375. The initial fix passed 18 checks. Independent review and package confirmation in progress. Serves F6/F12. | |
 
 ## Gates
 
