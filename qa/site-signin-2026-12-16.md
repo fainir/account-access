@@ -33,6 +33,18 @@ The original external 95-second timer expired during load. The approved service 
 
 Build 130 still passes strict signature verification. The existing 132 installer matched the [accepted update](agent-sign-in-2026-12-15/build132.md#notarized-update) byte for byte. The installer signature, stapled ticket and Gatekeeper checks passed again. Neither signed build includes automatic installation of the new command. The packaged Python checks below cover the next source version.
 
+## Clean wheel
+
+The wheel from `dist/site-default-qa/ci/build` contained all four sign-in assets and matched the six reviewed modules for discovery, installation, repair and agent instructions. An empty temporary home received a new Python environment, the offline locked dependencies with hashes and that wheel. The dependency check passed for 67 installed packages. Python isolated mode confirmed the loaded skill belonged to the new environment. Only the fixture and [test module](../tests/test_signin_first_run.py) were copied into the empty directory.
+
+All 21 tests passed in 23.64 seconds. The two installed commands completed the eight fresh controlled sign-ins and a denial after revocation. No prior client setup, separate sign-in installer or real account data was used. This exercises the packaged Python helper independently of macOS Installer.
+
+## Local release checks
+
+The first local run had 5,352 passes, five skips and one 10-second timeout in the Claude refusal check. [The QA command](../scripts/agent_verification_smoke.py) now defers browser and service imports until both agents' preflight rules are satisfied. In the focused rerun all 111 guard and evidence checks passed. The Claude refusal took 0.39 seconds with the original deadline.
+
+The Mac stopped accepting writes during native compilation. [Local CI](../scripts/ci-local.sh) now releases the other architecture's temporary compiler modules before building for the host. Both Intel and Apple silicon type checks passed, along with 69 UI and 87 gateway checks, the desktop channel, browser bridge, mailbox callback and optimized startup. The last updater probe exited 120 under renewed disk pressure. It passed in isolation with more space. All three updater reports recorded `PASSED`, `installed_reads: false` and `production_ready: false`. The gateway used test peers. The native results are in `dist/site-default-qa/native` and `dist/site-default-qa/owner-probe` on the build Mac. No hosted workflow was started.
+
 Independent review found that an earlier version could misreport a resumed result, lose the task ID on interruption and infer a legacy connection after its configuration changed. Regression tests cover these fixes. Review also checked that the additive installer refuses conflicts, unsafe permissions and linked launchers.
 
 ## Coverage

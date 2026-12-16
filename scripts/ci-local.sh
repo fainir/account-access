@@ -154,17 +154,30 @@ ci_step lint ci_uv ruff check account_access tests scripts macos/notarize.py mac
   macos/full_image_update.py macos/bitwarden_runtime.py macos/bitwarden_sources.py macos/bitwarden_notices.py || true
 # No browser installation or phone setup: tests use only existing tools and
 # synthetic fixtures. Missing platform dependencies remain real failures/skips.
-ci_step pytest ci_uv pytest -q -p no:cacheprovider --basetemp "$AC_CI_WORK/pytest" || true
+# Release each successful test's synthetic installation before building the next.
+ci_step pytest ci_uv pytest -q -p no:cacheprovider -o tmp_path_retention_policy=failed \
+  --basetemp "$AC_CI_WORK/pytest" || true
 rm -rf -- "$AC_CI_WORK/pytest"
 ci_step python-build "$AC_CI_UV" build --out-dir "$AC_CI_OUTPUT/build" || true
 
-for AC_CI_ARCH in arm64 x86_64; do
+# Check the other architecture first. Its module cache is never needed by
+# the native UI and launch checks, so release it before compiling those.
+export CLANG_MODULE_CACHE_PATH="$AC_CI_WORK/modules"
+case "$(uname -m)" in
+  arm64) AC_CI_ARCHES=(x86_64 arm64) ;;
+  *) AC_CI_ARCHES=(arm64 x86_64) ;;
+esac
+for AC_CI_ARCH in "${AC_CI_ARCHES[@]}"; do
   ci_step "gateway-typecheck-$AC_CI_ARCH" xcrun swiftc -j 2 -parse-as-library -warnings-as-errors -typecheck \
     -target "$AC_CI_ARCH-apple-macos13" -module-cache-path "$AC_CI_WORK/modules" \
     -framework Foundation -framework Security macos/OwnerGateway.swift || true
   ci_step "owner-typecheck-$AC_CI_ARCH" xcrun swiftc -j 2 -parse-as-library -warnings-as-errors -typecheck \
     -target "$AC_CI_ARCH-apple-macos14" -module-cache-path "$AC_CI_WORK/modules" \
     "${AC_CI_APP_LIBS[@]}" "${AC_CI_APP_SOURCES[@]}" || true
+  if [ "$AC_CI_ARCH" = "${AC_CI_ARCHES[0]}" ]; then
+    rm -rf -- "$AC_CI_WORK/modules"
+    mkdir -m 700 "$AC_CI_WORK/modules"
+  fi
 done
 
 if ci_step owner-ui-compile xcrun swiftc -j 2 -O -parse-as-library -D ACCOUNT_ACCESS_UI_CHECKS \
@@ -240,6 +253,8 @@ if ci_step launch-compile xcrun swiftc -j 2 -O -parse-as-library -D ACCOUNT_ACCE
 else
   echo 'UNRUN: synthetic launch execution because compilation failed.'
 fi
+rm -rf -- "$AC_CI_WORK/modules"
+mkdir -m 700 "$AC_CI_WORK/modules"
 ci_probe full-image-source scripts/mac_full_image_installed_probe.py
 ci_probe runtime-source scripts/mac_runtime_upgrade_probe.py
 ci_probe owner-upgrade-source scripts/mac_owner_upgrade_probe.py
