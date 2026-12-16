@@ -182,7 +182,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-16 - [Both agents finished queued sign-ins across service restarts](qa/agent-update-2026-12-16.md#restart-with-pending-sign-ins) with controlled providers. The build now refuses an earlier package with obsolete commands. The real Harel setup awaits local enrollment.
+- 2026-12-16 - [154 checks passed on the pushed changes](qa/agent-update-2026-12-16.md#local-release-checks). Build 133 completed eight controlled logins across two service restarts. The protected Mac remains on 130. Harel email awaits local enrollment.
 - 2026-12-16 - [Installed both agent commands](qa/agent-update-2026-12-16.md) on 130. The launchers confirmed one live Betterloop task. Controlled Harel email and SMS each recovered after a dropped reply with one submission. The operator did not access personal verification data.
 - 2026-12-16 - [Wider approved-site support](qa/approved-websites-2026-12-16.md) passed packaged setup and 238 regression checks. Both real agent commands and a fresh plain-language request confirmed Betterloop. No signed update was applied.
 - 2026-12-16 - Both installed agents confirmed [live Betterloop access after reboot](qa/site-signin-2026-12-16.md#recovery-on-build-130). Setup from source includes the website command automatically. One controlled import passed all four methods on both clients. [Local CI passed](qa/site-signin-2026-12-16.md#final-local-acceptance). Automatic installation and broader service discovery await a later signed Mac build.

@@ -44,6 +44,8 @@ The Mac stages passed both architecture checks, 69 owner interface groups, 87 ga
 
 The case collision test passed separately on case-sensitive APFS. Three other skips remain. The checkout lacks a historical signed checker, the hosted disposable Mac test requires its own runner, and Installer returned no volume candidates for an inert package. No Actions ran.
 
+The final [packaging and recovery commit](https://github.com/fainir/account-access/commit/05c2d61f585c6b7a79d3f20efd9bca963f1c2cdb) passed 154 focused checks in 217 seconds, plus the local workflow check and lint. Both installed agent commands and instruction files matched the checkout. The signed service was still running with its original process ID. The project workspace rendered at 375 and 1440 pixels with no console errors or overflow.
+
 ## Restart with pending sign-ins
 
 The [new test](../tests/test_signin_restart.py) used one synthetic Chrome-format import and both agent launchers. Each agent queued four requests on a local service with processing suspended. That service exited. A fresh process reopened the same isolated store. The other agent finished the original requests. We expired the provider sessions and reversed roles for the second round. Both rounds preserved the approved operations. Revoking an account blocked access without a ninth login.
