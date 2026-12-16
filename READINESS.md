@@ -88,9 +88,9 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D58 | Resume a queued sign-in from the other agent after a service restart without another import | Both agents and test providers | verified | [Two restarts per run](qa/agent-update-2026-12-16.md#restart-with-pending-sign-ins) on the installed 130 software, a copy of 132 and the current wheel each passed eight fresh synthetic logins and revocation. The separate transfer regression passed too. These are replacement processes on test stores. Serves F2/F3/F4/F5/F6/F12. | 2026-12-16 |
 | D59 | Reject stale agent commands in a Mac build | Local CI and packaging | verified | [The previous wheel was refused](qa/agent-update-2026-12-16.md#package-consistency) before compilation. Thirteen regression checks passed. Matching source and embedded programs passed the comparison. Serves F1/F6/F12. | 2026-12-16 |
 | D60 | Test the program and agent commands from the new Mac app | Local 133 candidate | verified | [The universal candidate and archive](qa/agent-update-2026-12-16.md#local-mac-candidate) matched. Its embedded program passed 149 checks and eight fresh logins across two service restarts with a separate test authenticator transfer. Local test signature only. Serves F1/F6/F12. | 2026-12-16 |
-| D61 | Deliver broader approved website support in the protected service | Mac publisher and isolated test system | owner | Build 133 has [local app evidence](qa/agent-update-2026-12-16.md#local-mac-candidate) only. Publisher approval must be specific to these bytes. Action 29 follows D37 with a confirmed predecessor. Serves F1/F6/F12. | |
+| D61 | Deliver broader website support and revised account screens in the protected service | Mac publisher and isolated test system | owner | [Local build 136](qa/on-request-2026-12-16.md#package) passed its packaged checks. It supersedes the [133 test candidate](qa/agent-update-2026-12-16.md#local-mac-candidate). The live app remains on 130 with the current agent commands. Publisher permission for 132 does not cover 136. Action 29 follows the D37 installation check. Serves F1/F6/F12. | |
 | D62 | Reuse approved logins without asking for setup again or prompting for an unrelated website | Agents and account screens | verified | [One live task on both installed agents](qa/on-request-2026-12-16.md), 70 optimized Mac screen checks and web tests at 375 and 1440 pixels. The agent commands are installed. The new app screens await D61. Serves F2/F6/F12. | 2026-12-16 |
-| D63 | Review a paused account on a narrow screen while a saved account stays available | Local permission controls and packaged Mac candidate | building (Codex) | The long reference made the page 396 pixels wide at 375. The initial fix passed 18 checks. Independent review and package confirmation in progress. Serves F6/F12. | |
+| D63 | Review a paused account on a narrow screen while a saved account stays available | Local permission controls and packaged Mac candidate | verified | [Both widths and the independent retest](qa/on-request-2026-12-16.md#permissions-and-screens) passed after wrapping the challenge reference. Revoke and restore caused no provider login. [Local build 136](qa/on-request-2026-12-16.md#package) completed eight test logins with two service restarts. Serves F6/F12. | 2026-12-16 |
 
 ## Gates
 
@@ -168,7 +168,7 @@ First Android identity approval received on 31 October: the owner selected “Fi
 
 ## Release testing
 
-29. After D37, confirm the actual installed predecessor before preparing the next update. Stage the build-specific publisher review for the program tested in 133. Publisher signing and Apple submission require separate local approvals. Recheck the signed payload, isolated install, restart, retained grants and both clients before offering it to users. Never install the local test archive over the protected app.
+29. After D37, confirm the installed predecessor before preparing the next update. Stage a build-specific publisher review of the program tested in 136. Publisher signing and Apple submission require separate local approvals. Recheck the signed payload, isolated install, restart, retained permissions and both clients before offering it to users. Never install the local test archive over the protected app.
 
 27. For the privileged Mac release only, exercise the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) on an isolated Apple silicon Mac running the exact 130 predecessor with test accounts. Verify the resulting installed app and broker, restart, retained permissions, recovery and both agents. No external storage or new installation is needed to use the [updated commands on this Mac](qa/agent-update-2026-12-16.md).
 
@@ -178,7 +178,7 @@ Apple accepted both build130 packages. Their stapled copies pass Gatekeeper. The
 
 ## Next run
 
-Use the existing agents for approved accounts. Keep the original task through a slow reply and preserve both private challenges. Do not stage personal enrollment without a request for that account. Keep PR3 in draft. D37 uses the existing notarized update. D61 covers delivery of the newer program.
+Use the installed agents directly for approved work. Keep the original task through slow replies. Leave both private challenges paused. No new enrollment requests or personal monitoring. For system distribution, keep PR3 in draft and test the existing notarized 130-to-132 update under D37 before D61. The release test is independent of using approved accounts on this Mac.
 
 1. [Sign-in by name](qa/site-signin-2026-12-16.md), Chrome import and both installed launcher checks passed on build 130. On December 15, both launchers also shared one completed live Betterloop task. [Current acceptance](qa/agent-sign-in-2026-12-15/notes.md).
 2. When the owner elects to add Harel, resume native email enrollment under action 22. Use the checked mailbox without asking for its password. Keep identity/mobile/first code local; preserve UID/arrival/profile/attempt binding, exact redacted pattern review and separate automatic second-email approval. Real Harel email is unverified; no Harel grant exists yet.
@@ -188,7 +188,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-16 - [The installed agents confirmed Betterloop](qa/on-request-2026-12-16.md) with one task and no setup prompt. Returned to Accounts without sending a Harel request. The new account screens passed 70 native groups.
+- 2026-12-16 - [One live Betterloop task](qa/on-request-2026-12-16.md) across the installed agents with no new setup. Build 136 passed 204 packaged tests and eight sign-ins on test accounts across two worker restarts. No personal enrollment request is pending. The installed app is still 130.
 - 2026-12-16 - [154 checks passed on the pushed changes](qa/agent-update-2026-12-16.md#local-release-checks). Build 133 completed eight controlled logins across two service restarts. The protected Mac remains on 130. Harel email awaits local enrollment.
 - 2026-12-16 - [Installed both agent commands](qa/agent-update-2026-12-16.md) on 130. The launchers confirmed one live Betterloop task. Controlled Harel email and SMS each recovered after a dropped reply with one submission. The operator did not access personal verification data.
 - 2026-12-16 - [Wider approved-site support](qa/approved-websites-2026-12-16.md) passed packaged setup and 238 regression checks. Both real agent commands and a fresh plain-language request confirmed Betterloop. No signed update was applied.
