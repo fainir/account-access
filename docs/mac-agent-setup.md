@@ -5,6 +5,54 @@ There is one `generic` client identity and no Claude/Codex selector. This is par
 of the development candidate; the published preview does not provision the
 system runtime or enable this path.
 
+## Update the commands on an existing Mac
+
+On a connected Mac, ask **“Which websites can you sign in to?”** first.
+If the agent lists your approved connections, you can use them. A paused
+connection needs its own local review. Reimporting all passwords will not
+resolve a verification prompt.
+
+**For maintainers of builds 130 and 132.** Earlier signed builds already
+contain the Account Access launcher and interpreter. The offline update adds
+the website sign-in command to the connected host or hosts. It needs no
+administrator access, new Python installation, external drive or account
+enrollment. It cannot update the protected service or enable new sites.
+
+Build the archive from the reviewed source on the development machine.
+Use a new destination for each build.
+
+```sh
+python3 -I scripts/build_signin_companion.py Account-Access-agent-update.pyz
+```
+
+Only run your own verified local build. This archive has no separate Apple
+signature and is not a customer download. From its directory, run the following
+as the connected Mac user. Do not use sudo.
+
+```sh
+"/Library/Application Support/Account Access/runtime/bin/python" -I -B -S ./Account-Access-agent-update.pyz
+```
+
+The installer checks both destinations before replacing any recognized command
+files. It adds website instructions beside a matching older block and preserves
+custom text. If a destination has unknown content, it stops. It leaves the
+native Account Access launchers and command permissions in place.
+
+Start a fresh agent session. Ask for the available websites, then ask the
+agent to confirm sign-in for an approved account. File verification and
+discovery alone do not prove a sign-in. A fresh result must say
+`COMPLETED` with `authenticated` true in the expected environment.
+If the agent loses a reply, it can check the same task. A resumed result
+confirms only what happened during that earlier task.
+
+For short tool calls, `signin HOST --start` submits one request and returns
+the task ID before waiting for the result. Keep that ID. The agent can use
+`signin HOST --poll TASK_ID` to read the status once, or
+`signin HOST --resume TASK_ID` for a longer wait. Only `--start` exits
+successfully while a task is pending. A pending poll returns exit code 2.
+Read the status before deciding what to do. Never resubmit an unconfirmed
+request or switch verification methods after a challenge.
+
 ## First connection
 
 After first-vault setup, the desktop can continue automatically into agent setup.

@@ -1,13 +1,19 @@
-# Account Access 0.8.0 - build 125
+# Account Access 0.8.0 - historical build 125 draft
 
-Publication-review draft. The public download is still the 0.7.4 preview.
+**Archived instructions for build 125 only.** These packages are not suitable
+for upgrading build 130. For current installation status use the
+[release ledger](../READINESS.md). An existing protected installation can
+receive the [agent commands](mac-agent-setup.md#update-the-commands-on-an-existing-mac)
+without reinstalling the app.
+
+The following notes record the November 2 publication review.
 The publisher approved the complete privacy notice and terms on 1 November
 2026. Build 125 is now installed on the owner Mac after a full OS restart.
 Its protected worker/browser and both installed agents' approved private and
 public reads are verified. Real private MFA remains pending; the release stays
 unpublished while the remaining personal acceptance is completed.
 
-## Choose your Mac package
+## Historical Mac package choices
 
 - **New clean Mac, Apple silicon:** [current build-125 full signed installer](https://github.com/fainir/account-access/releases/download/v0.8.0/Account-Access-0.8.0-build125-Mac-arm64.pkg).
 - **Existing qualified protected build 124:** [exact build-124-to-125 updater](https://github.com/fainir/account-access/releases/download/v0.8.0/Account-Access-0.8.0-update-from-build124.pkg). It checks the exact predecessor and receipts before changing anything.

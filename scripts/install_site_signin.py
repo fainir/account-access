@@ -6,10 +6,11 @@ import sys
 from contextlib import ExitStack
 from pathlib import Path
 
-if __name__ == "__main__":
+if __name__ == "__main__" and __spec__ is None:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from account_access import integration, site_skill
+from account_access.errors import AccessError
 
 MAX_GUIDANCE = 65536  # Older native setup checks each file with this bound.
 
@@ -61,6 +62,24 @@ def install(home):
         return commands
 
 
+def main():
+    if len(sys.argv) != 1:
+        sys.exit("No arguments are needed. Run the installer in your own Mac account.")
+    if __spec__ is not None and __spec__.name == "__main__":
+        # The offline archive carries the same four public assets as the wheel.
+        # Read them in place. Do not extract or import from a working directory.
+        from importlib.resources import files
+        site_skill.SOURCE = files("account_access") / "skills" / "account-signin"
+    try:
+        commands = install(Path.home())
+    except (AccessError, OSError, ValueError):
+        sys.exit("Could not verify the agent update. Check the Account Access connection "
+                 "and any customized agent files. Keep your saved logins.")
+    for command in commands:
+        name = "Codex" if command.parents[3].name == ".agents" else "Claude Code"
+        print(f"Verified website sign-in command files for {name}.")
+    print("Start a new agent session to use it. Your saved accounts stay in Account Access.")
+
+
 if __name__ == "__main__":
-    for installed in install(Path.home()):
-        print("Verified", installed)
+    main()

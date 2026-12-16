@@ -4,6 +4,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
+- For D54, follow [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) and [bounded retries](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/). Repeat only the read of an accepted task. Never repeat a login request after an uncertain submission.
+- For D55, use the installed Mac interpreter and the [standard Python application archive](https://docs.python.org/3/library/zipapp.html). Limit the update to the public agent files. Test it independently of the privileged Installer and retain the existing release checks for that Installer.
+
 - For D49 and D50, reuse only owner-reviewed browser destinations. Follow [RFC 6454](https://www.rfc-editor.org/rfc/rfc6454) for exact origins and [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) for fresh permission checks on each request.
 - [Playwright authentication](https://playwright.dev/python/docs/auth) treats saved browser state as sensitive. Prove access with a fresh authenticated marker and keep the page fields and browser state out of the agent response.
 
@@ -17,7 +20,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and qa/site-signin-2026-12-16.md | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
+| P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and [agent acceptance](qa/agent-update-2026-12-16.md) | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
 | P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [results](qa/site-signin-2026-12-16.md#final-local-acceptance) | Use a clean commit for package checks and the combined fixture browser. Release compiler caches between architectures and test directories after pytest exits. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-16 | ok |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-12-15 | owner |
@@ -27,7 +30,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
-| Approved websites | D49/D50/D51/D52/D53 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery after D37 |
+| Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
 | Ordered email then SMS | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
 | Installed service reliability | product, P4 | session | browser health recovery, the notarized build 132 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
@@ -35,6 +38,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Reuse the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) for the next isolated Installer test. The 131 packages predate the current product changes. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-16 - P1/P4 - Test the [offline agent update](qa/agent-update-2026-12-16.md) on the existing service. Limit disposable system testing to changes that require a privileged installation. Check both agents after an interrupted task.
 
 - 2026-12-16 - During a slow sign-in, retain the task ID before inspecting the result. Poll the existing task. Use the [approved-site checks](qa/approved-websites-2026-12-16.md) to distinguish discovery, verification and an earlier completed task.
 
@@ -49,4 +54,3 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 - 2026-11-05 - P1 - Verify reuse after expiring site sessions and reopening fixture state in a separate worker PID; saved-session reads alone do not prove automatic sign-in - evidence: D30 regression and final31 changed-file cases - read on2026-11-06.
 - 2026-11-05 - P4 - Close the installation process from actual scoped completion, later kernel boot, exact public bytes, lstat identities and real agent results; remove its finished monitor - evidence: installed128-acceptance.md and independent read-only review - read on2026-11-06.
 - 2026-11-04 - P2 - Separate release preparation from the product writer - read on2026-11-05: kept; independent source/installed reviews completed without shared-file writes.
-- 2026-11-04 - P3 - Read kernel boot and completed CI before diagnosing a lost runner; use detached ordinary execution - read on2026-11-05: kept; actual reboot and final local-ci success were independently read back.

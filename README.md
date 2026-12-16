@@ -1,6 +1,6 @@
 # Account Access
 
-[![Checks](https://github.com/fainir/account-access/actions/workflows/check.yml/badge.svg)](https://github.com/fainir/account-access/actions/workflows/check.yml)
+[Local release checks](READINESS.md#gates)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Connect once. Let your AI agent handle routine sign-ins.**
@@ -12,43 +12,27 @@ Access automatically when relevant, without a slash command or an MCP server.
 Codex and Claude Code have been exercised; other local agents can load the same
 skill or use the CLI.
 
-**Public download: 0.7.4 preview. Qualified Mac candidate: 0.8.0 build 123.**
-The signed/notarized build-123 packages passed actual fresh install, repair,
-upgrade and reapply on macOS 14.8.9, 15.8.2 and 26.6.2 arm64. Current-source CI
-passes 4,656 tests, Ruff/audit and native checks; all 18 Mac worker reports pass.
-[Build-123 acceptance](qa/release123-2026-11-01/acceptance.md).
+**Already have the protected Mac app?** Open **Applications > Account Access**
+and [use your connected accounts](#connect-and-use). Avoid starting the older
+preview. It can replace the connection your agents use.
 
-The owner Mac has build 123 installed. After a confirmed full OS restart, its
-protected worker is READY and both installed Codex/Claude launchers returned six
-approved public product names/prices. The saved vault and recovery directory
-identities and permissions are preserved. That example does not validate a private account.
-Build 123 adds a reviewed Betterloop connector returning only sign-in status;
-its real private password/session acceptance now passes after the owner-selected
-Chrome import. Both installed AI launchers return only authenticated=true.
-[Private acceptance](qa/betterloop-private-2026-11-02/acceptance.md).
-Real email/SMS/TOTP personal acceptance remains open.
+**New to Account Access?** The [public download](https://github.com/fainir/account-access/releases/tag/v0.7.4)
+is the 0.7.4 preview. The protected 0.8.0 release for Apple silicon and macOS
+14 or later is still in testing. Each website needs a reviewed connector.
+Importing an unsupported login does not enable it.
 
-The Android 0.8.0 APK is publisher-signed with native Mac Keychain custody and
-passes [actual emulator acceptance](qa/gates/android-publisher-acceptance-2026-10-31.md).
-Physical-phone delivery remains unqualified; no phone is currently connected.
-The publisher approved the complete privacy notice and terms on 1 November
-2026. Publication remains gated by the recorded acceptance checks. Namecheap
-stays paused; Harel, Phoenix and portable protected-vault backup are outside v1.
-See [the current production ledger](READINESS.md).
+After the [original Chrome import and private Betterloop sign-in](qa/betterloop-private-2026-11-02/acceptance.md),
+both [updated agent commands](qa/agent-update-2026-12-16.md) confirmed that
+session on build 130. The [notarized update to build 132](qa/agent-sign-in-2026-12-15/build132.md)
+still needs an isolated installation and restart test. Personal verification by
+email, SMS and authenticator remains open. The signed [Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
+has been tested on an emulator.
 
-The [customer release draft](docs/mac-release-candidate.md) identifies the current
-build-123 full installer, exact legacy predecessor updates and matching third-party
-source. Earlier build-122 assets remain explicitly labeled legacy. Nothing has
-been published from this draft. The [data-handling disclosure](docs/data-handling.md)
-explains storage, provider/AI recipients, permissions and retention/removal limits.
-
-Websites need reviewed connectors; importing a password does not add arbitrary
-website support. The Mac candidate targets **Apple silicon and macOS 14 or later**
-and remains separate from the public preview download below.
+See [release checks](READINESS.md) and [how Account Access handles your data](docs/data-handling.md).
 
 ![Account Access dashboard](docs/account-dashboard.png)
 
-## Easy installation
+## Install the 0.7.4 preview on a Mac without the protected service
 
 1. On your Mac, [download Account Access 0.7.4](https://github.com/fainir/account-access/releases/download/v0.7.4/Account-Access-Mac-preview.zip).
 2. Unzip it and open **Account Access**.
@@ -71,6 +55,10 @@ broker; a local skill does not expose your computer's localhost to the cloud.
 
 ## Connect and use
 
+Already connected? Ask **“Which websites can you sign in to?”** to see the
+approved sites and any paused connections. You can skip the initial setup
+below for accounts you already connected.
+
 1. Choose **Import saved passwords**, select a local password export, and review the
    supported accounts that match. Approve only the account reads you want.
 2. Open **Verification** and connect the login-code sources those accounts use.
@@ -89,11 +77,11 @@ agent setup again. It keeps the same client connection and leaves custom
 files alone. Unknown or ambiguous websites stop before a login attempt.
 
 Signed Mac builds 130 and 132 predate automatic installation of the sign-in
-skill. Maintainers can add it once with `python3 -I scripts/install_site_signin.py`
-from this checkout. The script adds a sign-in instruction beside the recognized
-older setup instructions. It keeps the signed app's original instructions,
-execution rules, native launchers and saved accounts intact. Older services
+skill. For existing connections, the [offline agent update](docs/mac-agent-setup.md#update-the-commands-on-an-existing-mac)
+installs both commands using the runtime already on the Mac. Your approved
+accounts, permissions and installed service stay in place. Older services
 support recognized built-in status operations.
+
 On this source version, agents can also check an approved browser site
 that has no dedicated status operation. The service uses the one permitted
 page on the login origin, preferring a session-only page. It verifies the
@@ -101,11 +89,16 @@ signed-in marker without extracting any fields. Separate status permissions
 are always respected. Several possible pages or accounts require an
 unambiguous selection. This does not add support for arbitrary URLs.
 
-Ask **“Which websites can you sign in to?”** to see available sites and
-paused connections without starting sign-ins. The agent uses `signin --sites`.
-A sign-in request waits up to three polling windows on the same task. If
-it is still running, the agent can continue waiting with the returned task ID.
-No second login is submitted by the command.
+The agent uses `signin --sites` for discovery without starting a login.
+If the service drops a reply, the command can check the same task again
+within its three polling windows. A longer interruption returns the task ID
+so the agent can keep waiting without submitting another login.
+
+An agent with a short tool timeout can use `signin HOST --start` to get the
+task ID before waiting for the browser. It can then use
+`signin HOST --poll TASK_ID` for one status read, or
+`signin HOST --resume TASK_ID` to wait for that same task. The agent handles
+these steps. A queued request still needs a confirmed result.
 
 For the included public shopping and membership examples:
 

@@ -5,6 +5,7 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ACCESS = Path(__file__).resolve().parents[2] / "account-access/scripts/access"
@@ -136,7 +137,7 @@ def sites():
     return {"status": "OK", "verified_now": False, "sites": approved}
 
 
-def check(site, resume=None):
+def check(site, resume=None, *, wait=True):
     if not site.isascii() or len(site) > 253 or (resume is not None and not TASK_ID.fullmatch(resume)):
         return failure("invalid_request")
     literal = site.lower()
@@ -177,49 +178,81 @@ def check(site, resume=None):
                         "--steps", account + ":" + operation, *(["--session-site", site] if reduced else []))
         except CALL_ERRORS:
             return failure("submission_unconfirmed", "RETRYABLE", **context)
-        if task.get("status") in {"DENIED", "NEEDS_USER"} and not task.get("task_id"):
-            return failure("submission_refused", task["status"], **context)
         resume = task.get("task_id")
+        if task.get("status") in ("DENIED", "NEEDS_USER"):
+            if isinstance(resume, str) and TASK_ID.fullmatch(resume):
+                context["task_id"] = resume
+            return failure("submission_refused", task["status"], **context)
         if not isinstance(resume, str) or not TASK_ID.fullmatch(resume):
             return failure("task_unconfirmed", "RETRYABLE", **context)
     context["task_id"] = resume
-    # A cold browser or an approved verification delivery can outlast one
-    # polling window. Continue the same task only, with a bounded total wait.
-    for _ in range(3):
+    # Short-lived tools can receive the original handle before the first
+    # wait. A later poll can only read that handle, never resubmit the login.
+    if not wait and not previous:
+        return result_for(task, context, row, site, previous)
+    recovered = False
+    windows = 3 if wait else 1
+    for window in range(windows):
         try:
-            task = call("task", "wait", resume, "--timeout", "60")
+            task = (call("task", "wait", resume, "--timeout", "60") if wait
+                    else call("task", "get", resume))
+        except subprocess.TimeoutExpired:
+            task = None
         except CALL_ERRORS:
             return failure("wait_interrupted", "RETRYABLE", **context)
-        if (task.get("task_id") != resume or task.get("total") != 1
-                or task.get("status") not in {"QUEUED", "RUNNING", "RETRYABLE"}):
-            break
+        # A lost read does not cancel the accepted task. Spend at most one
+        # remaining window reconnecting. Never retry the submission above.
+        if task is None or task == {"status": "RETRYABLE", "reason": "service_unavailable"}:
+            if recovered or window == windows - 1:
+                return failure("wait_interrupted", "RETRYABLE", **context)
+            recovered = True
+            time.sleep(0.25 + secrets.randbelow(250) / 1000)
+            continue
+        answer = result_for(task, context, row, site, previous)
+        if (answer.get("reason") or answer["status"] not in {"QUEUED", "RUNNING", "RETRYABLE"}
+                or task.get("wait_timed_out") is not True or window == windows - 1):
+            return answer
+
+
+def result_for(task, context, row, site, previous):
+    """Validate the same service proof for synchronous and short tool calls."""
+    account, environment = context["account"], context["environment"]
+    operation = row.get("session_operation", "status")
+    reduced = "session_operation" in row
+    if not isinstance(task.get("status"), str):
+        return failure("task_mismatch", **context)
+    if task.get("status") == "DENIED":
+        return failure("permission_denied", **context)
+    if task.get("status") == "NEEDS_USER" and not task.get("task_id"):
+        return failure("account_access_unavailable", "NEEDS_USER", **context)
+    if task.get("status") == "RETRYABLE" and not task.get("task_id"):
+        return failure("wait_interrupted", "RETRYABLE", **context)
+    if task.get("task_id") != context["task_id"] or type(task.get("total")) is not int or task["total"] != 1:
+        return failure("task_mismatch", **context)
+    status = task.get("status")
+    if status in {"QUEUED", "RUNNING", "RETRYABLE"}:
         health = task.get("background_recovery")
         if isinstance(health, dict) and health.get("status") == "STOPPED":
             return failure("background_worker_stopped", "RETRYABLE", **context)
-        if task.get("wait_timed_out") is not True:
-            break
-    if task.get("status") == "DENIED":
-        return failure("permission_denied", **context)
-    if task.get("status") == "RETRYABLE" and not task.get("task_id"):
-        return failure("wait_interrupted", "RETRYABLE", **context)
-    if task.get("task_id") != resume or task.get("total") != 1:
-        return failure("task_mismatch")
-    status = task.get("status")
-    if status in {"QUEUED", "RUNNING", "RETRYABLE"}:
         return {"status": status, **context}
-    if status == "NEEDS_USER" and (task.get("blocked") or {}).get("account") == account:
+    blocked = task.get("blocked")
+    if status == "NEEDS_USER" and isinstance(blocked, dict) and blocked.get("account") == account:
         return failure("existing_challenge", "NEEDS_USER", **context)
-    if status != "COMPLETED" or task.get("progress") != 1 or len(task["results"]) != 1:
+    results = task.get("results")
+    if (status != "COMPLETED" or type(task.get("progress")) is not int or task["progress"] != 1
+            or not isinstance(results, list) or len(results) != 1 or not isinstance(results[0], dict)):
         return failure("sign_in_unconfirmed", **context)
-    result = task["results"][0]
+    result = results[0]
     if (result.get("account") != account or result.get("operation") != operation
             or result.get("session_site") != (site if reduced else None)
             or result.get("status") != "COMPLETED" or result.get("environment") != environment
             or result.get("environment_source") != "connector-configuration"):
-        return failure("task_mismatch")
-    data = result["data"]
+        return failure("task_mismatch", **context)
+    data = result.get("data")
+    if not isinstance(data, dict):
+        return failure("sign_in_unconfirmed", **context)
     if reduced:
-        confirmed = isinstance(data, dict) and set(data) == {"authenticated"} and data["authenticated"] is True
+        confirmed = set(data) == {"authenticated"} and data["authenticated"] is True
     elif row["sign_in_proof"] == "username":
         confirmed = (set(data) == {"username"} and isinstance(data["username"], str)
                      and bool(data["username"].strip()))
@@ -233,17 +266,25 @@ def check(site, resume=None):
 
 
 def main(args):
-    if len(args) not in (1, 3) or (len(args) == 3 and args[1] != "--resume"):
-        return failure("expected_website_and_optional_resume_id")
+    start = len(args) == 2 and args[1] == "--start"
+    follow = len(args) == 3 and args[1] in ("--resume", "--poll")
+    if len(args) != 1 and not start and not follow:
+        return failure("expected_website_and_optional_task_id")
     try:
         if args == ["--sites"]:
             return sites()
-        return check(args[0], args[2] if len(args) == 3 else None)
+        result = check(args[0], args[2] if follow else None, wait=len(args) == 1 or args[1] == "--resume")
     except CALL_ERRORS:
-        return failure("account_access_unavailable", "RETRYABLE")
+        result = failure("account_access_unavailable", "RETRYABLE")
+    if follow and result.get("status") == "RETRYABLE" and TASK_ID.fullmatch(args[2]):
+        # If discovery itself failed, the ticket is all we can preserve.
+        # Do not infer that the website or grant still matches.
+        result["task_id"] = args[2]
+    return result
 
 
 if __name__ == "__main__":
     response = main(sys.argv[1:])
     print(json.dumps(response))
-    sys.exit(0 if response["status"] in {"OK", "COMPLETED"} else 2)
+    accepted = len(sys.argv) == 3 and sys.argv[2] == "--start" and response["status"] in {"QUEUED", "RUNNING"}
+    sys.exit(0 if accepted or response["status"] in {"OK", "COMPLETED"} else 2)

@@ -81,6 +81,10 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D51 | Keep following the same sign-in when the browser exceeds one polling window | both agents | verified | [Bounded waits](qa/approved-websites-2026-12-16.md#service-availability) retain the ID and stop on a challenge or stopped worker. One submission per test. Both updated commands ran on the installed service. Serves F12. | 2026-12-16 |
 | D52 | Avoid opening the database for every account permission and field | packaged discovery service | verified | [One read snapshot](qa/approved-websites-2026-12-16.md#service-availability) passed expiry, challenge, configuration change and revocation checks. Build 130 had transient timeouts under load. D37 precedes delivery. Serves F6/F12. | 2026-12-16 |
 | D53 | Route an ordinary website sign-in request through the resumable command on older Macs | standalone agent upgrade | verified | [An independent agent](qa/approved-websites-2026-12-16.md#plain-language-sign-in) selected the installed sign-in command by itself and confirmed live Betterloop access after the guidance fix. Both hosts preserved prior instructions. Serves F6/F12. | 2026-12-16 |
+| D54 | Finish a sign-in after a temporary service interruption without sending a second login | both installed agent commands | verified | [Interruption tests](qa/agent-update-2026-12-16.md#controlled-acceptance) verified one submission, one provider login, no retry on a challenge and retention of the original ID. Serves F6/F12. | 2026-12-16 |
+| D55 | Update both agent commands on an existing signed Mac without a checkout or a system update | local delivery | verified | [Both hosts updated on 130](qa/agent-update-2026-12-16.md#installed-mac) using the existing interpreter. A repeat preserved all twelve checked files. A separate fresh home accepted the files and refused a customized command. Serves F1/F12. | 2026-12-16 |
+| D56 | Verify a fresh Harel sign-in through the agent commands after the one-time email and SMS setups | local provider, TLS test mailbox and simulated phone relay | verified | [Controlled email and SMS](qa/agent-update-2026-12-16.md#controlled-acceptance) each used one delivery after expiry despite the first lost reply. Both kept the approved source. Actual personal verification remains under F9. Serves F3/F4/F9. | 2026-12-16 |
+| D57 | Return the original task ID before a long sign-in finishes | Mac agents | verified | [Live Betterloop check](qa/agent-update-2026-12-16.md#get-the-task-id-before-waiting) moved from queued to running to confirmed across both clients using one ID. Acceptance took 61.1 seconds under load. The code judge accepted the update. Serves F6/F12. | 2026-12-16 |
 
 ## Gates
 
@@ -154,7 +158,7 @@ First Android identity approval received on 31 October: the owner selected “Fi
 
 ## Release testing
 
-27. Test the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) on a spare disposable Apple silicon Mac or an isolated test volume with enough storage for a local guest. This is for release testing only. Harel email setup can proceed on the installed app.
+27. For the privileged Mac release only, exercise the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) on an isolated Apple silicon Mac running the exact 130 predecessor with test accounts. Verify the resulting installed app and broker, restart, retained permissions, recovery and both agents. No external storage or new installation is needed to use the [updated commands on this Mac](qa/agent-update-2026-12-16.md).
 
 ## Waiting on third parties
 
@@ -162,9 +166,7 @@ Apple accepted both build130 packages. Their stapled copies pass Gatekeeper. The
 
 ## Next run
 
-The two [installed site commands](qa/approved-websites-2026-12-16.md) are updated. D49 and D52 require a later signed service build after D37. Test the exact 132 package on isolated 130 first. Keep both paused private challenges intact. An ordinary website request does not require Harel enrollment.
-
-Use the installed Account Sign-in skill for approved websites. Preserve the existing Harel enrollment option on 130. Never ask for a new import to repair an unsupported site. Keep PR3 in draft. Reuse the notarized 132 update. Complete isolated installation and post-restart checks under D37 before delivery.
+Both agents have the [offline update](qa/agent-update-2026-12-16.md). Use Account Sign-in on approved websites and keep the same task through a slow response. Preserve both private challenges. No reimport, Harel setup or Installer is required for existing approved sessions. Keep PR3 in draft. Reuse the notarized 132 update for D37. The broader broker behavior in D49 and D52 still requires a later signed service build.
 
 1. [Sign-in by name](qa/site-signin-2026-12-16.md), Chrome import and both installed launcher checks passed on build 130. On December 15, both launchers also shared one completed live Betterloop task. [Current acceptance](qa/agent-sign-in-2026-12-15/notes.md).
 2. When the owner elects to add Harel, resume native email enrollment under action 22. Use the checked mailbox without asking for its password. Keep identity/mobile/first code local; preserve UID/arrival/profile/attempt binding, exact redacted pattern review and separate automatic second-email approval. Real Harel email is unverified; no Harel grant exists yet.
@@ -174,6 +176,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-16 - [Installed both agent commands](qa/agent-update-2026-12-16.md) on 130. The launchers confirmed one live Betterloop task. Controlled Harel email and SMS each recovered after a dropped reply with one submission. The operator did not access personal verification data.
 - 2026-12-16 - [Wider approved-site support](qa/approved-websites-2026-12-16.md) passed packaged setup and 238 regression checks. Both real agent commands and a fresh plain-language request confirmed Betterloop. No signed update was applied.
 - 2026-12-16 - Both installed agents confirmed [live Betterloop access after reboot](qa/site-signin-2026-12-16.md#recovery-on-build-130). Setup from source includes the website command automatically. One controlled import passed all four methods on both clients. [Local CI passed](qa/site-signin-2026-12-16.md#final-local-acceptance). Automatic installation and broader service discovery await a later signed Mac build.
 - 2026-12-15 - Confirmed the installed Betterloop task on both launchers. [Local CI](qa/agent-sign-in-2026-12-15/notes.md) passed 5,239 tests with five skips. [Build 132](qa/agent-sign-in-2026-12-15/build132.md) passed the synthetic sign-ins and publisher review. Apple accepted the update from 130. The package passed independent checks and a file rollback test. The sign-in test passed again after one failure under load. Action 22 remains for Harel email and 27 for isolated installation.
@@ -183,4 +186,3 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 - 2026-11-16 - Fixed-checkout rerun and supplemental Node checks pass5,162 tests with5 environment or fixture skips. All native stages passed in the original run and the three native source reports match the current checkout. Apple HTTP401 and live MFA setup remain open. [Evidence](qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md#build-130-combined-update).
 - 2026-11-16 - Build130 fresh and exact128 update packages are Developer ID signed and independently expanded. The startup fix and OpenTelemetry patch ship together in the staged exact bytes. Apple still returns HTTP401. Live installation and real MFA remain open. [Evidence](qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md#build-130-combined-update).
 - 2026-11-16 - Build129 package signing and independent expansion pass. Apple returned 401 for the saved notarization profile; the exact package awaits action23. The newer broker startup fix passes a disposable system launchd check and unsafe-path refusals. Installed recovery and real MFA remain open. [Evidence](qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md#build-129-update).
-- 2026-11-16 - Codex's saved Betterloop operation completes live after relay recovery, closing D32. Exact installed128 public inventory and private copy match. Build129 patch preparation applies the real 1.45.2 wheel and validates the 34-wheel Mac graph. Open release and MFA acceptance remain. [Evidence](qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md#codex-read-and-successor-preparation).

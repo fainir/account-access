@@ -2,22 +2,21 @@
 
 This is a native installer and owner interface for macOS 14 (Sonoma) or later.
 
-**Current owner-Mac status (2 November):** Account Access 0.8.0 build 123
-is installed. After a confirmed full OS restart, browser READY, recovery RUNNING
-with zero failures and both approved public example reads pass. The installed
-owner wheel and runtime catalog match the qualified build-123 image. The real
-owner-selected Betterloop Chrome import and private sign-in now pass. Both
-installed AI launchers return only authenticated=true with outer environment live.
-[Private acceptance](../qa/betterloop-private-2026-11-02/acceptance.md).
-Real email/SMS/TOTP and other private-provider acceptance remain separate.
+**December 16 test Mac.** The protected app is on 0.8.0 build 130.
+Both [updated agent commands](../qa/agent-update-2026-12-16.md) can check
+the approved Betterloop session. The [notarized build 132 update](../qa/agent-sign-in-2026-12-15/build132.md)
+still needs an isolated installation and restart test. Keep the protected
+connection in place. Running the older preview can change which service
+the agents reach. See [existing agent setup](../docs/mac-agent-setup.md).
+
+### Earlier acceptance on build 123
 
 The signed/notarized/stapled build-123 packages pass actual fresh/repair and
 exact upgrade/reapply on macOS 14.8.9, 15.8.2 and 26.6.2 arm64. All 114 checks
 verify browser execution, patched dependency guards and data/receipt/earlier-
-history preservation. Current-source regression passes 4,656 tests, lint/audit
+history preservation. That revision passed 4,656 tests, lint/audit
 and native checks; 18 Mac worker reports pass all 426 checks. Build 123 adds the
-reviewed Betterloop session-status connector. [Current acceptance and remaining
-owner steps](../qa/release123-2026-11-01/acceptance.md).
+reviewed Betterloop session-status connector. [Build 123 acceptance](../qa/release123-2026-11-01/acceptance.md).
 
 The build-123 update and subsequent OS restart preserve all seven recorded
 directory/alias inode identities, modes and ownership, including the vault,
@@ -30,12 +29,14 @@ apply an older full package over an existing protected image or retry a package
 whose predecessor failed validation. The original installation journal and
 prior update histories remain security inputs.
 
-The candidate is a draft, not the public 0.7.4 preview download. Private website
+### Release requirements
+
+The protected candidate is a draft. The public download is the 0.7.4 preview. Private website
 email/TOTP acceptance and physical-phone delivery remain owner steps in [READINESS.md](../READINESS.md).
 The publisher approved the complete 0.8.0 privacy notice and terms on 1 November
-2026. Android publisher signing and native Mac Keychain custody are complete; the
-actual signed APK passes emulator acceptance. The [customer release draft](../docs/mac-release-candidate.md)
-identifies the correct Mac packages and adjacent third-party source download.
+2026. Android publisher signing and native Mac Keychain custody are complete.
+The signed APK passed emulator acceptance. The [historical release draft](../docs/mac-release-candidate.md)
+identifies the earlier packages and corresponding third-party source.
 The existing mailbox is already connected and checked. Historical build notes
 below do not describe the current installed state.
 
