@@ -45,6 +45,16 @@ The first local run had 5,352 passes, five skips and one 10-second timeout in th
 
 The Mac stopped accepting writes during native compilation. [Local CI](../scripts/ci-local.sh) now releases the other architecture's temporary compiler modules before building for the host. Both Intel and Apple silicon type checks passed, along with 69 UI and 87 gateway checks, the desktop channel, browser bridge, mailbox callback and optimized startup. The last updater probe exited 120 under renewed disk pressure. It passed in isolation with more space. All three updater reports recorded `PASSED`, `installed_reads: false` and `production_ready: false`. The gateway used test peers. The native results are in `dist/site-default-qa/native` and `dist/site-default-qa/owner-probe` on the build Mac. No hosted workflow was started.
 
+The second run completed dependency, audit, pins and lint checks. Its Python log recorded all 5,361 cases before the report writer failed with OS error 28, no space left on device. Local CI now releases each successful test's temporary installation immediately. Counts below refer to different sets or reruns and should not be added together.
+
+| Coverage | Read-back |
+|---|---|
+| First 4,550 cases | 4,531 passed, three skipped, 16 failed or errored. All three affected modules passed separately with 101 installation and transaction checks plus 80 native payload checks. |
+| Last 811 cases | Reran all 35 modules. 808 passed, two skipped and the package check refused an uncommitted checkout. All five checks in that module passed after commit 429480b. |
+| Android SDK fixture | Installed the missing Build Tools 36.0.0 and verified the version with the SDK manager. The separately enabled signing test passed using disposable keys, successive versions, a wrong certificate and a downgrade. No publisher key, phone or upload was used. |
+
+Across these runs 5,357 distinct cases passed. Four checks still depend on a case-sensitive filesystem, a retained historical signed checker, a disposable Mac with the provisioned browser, or an Installer volume candidate. This is combined coverage. The interrupted run is still a failed run. Reports are in `dist/site-default-qa/{final,install-rerun,native-payload,remaining}`. Run the full local gate on a clean checkout with sustained free space before merging.
+
 Independent review found that an earlier version could misreport a resumed result, lose the task ID on interruption and infer a legacy connection after its configuration changed. Regression tests cover these fixes. Review also checked that the additive installer refuses conflicts, unsafe permissions and linked launchers.
 
 ## Coverage

@@ -2,7 +2,7 @@
 # Local source CI only. No hosted runner, publisher identity, install or account access.
 set -euo pipefail
 
-AC_CI_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+AC_CI_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 PATH="${PATH:-/usr/bin:/bin:/usr/sbin:/sbin}:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
 export PATH
 AC_CI_CHECK=0
@@ -62,7 +62,7 @@ fi
   echo 'Run local CI as the ordinary Mac owner, never root or a hosted runner' >&2; exit 1;
 }
 [ "${GITHUB_ACTIONS:-false}" != true ] && [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || {
-  echo 'GitHub Actions execution is forbidden by the $0 CI policy' >&2; exit 1;
+  echo "GitHub Actions execution is forbidden by the \$0 CI policy" >&2; exit 1;
 }
 command -v xcrun >/dev/null || { echo 'The existing Mac compiler is unavailable' >&2; exit 1; }
 umask 077
