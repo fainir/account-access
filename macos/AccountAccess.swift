@@ -4407,8 +4407,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let unclassified = accounts.filter { Self.effectiveEnvironment($0, fallback: serviceEnvironment) == "unclassified" }
         func counts(_ rows: [[String: Any]]) -> String {
             let onRequest = rows.filter(Self.signsInOnRequest).count
-            let extra = onRequest > 0 ? " · \(onRequest) on request" : ""
-            return String(rows.filter(Self.isReady).count) + " ready" + extra + " · " + String(rows.count)
+            let ready = rows.filter(Self.isReady).count
+            var parts = [String]()
+            if ready > 0 || onRequest == 0 { parts.append("\(ready) ready") }
+            if onRequest > 0 { parts.append("\(onRequest) on request") }
+            parts.append(String(rows.count))
+            return parts.joined(separator: " · ")
         }
         let detected = agents.filter { ["codex", "claude"].contains($0) }
         let configured = !detected.isEmpty && detected.allSatisfy { automaticSessions[$0]?["enabled"] as? Bool == true }
@@ -4463,7 +4467,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             setup.addArrangedSubview(fix)
         }
         if !detected.isEmpty { primary(agents.contains("claude") ? "Use Claude Code" : "Open Codex", #selector(openPreferredAgent)) }
-        label(counts(serviceAccounts) + " service connections", 14, .secondaryLabelColor)
+        let serviceCounts = serviceAccounts.count == 1 && serviceAccounts.contains(where: Self.signsInOnRequest)
+            ? "1 service connection available on request" : counts(serviceAccounts) + " service connections"
+        label(serviceCounts, 14, .secondaryLabelColor)
         if !examples.isEmpty {
             label(counts(examples) + " example connections", 14, .secondaryLabelColor)
         }

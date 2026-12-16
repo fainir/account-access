@@ -38,8 +38,12 @@ files. It adds website instructions beside a matching older block and preserves
 custom text. If a destination has unknown content, it stops. It leaves the
 native Account Access launchers and command permissions in place.
 
-Start a fresh agent session. Ask for the available websites, then ask the
-agent to confirm sign-in for an approved account. File verification and
+Start a fresh agent session and ask for a specific approved website.
+The agent can use `signin --available` to list eligible real websites without
+starting a login. Use `signin --sites` for the full approved directory,
+including examples and paused accounts. An idle website marked
+`login_recovery_ready` supports a sign-in attempt with its saved setup.
+Leave unrelated challenges paused. File verification and
 discovery alone do not prove a sign-in. A fresh result must say
 `COMPLETED` with `authenticated` true in the expected environment.
 If the agent loses a reply, it can check the same task. A resumed result

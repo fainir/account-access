@@ -67,8 +67,9 @@ const isReady=account=>account.connected&&account.portable_ready&&!account.chall
 const onRequest=account=>account.sign_in_on_request===true&&account.connection_state==="login_recovery_ready"&&account.connected===false&&account.portable_ready===true&&account.challenges?.length===0;
 const canRequest=account=>isReady(account)||onRequest(account);
 function counts(rows,separator){
- const saved=rows.filter(onRequest).length;
- return rows.filter(isReady).length+" ready"+(saved?" · "+saved+" on request":"")+separator+rows.length;
+ const saved=rows.filter(onRequest).length,ready=rows.filter(isReady).length;
+ const summary=saved?(ready?ready+" ready · ":"")+saved+" on request":ready+" ready";
+ return summary+separator+rows.length;
 }
 const browserFailureStages={playwright_start:"starting Playwright",browser_launch:"starting the browser",context_create:"opening a protected session",page_create:"opening a page",page_navigation:"loading the approved website",page_ready:"waiting for the website",authentication_check:"checking the sign-in state",login_transition:"switching to sign-in",login_flow:"signing in",result_read:"reading the approved result",session_persist:"saving the verified session",browser_close:"closing the browser",owner_review:"owner review"};
 function prompt(){return state.accounts.some(x=>!isExample(x)&&canRequest(x))?"Summarize the approved information from my connected services and save the results as one task.":state.accounts.some(x=>isExample(x)&&canRequest(x))?"Try my connected example accounts and save the results as one task. Label the results as examples.":"Check which of my configured services are available and tell me what needs attention.";}
@@ -110,7 +111,10 @@ async function refresh(){
  el("connect").hidden=!haveClients||(!adding&&state.accounts.length>0);
  el("connected-section").hidden=!state.accounts.length;
  const services=state.accounts.filter(x=>!isExample(x)),examples=state.accounts.filter(isExample);
- el("account-count").textContent=counts(services," · ")+" service connections"+(examples.length?" · "+counts(examples," / ")+" examples":"");
+ const totals=[];
+ if(services.length)totals.push(counts(services," · ")+(services.length===1?" service connection":" service connections"));
+ if(examples.length)totals.push(counts(examples," / ")+(examples.length===1?" example":" examples"));
+ el("account-count").textContent=totals.join(" · ");
  el("use").hidden=!state.accounts.some(canRequest);
  el("connected").replaceChildren();
  for(const account of state.accounts){

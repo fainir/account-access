@@ -89,7 +89,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D59 | Reject stale agent commands in a Mac build | Local CI and packaging | verified | [The previous wheel was refused](qa/agent-update-2026-12-16.md#package-consistency) before compilation. Thirteen regression checks passed. Matching source and embedded programs passed the comparison. Serves F1/F6/F12. | 2026-12-16 |
 | D60 | Test the program and agent commands from the new Mac app | Local 133 candidate | verified | [The universal candidate and archive](qa/agent-update-2026-12-16.md#local-mac-candidate) matched. Its embedded program passed 149 checks and eight fresh logins across two service restarts with a separate test authenticator transfer. Local test signature only. Serves F1/F6/F12. | 2026-12-16 |
 | D61 | Deliver broader approved website support in the protected service | Mac publisher and isolated test system | owner | Build 133 has [local app evidence](qa/agent-update-2026-12-16.md#local-mac-candidate) only. Publisher approval must be specific to these bytes. Action 29 follows D37 with a confirmed predecessor. Serves F1/F6/F12. | |
-| D62 | Reuse approved logins without asking for setup again or prompting for an unrelated website | Agents and account screens | verified | [One live task on both installed agents](qa/on-request-2026-12-16.md), 70 Mac screen checks and web tests at 375 and 1440 pixels. The agent commands are installed. The new app screens await D61. Serves F2/F6/F12. | 2026-12-16 |
+| D62 | Reuse approved logins without asking for setup again or prompting for an unrelated website | Agents and account screens | verified | [One live task on both installed agents](qa/on-request-2026-12-16.md), 70 optimized Mac screen checks and web tests at 375 and 1440 pixels. The agent commands are installed. The new app screens await D61. Serves F2/F6/F12. | 2026-12-16 |
 
 ## Gates
 
@@ -110,7 +110,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 
 Approved accounts need no further setup. A new site or a device prompt applies only to that site.
 
-### Optional personal enrollment
+## Optional personal enrollment
 
 22. Optional Harel enrollment only if the owner asks for it. Reuse the checked mailbox in the native app. Identity, registered mobile number, first code, email pattern approval and the separate automatic check stay local. Never request Harel enrollment for general QA. Enables F3/F9/F12.
 
@@ -126,7 +126,7 @@ Build 130, the notarization profile, Chrome import and mailbox setup are complet
 
 23. Done on November 16. Terminal validated and saved the notarization credentials. The Keychain profile independently authenticated to Apple and submitted both existing build130 packages. [Package evidence](qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md#build-130-notarization-and-installation).
 
-### Completed approvals and deferred later setup
+## Completed approvals and deferred later setup
 
 First Android identity approval received on 31 October: the owner selected “First release: create key and sign APK.” One new local publisher key and one 0.8.0/code-2 APK, $0, with the generated password in native Mac Keychain are authorized. Preflight confirms no existing identity/output or running controller. Do not request this approval again. Signing completed and independent APK read-back passed; no upload is authorized by this signing operation. The owner corrected the device plan: no physical phone is connected; use an emulator. The supplied Gmail address is also their Play Store account email, without authorizing sign-in or upload.
 

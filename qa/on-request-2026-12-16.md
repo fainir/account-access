@@ -13,7 +13,8 @@ On December 16 the installed Mac service confirmed Betterloop access without a n
 
 - The first [browser](../tests/test_saved_signin_ui.py) and [agent](../tests/test_site_signin.py) run passed 174 cases. After an independent review, the directory omits ambiguous hostnames and a shared Harel hostname that would prefer a paused email login. The direct lookup still honors that pause. The shorter repeat passed 139 checks, excluding two longer agent journeys for the package run.
 - [Native checks](../macos/Tests/OwnerScreenChecks.swift) passed all 70 groups in a new unoptimized fixture build after the earlier compiler detected an edit to the input. Opening the protected view with only a saved login now shows Accounts. A new installation still shows Add. A real challenge, failed check or lost grant remains visible. The local web screens passed at 375 and 1440 pixels.
-- The independent checker rechecked the two fixes. Local CI input, Python lint and both JavaScript syntax checks passed. No hosted job ran.
+- The independent checker rechecked the two fixes. A separate 114 tests passed for authorization, snapshot consistency, publisher approvals, imports and verification setup. The branch dependency audit found no known issues in the installed third-party Python packages. It excluded the local application. GitHub still reports alerts on the separate default branch.
+- Visual review caught a crowded heading and a confusing zero count beside an available login. After correcting both, 13 browser and account checks and all 70 optimized native fixture groups passed. Local CI input, Python lint and both JavaScript syntax checks passed. No hosted job ran.
 
 ## Scope
 

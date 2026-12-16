@@ -12,3 +12,5 @@ footer a{color:var(--muted)}
 .factor-grid details form .field{margin:6px 0}
 .factor-grid details form button{justify-self:start}
 .factor-grid a{min-height:44px;display:inline-flex;align-items:center}
+#connected-section .section-heading{flex-wrap:wrap;gap:6px 18px}
+@media(max-width:700px){#connected-section .section-heading{align-items:flex-start;flex-direction:column}}

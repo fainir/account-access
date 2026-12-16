@@ -477,6 +477,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         owner.presentSystemState(state)
         precondition(owner.systemOwnerReady && owner.section == "accounts")
         precondition(labels().contains("Sign in on request") && !labels().contains("Connected"))
+        precondition(labels().contains("1 service connection available on request"))
         precondition(!buttons().contains("Reconnect") && buttons().contains("Forget saved login"))
         precondition(owner.requestText.hasPrefix("Summarize"))
         owner.showAutomaticSetup()

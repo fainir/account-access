@@ -55,14 +55,16 @@ broker; a local skill does not expose your computer's localhost to the cloud.
 
 ## Connect and use
 
-Already connected? Ask **“Which websites can you sign in to?”** to see the
-approved sites and any paused connections. You can skip the initial setup
-below for accounts you already connected.
+Already connected? Ask **“Which websites can you sign in to?”** to see
+which approved websites your agent can try now. You can also ask for a
+specific website directly. A pause on another account can wait.
 
 1. Choose **Import saved passwords**, select a local password export, and review the
    supported accounts that match. Approve only the account reads you want.
-2. Open **Verification** and connect the login-code sources those accounts use.
-3. Check that the account shows **Connected**, then ask your AI for the work.
+2. If a site needs a code, connect its verification method once in **Verification**.
+3. Ask your AI for the work. **Sign in on request** means the service can try
+   your saved login when needed. A missing or expired session by itself does
+   not require another import.
 
 For a connected website, ask **“Sign in to Betterloop”** or give its exact
 hostname. The [Account Sign-in skill](integrations/account-signin/SKILL.md)
@@ -89,7 +91,10 @@ signed-in marker without extracting any fields. Separate status permissions
 are always respected. Several possible pages or accounts require an
 unambiguous selection. This does not add support for arbitrary URLs.
 
-The agent uses `signin --sites` for discovery without starting a login.
+The agent uses `signin --available` to list eligible real sites and
+`signin --sites` to include paused connections and examples. Neither
+command starts a login. A shared hostname is omitted from suggestions when
+it could select a different account or verification method.
 If the service drops a reply, the command can check the same task again
 within its three polling windows. A longer interruption returns the task ID
 so the agent can keep waiting without submitting another login.

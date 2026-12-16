@@ -35,6 +35,11 @@ def test_saved_login_on_demand_is_separate_from_access_and_real_challenges(env, 
                     expect(card.locator(".badge")).to_have_text("Sign in on request")
                     expect(card.get_by_role("link", name="Review access", exact=True)).to_have_count(0)
                     expect(page.locator("#account-count")).to_contain_text("1 on request")
+                    expect(page.locator("#account-count")).not_to_contain_text("0 ready")
+                    if width == 375:
+                        title = page.locator("#connected-section h2").bounding_box()
+                        count = page.locator("#account-count").bounding_box()
+                        assert count["y"] >= title["y"] + title["height"] + 4
                     expect(page.locator("#use")).to_be_visible()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     page.close()
