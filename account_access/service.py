@@ -16,7 +16,8 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .errors import AccessError
-from .models import RunRequest, TaskRequest
+from .models import RunRequest
+from .account_context import AgentTaskRequest
 
 
 class _AuthFailureLimiter:
@@ -183,7 +184,7 @@ def create_app(broker, *, worker=True, auth_failure_limit=8, auth_failure_window
         return broker.run(who, body.account, body.operation)
 
     @app.post("/v1/tasks")
-    def submit(body: TaskRequest, who=Depends(principal)):
+    def submit(body: AgentTaskRequest, who=Depends(principal)):
         return broker.submit(who, body)
 
     @app.get("/v1/tasks/{job_id}")

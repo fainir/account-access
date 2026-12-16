@@ -217,16 +217,18 @@ def test_guidance_rollback_preserves_previous_host_settings(tmp_path, monkeypatc
     assert agent_setup.status(home, HOSTS, **options)["status"] == "INSTALLED"
 
 
-def test_first_native_setup_and_fresh_signins_without_a_second_installer():
+@pytest.mark.parametrize("operation", ["status", "summary"])
+def test_first_native_setup_and_fresh_signins_without_a_second_installer(operation):
     with tempfile.TemporaryDirectory(prefix="aa-init-", dir="/tmp") as path:
         root = Path(path).resolve()
         home = fresh_home(root / "host")
         with environment(root / "service") as (provider, broker, mailbox):
             store = broker.store
             config = store.config()
-            for spec in config.accounts.values():
-                spec.operations = {"status": BrowserOperation(url=spec.operations["summary"].url,
-                                     session_only=True, description="Check sign-in")}
+            if operation == "status":
+                for spec in config.accounts.values():
+                    spec.operations = {"status": BrowserOperation(url=spec.operations["summary"].url,
+                                         session_only=True, description="Check sign-in")}
             store.configure(Configuration.model_validate(config.model_dump()))
             sock = store.root / "agent.sock"
             options = {"socket": sock, "python": sys.executable, "codex_home": home / ".codex"}
@@ -249,7 +251,7 @@ def test_first_native_setup_and_fresh_signins_without_a_second_installer():
                 factors.enroll(store, "example-email", {"username": "demo@example.test", "password": DEMO_PASSWORD})
                 factors.enroll(store, "example-sms", {"enabled": True})
                 preview = password_import.preview(store, write_password_export(root, config).read_text())
-                rows = [{"row": str(index), "account": account, "operations": ["status"],
+                rows = [{"row": str(index), "account": account, "operations": [operation],
                          "include_authenticator": account == "demo-mfa"}
                         for index, account in enumerate(config.accounts)]
                 password_import.apply(broker, preview["id"], rows, ["generic"])
@@ -262,12 +264,17 @@ def test_first_native_setup_and_fresh_signins_without_a_second_installer():
                     return json.loads(response.stdout)
 
                 for attempt, host in enumerate((".agents", ".claude"), 1):
+                    listing = invoke(host, "--sites")
+                    assert {row["account"] for row in listing["sites"]} == config.accounts.keys()
+                    assert listing["verified_now"] is False
                     provider.sessions.clear()
                     for name in config.accounts:
                         if attempt == 2:
                             store.put("login-attempt:" + name, time.time() - 61)
                         result = invoke(host, name)
                         assert result.get("authenticated") is True and result["environment"] == "controlled-demo", result
+                        step = broker.task("generic", result["task_id"])["results"][0]
+                        assert step["operation"] == operation and step["data"] == {"authenticated": True}
                     assert provider.totp_count == provider.sms_count == mailbox.fetches == provider.email_count == attempt
                 assert provider.login_count == 8
                 broker.revoke(account="demo-web")

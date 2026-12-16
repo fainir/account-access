@@ -6,7 +6,9 @@ fresh sign-in. Exact origins prevent look-alike domains from receiving labels.
 
 from urllib.parse import urlsplit
 
-from .models import BrowserAccount, origin
+from pydantic import Field
+
+from .models import BrowserAccount, TaskRequest, origin
 
 PUBLIC_EXAMPLES = frozenset({"https://www.saucedemo.com", "https://the-internet.herokuapp.com",
                              "https://demo.duendesoftware.com"})
@@ -42,6 +44,33 @@ def describe(spec, *, test_mode=False):
         result["login_method"] = ("identity_phone_email" if set(spec.login.factors) == {"email"}
                                   else "identity_phone_sms")
     return result
+
+
+class AgentTaskRequest(TaskRequest):
+    """Optional reduced result for one approved page, never a navigation target."""
+    session_site: str | None = Field(default=None, max_length=253, pattern=r"^[a-z0-9][a-z0-9_.-]*$")
+
+
+def session_route(account, spec, granted):
+    """Use a dedicated status grant first, or one unambiguous approved page."""
+    if not isinstance(spec, BrowserAccount):
+        return {}
+    if "status" in spec.operations:
+        return sign_in_route(account, spec) if "status" in granted else {}
+    try:
+        login = origin(spec.login_url)
+        pages = {name: op for name, op in spec.operations.items()
+                 if name in granted and origin(op.url) == login}
+    except ValueError:
+        return {}
+    checks = {name: op for name, op in pages.items() if op.session_only}
+    options = checks or pages
+    if len({op.url for op in options.values()}) != 1:
+        return {}
+    # Only the already approved page can be checked. Resource and asset
+    # origins never become login aliases. No read fields are extracted.
+    return {"sign_in_origins": sorted({login, *spec.password_import_origins}),
+            "sign_in_proof": "authenticated", "session_operation": min(options)}
 
 
 def sign_in_route(account, spec):

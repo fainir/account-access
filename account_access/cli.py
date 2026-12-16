@@ -105,6 +105,7 @@ def parser():
     submit = task.add_parser("submit")
     submit.add_argument("--key", required=True)
     submit.add_argument("--steps", required=True, help="Comma-separated ACCOUNT:OPERATION steps")
+    submit.add_argument("--session-site", help="Check sign-in only on one approved browser page")
     wait = task.add_parser("wait", help="Wait for a task to finish or require owner action")
     wait.add_argument("id")
     wait.add_argument("--timeout", type=int, default=60, help="Polling window, 1 to 120 seconds")
@@ -183,8 +184,10 @@ def main(argv=None):
             elif args.command == "run":
                 result = client.request("POST", "/v1/run", {"account": args.account, "operation": args.operation})
             elif args.action == "submit":
-                request = TaskRequest.model_validate({"key": args.key, "steps": steps(args.steps)})
-                result = client.request("POST", "/v1/tasks", request.model_dump())
+                from .account_context import AgentTaskRequest
+                request = AgentTaskRequest.model_validate({"key": args.key, "steps": steps(args.steps),
+                                                            "session_site": args.session_site})
+                result = client.request("POST", "/v1/tasks", request.model_dump(exclude_none=True))
             else:
                 result = client.request("GET", "/v1/tasks/" + quote(args.id, safe=""))
                 if args.action == "wait":

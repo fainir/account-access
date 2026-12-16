@@ -27,7 +27,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
-| Approved websites | D49/D50 | session | account routing, agent setup and sign-in tests | 1 | |
+| Approved websites | D49/D50/D51/D52 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery after D37 |
 | Ordered email then SMS | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
 | Installed service reliability | product, P4 | session | browser health recovery, the notarized build 132 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
@@ -35,6 +35,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Reuse the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) for the next isolated Installer test. The 131 packages predate the current product changes. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-16 - During a slow sign-in, retain the task ID before inspecting the result. Poll the existing task. Use the [approved-site checks](qa/approved-websites-2026-12-16.md) to distinguish discovery, verification and an earlier completed task.
 
 - 2026-12-16 - P1/P2 - Check site selection, pending challenges, permission changes, wait interruptions and resumption across clients on each website sign-in change.
 

@@ -92,8 +92,18 @@ Signed Mac builds 130 and 132 predate automatic installation of the sign-in
 skill. Maintainers can add it once with `python3 -I scripts/install_site_signin.py`
 from this checkout. The script leaves the native launchers and saved accounts
 unchanged. Older services support recognized built-in status operations.
-The current source also advertises configured websites with a permitted
-session status check.
+On this source version, agents can also check an approved browser site
+that has no dedicated status operation. The service uses the one permitted
+page on the login origin, preferring a session-only page. It verifies the
+signed-in marker without extracting any fields. Separate status permissions
+are always respected. Several possible pages or accounts require an
+unambiguous selection. This does not add support for arbitrary URLs.
+
+Ask **“Which websites can you sign in to?”** to see available sites and
+paused connections without starting sign-ins. The agent uses `signin --sites`.
+A sign-in request waits up to three polling windows on the same task. If
+it is still running, the agent can continue waiting with the returned task ID.
+No second login is submitted by the command.
 
 For the included public shopping and membership examples:
 

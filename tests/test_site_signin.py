@@ -240,14 +240,16 @@ def test_install_refuses_an_alias_before_changing_any_host(tmp_path):
     assert not (tmp_path / ".agents/skills/account-signin").exists()
 
 
-def test_both_agent_commands_after_one_import_and_session_expiry():
+@pytest.mark.parametrize("operation", ["status", "summary"])
+def test_both_agent_commands_after_one_import_and_session_expiry(operation):
     with tempfile.TemporaryDirectory(prefix="signin-", dir="/tmp") as temporary:
         root = Path(temporary)
         with environment(root) as (provider, broker, mailbox):
             config = broker.store.config()
-            for spec in config.accounts.values():
-                spec.operations = {"status": BrowserOperation(
-                    url=spec.operations["summary"].url, session_only=True, description="Check sign-in")}
+            if operation == "status":
+                for spec in config.accounts.values():
+                    spec.operations = {"status": BrowserOperation(
+                        url=spec.operations["summary"].url, session_only=True, description="Check sign-in")}
             broker.store.configure(Configuration.model_validate(config.model_dump()))
             codex, claude = root / ".agents/skills", root / ".claude/skills"
             installed = install_skill(broker.store, "generic", codex)
@@ -257,7 +259,7 @@ def test_both_agent_commands_after_one_import_and_session_expiry():
             factors.enroll(broker.store, "example-sms", {"enabled": True})
             export = write_password_export(root, config)
             preview = password_import.preview(broker.store, export.read_text())
-            selection = [{"row": str(i), "account": handle, "operations": ["status"],
+            selection = [{"row": str(i), "account": handle, "operations": [operation],
                           "include_authenticator": handle == "demo-mfa"}
                          for i, handle in enumerate(config.accounts)]
             password_import.apply(broker, preview["id"], selection, ["generic"])
@@ -278,6 +280,10 @@ def test_both_agent_commands_after_one_import_and_session_expiry():
                     time.sleep(.05)
                 assert server.started
                 for n, host in enumerate((codex, claude), 1):
+                    listing = invoke(host, "--sites")
+                    assert listing["verified_now"] is False
+                    assert {site["account"] for site in listing["sites"]} == set(config.accounts)
+                    assert provider.login_count == (n - 1) * 4
                     if n > 1:
                         # Move only the synthetic accounts beyond the repeat-login cooldown.
                         for handle in config.accounts:
@@ -288,6 +294,10 @@ def test_both_agent_commands_after_one_import_and_session_expiry():
                         assert result["status"] == "COMPLETED", result
                         assert result["authenticated"] and result["environment"] == "controlled-demo"
                         assert set(result) == {"account", "environment", "authenticated", "status", "task_id"}
+                        saved = broker.task("generic", result["task_id"])["results"][0]
+                        assert saved["data"] == {"authenticated": True}
+                        if operation == "summary":
+                            assert saved["session_site"] == account
                     assert provider.totp_count == provider.sms_count == provider.email_count == mailbox.fetches == n
                 historical = invoke(codex, account, "--resume", result["task_id"])
                 assert historical["authenticated_during_task"] is True and historical["verified_now"] is False
@@ -299,3 +309,82 @@ def test_both_agent_commands_after_one_import_and_session_expiry():
                 server.should_exit = True
                 thread.join(timeout=10)
                 assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("state", ["saved_access", "needs_attention"])
+def test_builtin_alias_cannot_steal_another_accounts_literal_handle(monkeypatch, state):
+    other = row("betterloop", sign_in_origins=["https://elsewhere.test"], sign_in_proof="authenticated",
+                connection_state=state)
+    calls = service(monkeypatch, [row(), other])
+    assert signin.main(["betterloop"])["reason"] == "multiple_approved_accounts"
+    assert calls == [("accounts",)]
+
+
+@pytest.mark.parametrize("windows", [1, 2, 3])
+def test_slow_service_waits_on_the_original_task_without_starting_another(monkeypatch, windows):
+    calls = []
+
+    def invoke(*args):
+        calls.append(args)
+        if args == ("accounts",):
+            return discovery(row())
+        if args[1] == "submit":
+            return {"status": "QUEUED", "task_id": TASK}
+        assert args == ("task", "wait", TASK, "--timeout", "60")
+        if calls.count(args) <= windows:
+            return {"status": "RUNNING", "task_id": TASK, "total": 1, "wait_timed_out": True}
+        return completed()
+
+    monkeypatch.setattr(signin, "call", invoke)
+    result = signin.main(["betterloop"])
+    assert result["task_id"] == TASK
+    assert sum(c[:2] == ("task", "submit") for c in calls) == 1
+    assert len(calls) == min(3, windows + 1) + 2
+    assert result["status"] == ("RUNNING" if windows == 3 else "COMPLETED")
+
+
+@pytest.mark.parametrize("state", ["QUEUED", "RUNNING", "RETRYABLE"])
+def test_stopped_worker_cannot_look_like_an_active_signin(monkeypatch, state):
+    task = {"status": state, "total": 1, "task_id": TASK, "wait_timed_out": True,
+            "background_recovery": {"status": "STOPPED", "details": "private"}}
+    calls = service(monkeypatch, [row()], task)
+    response = signin.main(["betterloop"])
+    assert response["status"] == "RETRYABLE" and response["reason"] == "background_worker_stopped"
+    assert response["task_id"] == TASK and "private" not in json.dumps(response)
+    assert [c[:2] for c in calls] == [("accounts",), ("task", "submit"), ("task", "wait")]
+
+
+@pytest.mark.parametrize("cause", ["timeout", "unavailable", "denied", "paused"])
+def test_only_retry_a_transient_discovery_before_any_task(monkeypatch, cause):
+    calls = []
+
+    def invoke(*args):
+        calls.append(args)
+        assert args == ("accounts",)
+        if len(calls) == 2:
+            return discovery(row())
+        if cause == "timeout":
+            raise subprocess.TimeoutExpired("access", 90)
+        if cause == "unavailable":
+            return {"status": "RETRYABLE", "reason": "service_unavailable"}
+        return {"status": "DENIED" if cause == "denied" else "NEEDS_USER"}
+
+    monkeypatch.setattr(signin, "call", invoke)
+    result = signin.main(["--sites"])
+    if cause in {"timeout", "unavailable"}:
+        assert len(calls) == 2 and result["status"] == "OK" and result["verified_now"] is False
+    else:
+        assert len(calls) == 1 and result["status"] in {"DENIED", "NEEDS_USER"}
+
+
+def test_host_uses_granted_page_without_accepting_regular_read_data(monkeypatch):
+    other = row("project", operations=[{"name": "summary"}], session_operation="summary",
+                sign_in_origins=["https://project.example"], sign_in_proof="authenticated")
+    answer = completed(account="project", operation="summary", data={"authenticated": True})
+    calls = service(monkeypatch, [other], answer)
+    assert signin.main(["project.example"])["status"] == "DENIED"
+    assert calls[1][-4:] == ("--steps", "project:summary", "--session-site", "project.example")
+    answer["results"][0]["session_site"] = "project.example"
+    assert signin.main(["project.example"])["authenticated"] is True
+    answer["results"][0]["data"]["private"] = "secret"
+    assert signin.main(["project.example"])["status"] == "DENIED"
