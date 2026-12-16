@@ -83,13 +83,17 @@ returns only a confirmation and keeps the session inside Account Access.
 It cannot sign a separate Chrome tab in. A passkey or device confirmation
 still happens on your device.
 
-For an existing protected Mac installation, maintainers can add the skill
-to both detected clients once with `python3 -I scripts/install_site_signin.py`
-from this checkout. Start a fresh agent session to load it. The script
-leaves native launchers and saved accounts unchanged. The signed build 130
-supports recognized built-in status operations. The updated service source
-also advertises configured websites with an approved session status check.
-Unknown or ambiguous websites stop before a login attempt.
+Setup from this source installs both skills for the detected agents. Start a
+new Codex or Claude Code session to load them. If a command disappears, run
+agent setup again. It keeps the same client connection and leaves custom
+files alone. Unknown or ambiguous websites stop before a login attempt.
+
+Signed Mac builds 130 and 132 predate automatic installation of the sign-in
+skill. Maintainers can add it once with `python3 -I scripts/install_site_signin.py`
+from this checkout. The script leaves the native launchers and saved accounts
+unchanged. Older services support recognized built-in status operations.
+The current source also advertises configured websites with a permitted
+session status check.
 
 For the included public shopping and membership examples:
 

@@ -4,7 +4,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. Follow the [site sign-in checks](qa/site-signin-2026-12-16.md) when updating either client.
+- Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. For each client update, run the [site sign-in checks](qa/site-signin-2026-12-16.md) against a clean packaged home too. Verify that an interrupted setup restores the prior commands and agent instructions.
 - Open the signed app by its full path. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
 - Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
 - Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.

@@ -4,6 +4,7 @@ import json
 import os
 import stat
 import tempfile
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from .errors import AccessError
@@ -82,12 +83,14 @@ def session_guidance(skill):
             "sign-in recovery, use the [Account Access skill](<" + str(skill / "SKILL.md") + ">) "
             "automatically. The user can ask in ordinary language; do not require a skill name "
             "or slash command. Discover its permitted accounts and operations when needed, "
-            "then perform the requested work through its installed launcher. Respect standing "
+            "then perform the requested work through its installed launcher. For a website sign-in "
+            "request, use [Account Sign-in](<" + str(skill.parent / "account-signin/SKILL.md") + ">) "
+            "with the existing permission. Distinguish a live check from an earlier task result. Respect standing "
             "permissions and owner-presence challenges. Do not request passwords or login "
             "codes in chat, or use unrelated account data in ordinary coding tasks.\n" + END)
 
 
-def update_guidance(path, block, *, start_marker=START, end_marker=END, owned_only=False):
+def update_guidance(path, block, *, start_marker=START, end_marker=END, owned_only=False, rollback=None):
     """Replace only our block; preserve unrelated UTF-8 instructions and file mode."""
     path = Path(path)
     if path.is_symlink() or path.parent.is_symlink():
@@ -121,18 +124,46 @@ def update_guidance(path, block, *, start_marker=START, end_marker=END, owned_on
         updated = content + ("\n\n" if content else "") + block + "\n"
     if updated.encode() == old:
         return
+    installed = _write_guidance(path, updated.encode(), mode, previous, old)
+    if rollback is not None:
+        rollback.callback(_restore_guidance, path, installed, updated.encode(),
+                          old if previous is not None else None, mode)
+
+
+def _unchanged(path, previous, old):
+    if path.parent.is_symlink():
+        return False
+    if previous is None:
+        return not os.path.lexists(path)
+    current = path.lstat()
+    return (os.path.samestat(current, previous) and current.st_nlink == 1
+            and current.st_mode == previous.st_mode and current.st_uid == previous.st_uid
+            and current.st_size == len(old) and path.read_bytes() == old)
+
+
+def _restore_guidance(path, installed, written, original, mode):
+    if original is None:
+        if not _unchanged(path, installed, written):
+            raise AccessError("RETRYABLE", "session_instructions_changed")
+        path.unlink()
+    else:
+        _write_guidance(path, original, mode, installed, written)
+
+
+def _write_guidance(path, content, mode, previous, old):
     descriptor, name = tempfile.mkstemp(prefix=".account-access-", dir=path.parent)
     temporary = Path(name)
     try:
         with os.fdopen(descriptor, "wb") as output:
             os.fchmod(output.fileno(), mode)
-            output.write(updated.encode())
+            output.write(content)
             output.flush()
             os.fsync(output.fileno())
-        if (path.is_symlink() or path.exists() != (previous is not None)
-                or (path.exists() and path.read_bytes() != old)):
+            installed = os.fstat(output.fileno())
+        if not _unchanged(path, previous, old):
             raise AccessError("RETRYABLE", "session_instructions_changed")
         os.replace(temporary, path)
+        return installed
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -148,15 +179,24 @@ def codex_rule_block(skill):
             + ")\n" + end)
 
 
-def install_codex_rule(directory, skill):
+def install_codex_rule(directory, skill, *, rollback=None):
     """Allow only the installed, client-only launcher; retain every other host policy."""
     start, end = "# account-access:automatic:start", "# account-access:automatic:end"
     path = directory / "rules/account-access.rules"
-    update_guidance(path, codex_rule_block(skill), start_marker=start, end_marker=end, owned_only=True)
+    update_guidance(path, codex_rule_block(skill), start_marker=start, end_marker=end, owned_only=True,
+                    rollback=rollback)
     return str(path)
 
 
-def install_session_guidance(home, detected, codex_home=None):
+@contextmanager
+def session_setup(home, detected, codex_home=None):
+    """Commit managed instructions together with their install receipt."""
+    with ExitStack() as rollback:
+        yield install_session_guidance(home, detected, codex_home, rollback)
+        rollback.pop_all()
+
+
+def install_session_guidance(home, detected, codex_home=None, rollback=None):
     if "codex" in detected:
         codex_home = resolve_codex_home(home, codex_home)
     installed = {}
@@ -167,8 +207,8 @@ def install_session_guidance(home, detected, codex_home=None):
             paths.append(directory / "AGENTS.override.md")
         skill = home / (".claude/skills/account-access" if host == "claude" else ".agents/skills/account-access")
         for path in paths:
-            update_guidance(path, session_guidance(skill))
+            update_guidance(path, session_guidance(skill), rollback=rollback)
         installed[host] = {"enabled": True, "instruction_files": [str(path) for path in paths]}
         if host == "codex":
-            installed[host]["execution_rules"] = install_codex_rule(directory, skill)
+            installed[host]["execution_rules"] = install_codex_rule(directory, skill, rollback=rollback)
     return installed

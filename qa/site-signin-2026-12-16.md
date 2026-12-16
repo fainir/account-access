@@ -19,6 +19,20 @@ The [54 website tests](../tests/test_site_signin.py) passed. One generated Chrom
 
 The test used local example providers, temporary skills, the real service socket, native browser runtime and the agent command. The synthetic fixture advances its saved attempt time between rounds. The product's retry interval is unchanged. Real carrier delivery, personal Harel email and a personal authenticator transfer are still unverified.
 
+## First setup and repair
+
+The [first-run checks](../tests/test_signin_first_run.py) start with empty agent homes and existing user preferences. The native helper and portable setup both install Account Access and Account Sign-in. No separate installer runs in those tests. The script for earlier releases still verified both existing copies on this Mac.
+
+Independent review reproduced three problems. Repair now replaces a missing command exclusively after checking the remaining files. An interrupted second publication restores the first host. A failed final receipt restores both agents' prior instructions and rules. A concurrent user edit survives rollback. The independent migration retest retained the two previous connections and passed on retry.
+
+On the revised source, 279 tests passed across first setup, automatic sessions, agent setup and upgrade, service installation, managed clients, duplicate previews, website sign-in and agent guard checks. The separate first-setup browser test also passed. A single simulated Chrome import led to eight authenticated sign-ins across the two clients after session loss. The broker refused the next request after revocation. These 280 checks overlap the larger release suite.
+
+## Installed read-back
+
+The original external 95-second timer expired during load. The approved service audit showed a blocked status check followed by completion. With time to return the result, both installed agents independently confirmed live authenticated Betterloop access again. No personal session was reset.
+
+Build 130 still passes strict signature verification. The existing 132 installer matched the [accepted update](agent-sign-in-2026-12-15/build132.md#notarized-update) byte for byte. The installer signature, stapled ticket and Gatekeeper checks passed again. Neither signed build includes automatic installation of the new command. The packaged Python checks below cover the next source version.
+
 Independent review found that an earlier version could misreport a resumed result, lose the task ID on interruption and infer a legacy connection after its configuration changed. Regression tests cover these fixes. Review also checked that the additive installer refuses conflicts, unsafe permissions and linked launchers.
 
 ## Coverage

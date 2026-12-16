@@ -116,7 +116,8 @@ def install_skill(store, agent, destination=None):
 
 def install_detected(store):
     """Install one shared portable identity; host folders are discovery aliases."""
-    from .integration import install_session_guidance, resolve_codex_home
+    from . import site_skill
+    from .integration import resolve_codex_home, session_setup
 
     home = Path.home()
     codex_home = resolve_codex_home(home)
@@ -127,6 +128,7 @@ def install_detected(store):
     if "claude" in detected:
         targets.append(("claude", home / ".claude/skills"))
     expected = store.root / "clients/generic/client.json"
+    site_skill.prepare([destination for _, destination in targets])
     for _, destination in targets:
         check_skill_target(destination / "account-access", expected)
     installed = []
@@ -160,8 +162,9 @@ def install_detected(store):
     if "codex" in detected:
         installed.append({"agent": "codex", "skill_path": str(primary), "principal": "generic",
                           "client_config": str(store.root / "clients/generic/client.json")})
-    store.put("agent-integrations", detected)
-    automatic = install_session_guidance(home, detected, codex_home)
-    store.put("session-integrations", automatic)
+    with site_skill.publish([destination for _, destination in targets]):
+        with session_setup(home, detected, codex_home) as automatic:
+            store.put("agent-integrations", detected)
+            store.put("session-integrations", automatic)
     return {"status": "INSTALLED", "clients": installed,
             "portable_cli": str(primary / "scripts/access"), "automatic_sessions": automatic}

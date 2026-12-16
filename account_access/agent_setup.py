@@ -22,7 +22,9 @@ import stat
 import sys
 import tempfile
 
+from . import site_skill
 from .errors import AccessError
+from .publication import rename_exclusive as _rename_directory
 from .managed_client import identity
 from .storage import private_file
 
@@ -314,6 +316,7 @@ def _preflight(home, hosts, *, upgrade=False, codex_home=None):
             file = home / directory / name
             if file.exists() or file.is_symlink():
                 _checked(file)
+    site_skill.prepare([target.parent for target in _targets(home, hosts)])
     return expected, legacy
 
 
@@ -353,22 +356,6 @@ def _prepare(home, hosts, *, python, socket, upgrade, codex_home):
     else:
         private_file(config, json.dumps(expected).encode())
     return {"status": "PREPARED", "client_id": client_id}
-
-
-def _rename_directory(source, destination, *, exchange=False):
-    """No missing-directory interval, and no replacement of an unknown name."""
-    libc = ctypes.CDLL(None, use_errno=True)
-    if sys.platform == "darwin":
-        operation, at, flag = libc.renameatx_np, -2, 2 if exchange else 4
-    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
-        operation, at, flag = libc.renameat2, -100, 2 if exchange else 1
-    else:
-        raise AccessError("NEEDS_USER", "client_upgrade_not_supported")
-    operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                          ctypes.c_char_p, ctypes.c_uint]
-    operation.restype = ctypes.c_int
-    if operation(at, os.fsencode(source), at, os.fsencode(destination), flag) != 0:
-        raise OSError(ctypes.get_errno(), "client_upgrade_publication_failed")
 
 
 def _sync_directory(path):
@@ -516,7 +503,7 @@ def install(home, hosts, *, python=RUNTIME, socket=SOCKET, upgrade=False, codex_
         raise AccessError("NEEDS_USER", "client_connection_not_confirmed")
     from .install import sync_skill
 
-    from .integration import install_session_guidance
+    from .integration import session_setup
 
     marker = home / RELATIVE / "installed.json"
     receipt = {
@@ -531,8 +518,9 @@ def install(home, hosts, *, python=RUNTIME, socket=SOCKET, upgrade=False, codex_
     automatic = None
     def finish():
         nonlocal automatic
-        automatic = install_session_guidance(home, hosts, codex_home)
-        private_file(marker, json.dumps(receipt).encode(), replace=marker.exists())
+        with site_skill.publish([target.parent for target in _targets(home, hosts)]):
+            with session_setup(home, hosts, codex_home) as automatic:
+                private_file(marker, json.dumps(receipt).encode(), replace=marker.exists())
     if upgrade:
         _upgrade_skills(home, hosts, config, python, finish, codex_home)
     else:
@@ -601,6 +589,8 @@ def status(home, hosts, *, python=RUNTIME, socket=SOCKET, codex_home=None):
             if _checked(target / relative, private=True) != (source / relative).read_bytes():
                 return {"status": "NOT_INSTALLED"}
         if _checked(target / "scripts/access", private=True) != launcher_text(target, python).encode():
+            return {"status": "NOT_INSTALLED"}
+        if not site_skill.check(target.parent):
             return {"status": "NOT_INSTALLED"}
     for host in hosts:
         directory = codex_home if host == "codex" else home / ".claude"
