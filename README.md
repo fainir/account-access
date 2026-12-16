@@ -90,8 +90,10 @@ files alone. Unknown or ambiguous websites stop before a login attempt.
 
 Signed Mac builds 130 and 132 predate automatic installation of the sign-in
 skill. Maintainers can add it once with `python3 -I scripts/install_site_signin.py`
-from this checkout. The script leaves the native launchers and saved accounts
-unchanged. Older services support recognized built-in status operations.
+from this checkout. The script adds a sign-in instruction beside the recognized
+older setup instructions. It keeps the signed app's original instructions,
+execution rules, native launchers and saved accounts intact. Older services
+support recognized built-in status operations.
 On this source version, agents can also check an approved browser site
 that has no dedicated status operation. The service uses the one permitted
 page on the login origin, preferring a session-only page. It verifies the

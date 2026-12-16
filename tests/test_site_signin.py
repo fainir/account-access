@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
-from account_access import catalog, factors, harel_login, password_import
+from account_access import catalog, factors, harel_login, integration, password_import
 from account_access.demo import DEMO_PASSWORD
 from account_access.install import install_skill, sync_skill
 from account_access.models import BrowserOperation, Configuration
@@ -214,7 +214,8 @@ def test_signin_origins_only_for_granted_session_status(env):
     assert "sign_in_origins" not in visible()
 
 
-def test_additive_install_is_idempotent_and_preserves_other_skills(tmp_path):
+def test_additive_install_is_idempotent_and_preserves_other_skills(tmp_path, monkeypatch):
+    monkeypatch.delenv("CODEX_HOME", raising=False)
     for host in (".agents", ".claude"):
         launcher = tmp_path / host / "skills/account-access/scripts/access"
         launcher.parent.mkdir(parents=True)
@@ -240,8 +241,99 @@ def test_install_refuses_an_alias_before_changing_any_host(tmp_path):
     assert not (tmp_path / ".agents/skills/account-signin").exists()
 
 
+@pytest.mark.parametrize("damaged", [False, True])
+def test_upgrade_preserves_earlier_app_guidance_and_rolls_back_the_pair(tmp_path, monkeypatch, damaged):
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    saved = {}
+    for host, filename in ((".agents", ".codex/AGENTS.md"), (".claude", ".claude/CLAUDE.md")):
+        skill = tmp_path / host / "skills/account-access"
+        launcher = skill / "scripts/access"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("retained")
+        launcher.chmod(0o700)
+        instructions = tmp_path / filename
+        instructions.parent.mkdir(exist_ok=True)
+        original = integration.session_guidance(skill, legacy=True)
+        body = "Owner preferences\n" + original + "\nOther instructions\n"
+        if damaged and host == ".claude":
+            body += "<!-- account-signin:automatic:start -->\nLocal edits\n"
+        instructions.write_text(body)
+        instructions.chmod(0o600)
+        saved[instructions] = (body, original)
+    if damaged:
+        with pytest.raises(ValueError, match="left unchanged"):
+            install(tmp_path)
+        for file, (body, _) in saved.items():
+            assert file.read_text() == body
+        assert not list(tmp_path.glob("*/skills/account-signin"))
+        return
+    assert len(install(tmp_path)) == 2
+    before = {file: file.stat().st_ino for file in saved}
+    assert len(install(tmp_path)) == 2
+    for file, (_, original) in saved.items():
+        updated = file.read_text()
+        assert updated.startswith("Owner preferences\n" + original)
+        assert updated.endswith("\nOther instructions\n")
+        assert updated.count("account-signin/SKILL.md") == 1
+        assert file.stat().st_ino == before[file] and file.stat().st_mode & 0o777 == 0o600
+    integration.install_session_guidance(tmp_path, ["codex", "claude"])
+    for file in saved:
+        updated = file.read_text()
+        assert integration.SITE_START not in updated and updated.count("account-signin/SKILL.md") == 1
+        assert updated.startswith("Owner preferences\n") and updated.endswith("\nOther instructions\n")
+
+
+def test_upgrade_does_not_touch_unmanaged_or_newer_guidance(tmp_path, monkeypatch):
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    skill = tmp_path / ".agents/skills/account-access"
+    launcher = skill / "scripts/access"
+    launcher.parent.mkdir(parents=True)
+    launcher.touch(mode=0o700)
+    directory = tmp_path / ".codex"
+    directory.mkdir()
+    files = {directory / "AGENTS.md": "Owner instructions only",
+             directory / "AGENTS.override.md": integration.session_guidance(skill)}
+    for file, body in files.items():
+        file.write_text(body)
+    assert len(install(tmp_path)) == 1
+    assert all(file.read_text() == body for file, body in files.items())
+    file = directory / "AGENTS.md"
+    block = integration.session_guidance(skill, legacy=True)
+    customized = block.replace("SKILL.md", "SKILL.md.bak")
+    file.write_text(customized)
+    install(tmp_path)
+    assert file.read_text() == customized
+    file.write_text(block + "\x00")
+    with pytest.raises(ValueError, match="Invalid session"):
+        install(tmp_path)
+    assert file.read_text() == block + "\x00"
+    body = block + "x" * (65536 - len(block.encode()))
+    file.write_text(body)
+    with pytest.raises(ValueError, match="too large"):
+        install(tmp_path)
+    assert file.read_text() == body
+
+
+def test_upgrade_only_supplements_the_active_codex_namespace(tmp_path, monkeypatch):
+    profile = tmp_path / "tools/codex"
+    monkeypatch.setenv("CODEX_HOME", str(profile))
+    skill = tmp_path / ".agents/skills/account-access"
+    launcher = skill / "scripts/access"
+    launcher.parent.mkdir(parents=True)
+    launcher.touch(mode=0o700)
+    old = integration.session_guidance(skill, legacy=True)
+    default = tmp_path / ".codex"
+    for folder in (profile, default):
+        folder.mkdir(parents=True)
+        (folder / "AGENTS.md").write_text(old)
+    assert len(install(tmp_path)) == 1
+    assert (default / "AGENTS.md").read_text() == old
+    assert (profile / "AGENTS.md").read_text() == old + "\n\n" + integration.legacy_supplement(skill)
+
+
 @pytest.mark.parametrize("operation", ["status", "summary"])
-def test_both_agent_commands_after_one_import_and_session_expiry(operation):
+def test_both_agent_commands_after_one_import_and_session_expiry(operation, monkeypatch):
+    monkeypatch.delenv("CODEX_HOME", raising=False)
     with tempfile.TemporaryDirectory(prefix="signin-", dir="/tmp") as temporary:
         root = Path(temporary)
         with environment(root) as (provider, broker, mailbox):

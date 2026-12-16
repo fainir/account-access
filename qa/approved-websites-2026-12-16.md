@@ -24,7 +24,7 @@ The [two-agent test](../tests/test_site_signin.py) used the original four exampl
 
 ## Packaged first setup
 
-The final wheel under `dist/site-default-qa/approved-sites-final` matched the five changed service modules and four agent files. All 67 installed packages passed dependency checks in a temporary Python environment outside the checkout. Isolated Python verified the imported skill path. [First setup](../tests/test_signin_first_run.py) and [permission and migration tests](../tests/test_approved_site_sessions.py) passed 36 cases in 152 seconds.
+The final wheel under `dist/site-default-qa/approved-sites-guidance` matched six service and setup modules and four agent files. All 67 installed packages passed dependency checks in a temporary Python environment outside the checkout. Isolated Python verified the imported skill path. [First setup](../tests/test_signin_first_run.py) and [permission and migration tests](../tests/test_approved_site_sessions.py) passed 36 cases in 126 seconds.
 
 Two independent clean setups covered a dedicated status permission and a summary permission respectively. Each imported one generated Chrome-format export and installed both commands in the original setup. Each produced eight fresh fixture logins across the two clients after clearing test sessions, for 16 total. The test clock adjustment touches only the example login cooldown. Unattended sign-in stopped after revocation.
 
@@ -34,7 +34,13 @@ The [discovery check](../tests/test_approved_site_sessions.py) counted one datab
 
 The command retries one read-only lookup after an unavailable service or timeout. A stopped worker returns a retryable result with the task ID. A pause, denial or device challenge does not trigger a retry. Controlled tests cover these cases, and the independent reviewer accepted the changes after the alias conflict, leftover repair files and stopped-worker result were fixed.
 
-Lint passed. The service regression run passed 127 tests. The later command and permissions run passed 80 tests. The groups overlap. The independent quality judge accepted D49 through D52 as a source increment, with the signed release and real verification methods still unverified. The earlier full Mac run predates this increment.
+Lint passed. The first pushed revision for D49 through D52 passed 238 regression tests. The local dependency audit reported no known issues for the dependencies it could check. It skipped the unpublished project itself. The independent quality judge accepted the source change, with the signed release and real verification methods still unverified. The earlier full Mac run predates this increment.
+
+## Plain-language sign-in
+
+An independent agent was asked “Check whether I'm signed in to Betterloop.” The original instructions led it to use the direct launcher. It saw a busy account after a timeout. The service later recorded completion of the original read. The standalone installer now adds the sign-in instruction only beside an exact recognized earlier block. Both real hosts retained that entire block, all surrounding bytes and file permissions. A repeat installation left both instruction files unchanged. No execution rules were changed.
+
+A new agent received the same request with no command name supplied. It selected the installed Account Sign-in launcher and reported a fresh completed live task with authenticated true. The independent run used the installed local tools. It does not establish automatic skill selection in every external agent host. The two host launchers were tested separately. Tests cover customized instructions, a damaged second host, non-default Codex home, size limits and migration to the newer native instructions without duplication.
 
 ## Release boundary
 

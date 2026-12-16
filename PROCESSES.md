@@ -27,7 +27,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
-| Approved websites | D49/D50/D51/D52 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery after D37 |
+| Approved websites | D49/D50/D51/D52/D53 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery after D37 |
 | Ordered email then SMS | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
 | Installed service reliability | product, P4 | session | browser health recovery, the notarized build 132 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |

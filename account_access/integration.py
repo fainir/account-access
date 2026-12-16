@@ -77,20 +77,37 @@ def resolve_codex_home(home, value=None):
     return target
 
 
-def session_guidance(skill):
+def session_guidance(skill, *, legacy=False):
+    website = ("" if legacy else
+               "For a website sign-in request, use [Account Sign-in](<"
+               + str(skill.parent / "account-signin/SKILL.md") + ">) "
+               "with the existing permission. Distinguish a live check from an earlier task result. ")
     return (START + "\n## Connected accounts\n\n"
             "For work involving connected accounts, information behind a login, or supported "
             "sign-in recovery, use the [Account Access skill](<" + str(skill / "SKILL.md") + ">) "
             "automatically. The user can ask in ordinary language; do not require a skill name "
             "or slash command. Discover its permitted accounts and operations when needed, "
-            "then perform the requested work through its installed launcher. For a website sign-in "
-            "request, use [Account Sign-in](<" + str(skill.parent / "account-signin/SKILL.md") + ">) "
-            "with the existing permission. Distinguish a live check from an earlier task result. Respect standing "
+            "then perform the requested work through its installed launcher. " + website + "Respect standing "
             "permissions and owner-presence challenges. Do not request passwords or login "
             "codes in chat, or use unrelated account data in ordinary coding tasks.\n" + END)
 
 
-def update_guidance(path, block, *, start_marker=START, end_marker=END, owned_only=False, rollback=None):
+SITE_START = "<!-- account-signin:automatic:start -->"
+SITE_END = "<!-- account-signin:automatic:end -->"
+
+
+def legacy_supplement(skill):
+    companion = skill.parent / "account-signin/SKILL.md"
+    return (SITE_START + "\n## Website sign-in\n\n"
+            "For a request to sign in or check whether a website is signed in, use "
+            f"[Account Sign-in](<{companion}>) first. It uses the approved Account Access "
+            "launcher and follows a single task through a busy service. Resume that same task "
+            "if needed. Do not submit a second login, change permissions or request secrets. "
+            "Keep owner-only challenges local.\n" + SITE_END)
+
+
+def update_guidance(path, block, *, start_marker=START, end_marker=END, owned_only=False, rollback=None,
+                    superseded=None):
     """Replace only our block; preserve unrelated UTF-8 instructions and file mode."""
     path = Path(path)
     if path.is_symlink() or path.parent.is_symlink():
@@ -119,7 +136,10 @@ def update_guidance(path, block, *, start_marker=START, end_marker=END, owned_on
         start, end = content.index(start_marker), content.index(end_marker)
         if end < start:
             raise AccessError("DENIED", "session_instructions_need_review")
-        updated = content[:start] + block + content[end + len(end_marker):]
+        tail = content[end + len(end_marker):]
+        if superseded:
+            tail = tail.removeprefix("\n\n" + superseded)
+        updated = content[:start] + block + tail
     else:
         updated = content + ("\n\n" if content else "") + block + "\n"
     if updated.encode() == old:
@@ -207,7 +227,7 @@ def install_session_guidance(home, detected, codex_home=None, rollback=None):
             paths.append(directory / "AGENTS.override.md")
         skill = home / (".claude/skills/account-access" if host == "claude" else ".agents/skills/account-access")
         for path in paths:
-            update_guidance(path, session_guidance(skill), rollback=rollback)
+            update_guidance(path, session_guidance(skill), rollback=rollback, superseded=legacy_supplement(skill))
         installed[host] = {"enabled": True, "instruction_files": [str(path) for path in paths]}
         if host == "codex":
             installed[host]["execution_rules"] = install_codex_rule(directory, skill, rollback=rollback)
