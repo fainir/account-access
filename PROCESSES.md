@@ -5,7 +5,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 ## Strategy
 
 - Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. For each client update, run the [site sign-in checks](qa/site-signin-2026-12-16.md) against a clean packaged home too. Verify that an interrupted setup restores the prior commands and agent instructions.
-- Open the signed app by its full path. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
+- Open only `/Library/Application Support/Account Access/owner.app` by full path. The older per-user preview has the same name and can replace both launchers. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
 - Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
 - Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.
 - Review by 2026-12-23.
@@ -16,7 +16,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 |---|---|---|---|---|---|---|---|
 | P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and qa/site-signin-2026-12-16.md | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
-| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [results](qa/site-signin-2026-12-16.md#local-release-checks) | Use a clean commit for package checks and the combined fixture browser. Release passing test directories immediately. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-16 | reruns passed |
+| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [results](qa/site-signin-2026-12-16.md#local-release-checks) | Use a clean commit for package checks and the combined fixture browser. Release compiler caches between architectures and test directories after pytest exits. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-16 | reruns passed |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-12-15 | owner |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
 

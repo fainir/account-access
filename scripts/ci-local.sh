@@ -154,9 +154,9 @@ ci_step lint ci_uv ruff check account_access tests scripts macos/notarize.py mac
   macos/full_image_update.py macos/bitwarden_runtime.py macos/bitwarden_sources.py macos/bitwarden_notices.py || true
 # No browser installation or phone setup: tests use only existing tools and
 # synthetic fixtures. Missing platform dependencies remain real failures/skips.
-# Release each successful test's synthetic installation before building the next.
-ci_step pytest ci_uv pytest -q -p no:cacheprovider -o tmp_path_retention_policy=failed \
-  --basetemp "$AC_CI_WORK/pytest" || true
+# Some refusal tests temporarily disable file access. Clean their directories
+# only after pytest has restored all of the process-wide hooks.
+ci_step pytest ci_uv pytest -q -p no:cacheprovider --basetemp "$AC_CI_WORK/pytest" || true
 rm -rf -- "$AC_CI_WORK/pytest"
 ci_step python-build "$AC_CI_UV" build --out-dir "$AC_CI_OUTPUT/build" || true
 
