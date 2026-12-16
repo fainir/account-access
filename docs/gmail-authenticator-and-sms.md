@@ -10,6 +10,11 @@ These are three separate ways a website can verify a sign-in:
 
 ## One setup for later sign-ins
 
+If you already approved an account, ask your agent to sign in to that website.
+There is no need to import its unchanged password again. Only set up a method
+the website uses. Harel is optional. A pending challenge there does not
+prevent access to another website.
+
 The one-time-setup candidate adds **Automatic sign-in** in the Mac sidebar.
 Import passwords and review their permitted reads together, then connect the
 verification sources those websites need. Saved passwords, enrolled authenticator
@@ -56,6 +61,23 @@ verification requirements; copying an authenticator key does not replace them.
 
 If the app asks for a review, resolve that step in the app. Do not repeat
 the password import or switch to SMS to recover a pending email sign-in.
+
+## Harel with SMS
+
+This option requires a build that includes **Connect Harel with SMS** and a
+verified Harel email connection. It reuses the identity and phone number from
+that connection. An emulator can test the app with fictional messages. It
+cannot confirm delivery to your registered mobile number.
+
+1. In **Automatic sign-in**, choose **Connect Harel with SMS**. Enter the
+   exact sender and the text of a previous Harel login message locally.
+   Replace the verification digits with the literal text `{code}`.
+2. Check **Allow this Harel SMS setup** and choose **Prepare Harel SMS pairing**.
+   Pair the Android companion on the same private network and allow notification
+   access. If Android asks for computer association, choose **Connect computer
+   with Android** on the phone and confirm the Mac.
+3. Choose **Test automatic Harel SMS** once. Wait for **Harel SMS sign-in
+   verified**. The phone needs to stay connected for later SMS logins.
 
 ## Gmail
 
@@ -222,6 +244,19 @@ flowchart LR
 
 Google Authenticator generates codes using a setup key originally supplied by the **website**. Account Access can use that same key to generate the same changing codes on your computer. Your phone can keep using Google Authenticator. A Gmail connection does not connect the Authenticator app. [Google's explanation of Authenticator codes](https://support.google.com/accounts/answer/1066447) and [Google's setup-QR format](https://github.com/google/google-authenticator/wiki/Key-Uri-Format).
 
+For an account already in Google Authenticator, use the transfer option first.
+
+1. On your phone, open **Google Authenticator → Transfer codes → Export codes**.
+   Select only the account you want to link. Keep the original on your phone.
+2. In Account Access, choose **Automatic sign-in → Import my authenticator accounts**.
+   The file picker expects QR images from one transfer. Use a private local
+   transfer if available. Never send an image, setup key or code in chat.
+3. Check the selected website and account, leave other entries unselected,
+   and click **Import selected authenticators**. Confirm the website's
+   sign-in result before relying on it.
+
+For a new website that gives you its own setup QR, use its individual setup.
+
 1. Get the website's original authenticator setup QR or setup key from its two-step verification settings. When first enrolling, this is the QR you scan with Google Authenticator on your phone.
 2. In Account Access, open **Verification**, select that website's authenticator source, and choose **Read a setup QR image**, or enter the setup key locally.
 3. Click **Connect verification**. During later supported sign-ins, Account Access generates and submits the code using its saved key.
@@ -229,7 +264,9 @@ Google Authenticator generates codes using a setup key originally supplied by th
 If the current code is about to expire, the 0.8 candidate waits a few seconds for
 the next code before submitting it. This does not require an owner prompt.
 
-If the website already uses Google Authenticator and you no longer have the original QR/key, follow that website's owner flow to obtain or re-enroll it. If it supplies a new key, update both your phone app and Account Access with the new key yourself.
+If you have neither a usable transfer nor the original setup QR, use the
+website's own recovery process. Keep your existing method active until the
+website confirms that the replacement works.
 
 The published 0.7.4 preview accepts a website's standard `otpauth://totp/` setup QR/key: six digits, a 30-second period and SHA-1. Its importer does not accept Google Authenticator's different “Transfer codes / Export codes” format. **The 0.8 candidate adds local transfer-QR import:** choose **Import authenticator QR images** and select all images from one Google Authenticator export together. Select the matching account before importing. Up to 16 QR parts and 100 six-digit SHA-1 TOTP entries are supported; their batch identity, size and every part index must match. Missing parts, duplicates and mixed exports are rejected without changing enrollment. Only your selected account is enrolled; the other keys are discarded. Previews are encrypted, expire after ten minutes and become invalid if you replace or disable that source. Importing the selected key and consuming its preview commit together. The app does not read your phone screen or retrieve keys from Google's Authenticator cloud sync. Never send a private setup QR/key in chat.
 

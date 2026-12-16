@@ -1,4 +1,4 @@
-"""Check build 132 against the installed 130 baseline using 131's sealed dependencies.
+"""Check a pinned sign-in release against build 130 using 131's sealed dependencies.
 
 By default run only offline acceptance on a private disposable copy. A publisher
 can opt in at a local terminal to sign just the changed owner app. This step
@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+from typing import NamedTuple
 
 from account_access.package_manifest import build as manifest, inventory_digest
 from account_access.system_provision import signature
@@ -26,6 +27,7 @@ from scripts.build_direct_runtime_target_image import replace_project_wheel, upd
 from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131
 from scripts.build_jit_update_image import IDENTITY, JIT_ROLES, SUPPORT, require, sha
 from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED, OFFLINE_BROWSER_PROBE
+from scripts.check_program_wheel import verify as verify_program
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +35,22 @@ PROGRAM = 'dce945c3acbef05dd2fbb33df15d3fc294103f3e'
 WHEEL = '7c1aa097ad0f8d253ffcb617a133ca5bed7404e85e84c1996cb944daa84ac4c2'
 OWNER = '76ae98bc6e0ce8f95b021a6fce184aaf610cfab16973101298f54b9f2794d8ff'
 IDENTIFIER = 'com.fainir.accountaccess'
+
+
+class Candidate(NamedTuple):
+    program: str
+    wheel: str
+    owner: str
+
+
+def candidate(build):
+    if build == 132:
+        return Candidate(PROGRAM, WHEEL, OWNER)
+    if build == 136:
+        return Candidate('ce90f3203c6fd3329480493e42ffd3c5651da998',
+                         '3bd22030725cdc0d90caf68f2dd94b16bae53a99ad9855c31854bb0cfae9489d',
+                         '4d3a4f0f0ce060afc5960b569993d7f422d6ecdc76a1f10f625c679388b7aacd')
+    raise ValueError('unknown_signin_build')
 
 # Load the test decorator separately. No development package directory is on
 # the search path while importing the product, running it or starting clients.
@@ -74,15 +92,18 @@ def publisher_revision():
     return command(['git', 'rev-parse', 'HEAD'], cwd=ROOT).stdout.decode().strip()
 
 
-def checked_app(app):
-    require(app.resolve(strict=True) == app and inventory_digest(app) == OWNER,
+def checked_app(app, build=132):
+    expected = candidate(build)
+    require(app.resolve(strict=True) == app and inventory_digest(app) == expected.owner,
             'unreviewed_signin_app')
     info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
     wheel = app / 'Contents/Resources/account_access.whl'
-    require(info.get('CFBundleVersion') == '132' and info.get('CFBundleIdentifier') == IDENTIFIER
+    require(info.get('CFBundleVersion') == str(build) and info.get('CFBundleIdentifier') == IDENTIFIER
             and info.get('AccountAccessSystemInstallationRequired') is True
-            and info.get('AccountAccessWheelSHA256') == WHEEL == sha(wheel),
+            and info.get('AccountAccessWheelSHA256') == expected.wheel == sha(wheel),
             'unbound_signin_app')
+    if build == 136:
+        require(verify_program(ROOT, wheel) == expected.wheel, 'unexpected_program_changes')
     command(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', app])
     for name in ('AccountAccess', 'AccountAccessBackground'):
         result = command(['/usr/bin/lipo', '-archs', app / 'Contents/MacOS' / name])
@@ -131,7 +152,8 @@ def check_runtime(payload, scratch):
         raise ValueError(', '.join(failures))
 
 
-def prepare(scratch, donor, source_app):
+def prepare(scratch, donor, source_app, build=132):
+    expected = candidate(build)
     image = scratch / 'image'
     command(['/bin/cp', '-cRp', donor, image], timeout=360)
     checked_image(image, donor.parent / 'target-manifest.json', RELEASE131.after)
@@ -143,20 +165,24 @@ def prepare(scratch, donor, source_app):
     app.rename(scratch / 'previous.app')
     shutil.copytree(source_app, app, symlinks=True)
     wheel = scratch / 'account_access-0.8.0-py3-none-any.whl'
-    shutil.copyfile(checked_app(app), wheel)
-    require(sha(wheel) == WHEEL, 'candidate_wheel_changed')
+    shutil.copyfile(checked_app(app, build), wheel)
+    require(sha(wheel) == expected.wheel, 'candidate_wheel_changed')
     replace_project_wheel(payload / 'runtime', wheel, payload / 'wheels')
-    update_derived_metadata(payload, WHEEL)
+    update_derived_metadata(payload, expected.wheel)
     return image
 
 
-def review_window(*, installer=False):
+def review_window(*, installer=False, build=132):
     """Accept only the explicit build-specific button from this checkout."""
+    candidate(build)
+    require(not installer or build == 132, 'unqualified_signin_installer')
     source = ROOT / 'scripts/PublisherReview.swift'
     require(source.resolve(strict=True) == source and source.is_file(), 'publisher_review_source_required')
     command(['git', 'ls-files', '--error-unmatch', '--', source.relative_to(ROOT)], cwd=ROOT)
     argv = ['/usr/bin/xcrun', 'swift', str(source)]
-    expected = b'APPROVED_ACCOUNT_ACCESS_132\n'
+    expected = f'APPROVED_ACCOUNT_ACCESS_{build}\n'.encode('ascii')
+    if build == 136:
+        argv.append('--app-136')
     if installer:
         argv.append('--installer-130-to-132')
         expected = b'APPROVED_INSTALLER_130_TO_132\n'
@@ -171,10 +197,11 @@ def review_window(*, installer=False):
     return True
 
 
-def sign_image(image, revision):
+def sign_image(image, revision, build=132):
+    expected = candidate(build)
     payload = image / SUPPORT
     app = payload / 'owner.app'
-    checked_app(app)
+    checked_app(app, build)
     sign = ['/usr/bin/codesign', '--force', '--options', 'runtime', '--timestamp', '--sign', IDENTITY]
     command([*sign, '--identifier', IDENTIFIER + '.background', app / 'Contents/MacOS/AccountAccessBackground'])
     command([*sign, app])
@@ -189,11 +216,11 @@ def sign_image(image, revision):
                           sorted((payload / 'wheels').glob('*.whl')), 'arm64', command, development=False)
     require(audit['publisher_signatures_verified'] is True, 'publisher_audit_failed')
     raw = manifest(image, '0.8.0', 'arm64')
-    report = dict(status='TARGET_IMAGE_QUALIFIED', owner_app_build=132, source_image_build=130,
+    report = dict(status='TARGET_IMAGE_QUALIFIED', owner_app_build=build, source_image_build=130,
                   base_manifest_sha256=RELEASE130.after, dependency_manifest_sha256=RELEASE131.after,
                   manifest_sha256=hashlib.sha256(raw).hexdigest(), builder_commit=revision,
-                  target_source_commit=PROGRAM, owner_source_commit=PROGRAM,
-                  native_source_commit=RELEASE131.target_source, project_wheel_sha256=WHEEL,
+                  target_source_commit=expected.program, owner_source_commit=expected.program,
+                  native_source_commit=RELEASE131.target_source, project_wheel_sha256=expected.wheel,
                   filelock_version=FILELOCK_AFTER, filelock_wheel_sha256=FILELOCK_PATCHED,
                   native_audit=audit, native_dependency_bytes_unchanged=True, jit_roles=sorted(JIT_ROLES),
                   publisher_sandboxed_browser_execution=True, installed_paths_changed=False,
@@ -203,29 +230,36 @@ def sign_image(image, revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--build', type=int, choices=(132, 136), default=132)
     parser.add_argument('--sign', action='store_true', help='publisher only, requires local confirmation')
     parser.add_argument('--review-window', action='store_true', help='show the publisher a native approval dialog')
     args = parser.parse_args()
     if args.review_window and not args.sign:
         parser.error('--review-window requires --sign')
+    if args.build == 136 and args.sign and not args.review_window:
+        parser.error('build 136 signing requires --review-window')
     require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_required')
+    expected = candidate(args.build)
     revision = publisher_revision() if args.sign else None
-    output = ROOT / 'dist/agent-signin-release132'
+    output = ROOT / f'dist/agent-signin-release{args.build}'
     require(output.resolve(strict=True) == output and output.stat().st_uid == os.getuid()
             and stat.S_IMODE(output.stat().st_mode) == 0o700, 'private_build_directory_required')
     previous = ROOT / 'dist/harel-sms-release131'
     source_app = output / 'candidate/Account Access.app'
-    checked_app(source_app)
+    if args.build == 132:
+        checked_app(source_app)
+    else:
+        checked_app(source_app, args.build)
     checked_image(previous / 'base-image', previous / 'base-manifest.json', RELEASE130.after)
     donor = previous / 'target-image'
     checked_image(donor, previous / 'target-manifest.json', RELEASE131.after)
     print('Verified the build 130 baseline and build 131 dependency image.', flush=True)
-    require(subprocess.run(['git', 'diff', '--quiet', PROGRAM, '--', 'account_access', 'macos',
+    require(subprocess.run(['git', 'diff', '--quiet', expected.program, '--', 'account_access', 'macos',
                             'tests/test_verification_journey.py'], cwd=ROOT).returncode == 0,
             'unexpected_program_changes')
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         scratch = Path(temporary)
-        image = prepare(scratch, donor, source_app)
+        image = prepare(scratch, donor, source_app, args.build)
         tested = manifest(image, '0.8.0', 'arm64') if args.sign else None
         print('Checking the packaged browser and sign-in methods.', flush=True)
         check_runtime(image / SUPPORT, scratch)
@@ -236,18 +270,18 @@ def main():
         # Test subprocesses may have written bytecode. Never sign the exercised copy.
         stage = scratch / 'release'
         stage.mkdir(mode=0o700)
-        target = prepare(stage, donor, source_app)
+        target = prepare(stage, donor, source_app, args.build)
         if args.review_window:
             preassembled_inventory(target, tested)
             require(publisher_revision() == revision, 'publisher_revision_changed')
             print('Ready for local publisher review. No signature has been applied.', flush=True)
-            approved = review_window()
+            approved = review_window(build=args.build)
         else:
             approved = input('Sign the build 132 Mac app with Developer ID? Type SIGN to continue: ') == 'SIGN'
         require(approved, 'publisher_cancelled')
         preassembled_inventory(target, tested)
         require(publisher_revision() == revision, 'publisher_revision_changed')
-        raw, report = sign_image(target, revision)
+        raw, report = sign_image(target, revision, args.build)
         result = scratch / 'verified'
         result.mkdir(mode=0o700)
         target.rename(result / 'target-image')

@@ -30,6 +30,24 @@ The arm64 and x86_64 binaries passed local code signature checks. The archive ma
 
 A fresh installation of the same build 136 wheel passed 204 tests in 313 seconds. All 54 loaded application modules came from this installation. Coverage included first setup, on-demand status, permission changes, password import, synthetic Harel email and SMS, authenticator transfer, and both agents after test sessions expired. This run used the same local test libraries and browser as the checkout.
 
+## Release recheck
+
+The protected app still reported build 130 and passed strict signature verification. Both installed agents listed Betterloop as the only eligible live site. The two previously paused sites stayed paused. No setup, private email, SMS or authenticator request was made.
+
+The [retained build 132 update](agent-sign-in-2026-12-15/build132.md#notarized-update) matched the original 6,630,306 bytes and SHA-256. The signature, stapled Apple ticket, uncached Gatekeeper assessment and single selected Installer choice all passed. No installation took place. The [Android 0.8.0 APK](gates/android-publisher-acceptance-2026-10-31.md) still matched the publisher certificate, version code 2 and all 12 recorded source files.
+
+One of 271 controlled cases timed out while waiting for the Harel email screen to start. The same [correction test](../tests/test_harel_setup.py) passed three times alone. The complete repeat passed 271 of 271 in 270.76 seconds with the original five-second limit. It included the password journey, mailbox reuse, Harel email and SMS, phone pairing, and authenticator import. The timeout was not reproduced.
+
+There is no separate Mac test system or configured Android emulator. Free space was 2.3 GiB at the end of the packaged checks. The [Android startup requirement](https://developer.android.com/studio/run/emulator-troubleshooting) and [isolated Mac test](harel-sms-2026-12-14/build131.md#signed-130-to-131-update) are release constraints only. The earlier storage request is already recorded.
+
+## Build 136 publisher checks
+
+The [builder](../scripts/build_signin_update_image.py) previously accepted only 132. It now verifies the actual 136 app inventory, program revision, system installation flag, universal binaries and bundled wheel before preparing the update. A separate reviewer confirmed the 21 app entries and pinned source. This preparation applies only to a build 130 predecessor. Recheck the installed version before signing.
+
+The retained 136 app was copied without rebuilding. Running `python -B -m scripts.build_signin_update_image --build 136` in the locked environment checked the 130 baseline, sealed 131 dependencies, packaged browser, direct sign-in, service restart and both launchers on synthetic accounts. The scratch image was removed and only the candidate remained. No publisher dialog, signing, submission or installation occurred.
+
+The [new tests](../tests/test_signin_release136.py) and earlier publisher and wheel tests passed all 67 cases. They cover rejection of stale apps, approval for a different build, cancellation, and an unqualified installer. The Swift dialog passed type checking. A signed 136 image and matching qualified installer are still outstanding.
+
 ## Scope
 
 Personal Harel delivery, a physical phone and the owner's authenticator are unverified. These are separate from the installed Betterloop result. New website permissions, device approval and an unrecognized login challenge can still require the owner. The signed system update and restart remain separate release checks.

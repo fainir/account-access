@@ -19,6 +19,15 @@ case []:
     """
     action = "Sign Build 132"
     response = "APPROVED_ACCOUNT_ACCESS_132"
+case ["--app-136"]:
+    review.messageText = "Sign Account Access build 136?"
+    review.informativeText = """
+    Use your Developer ID for team WBULD6N4NQ to sign the Mac app and its background helper.
+
+    This app was tested for an update from build 130 only. The browser and sign-in checks passed on test accounts. Signing leaves the installed app unchanged. Installer signing and submission to Apple require a separate review.
+    """
+    action = "Sign Build 136"
+    response = "APPROVED_ACCOUNT_ACCESS_136"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """
