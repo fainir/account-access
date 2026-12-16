@@ -44,6 +44,26 @@ def describe(spec, *, test_mode=False):
     return result
 
 
+def sign_in_route(account, spec):
+    """Only call after checking the principal's browser status grant."""
+    denied = {"sign_in_origins": []}
+    status = spec.operations["status"]
+    proof = "authenticated"
+    if not status.session_only:
+        # Legacy username checks assert a provider-specific signed-in marker.
+        # A similarly named operation in a custom connector is not sufficient.
+        from .catalog import PYPI_ACCOUNT, RTD_ACCOUNT, namecheap, pypi, readthedocs
+        reviewed = {"personal-namecheap": namecheap, PYPI_ACCOUNT: pypi, RTD_ACCOUNT: readthedocs}
+        if account not in reviewed or spec != reviewed[account]():
+            return denied
+        proof = "username"
+    try:
+        origins = {origin(spec.login_url), origin(status.url), *spec.password_import_origins}
+    except ValueError:
+        return denied
+    return {"sign_in_origins": sorted(origins), "sign_in_proof": proof}
+
+
 def aggregate(accounts, *, test_mode=False):
     values = {account["environment"] for account in accounts}
     if len(values) == 1:

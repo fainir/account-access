@@ -4,18 +4,18 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Both installed launchers confirmed live Betterloop access on December 15. The next private test is Harel email with the existing checked mailbox.
+- Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. Follow the [site sign-in checks](qa/site-signin-2026-12-16.md) when updating either client.
 - Open the signed app by its full path. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
 - Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
 - Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.
-- Review by 2026-12-16.
+- Review by 2026-12-23.
 
 ## Processes
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md; qa/ordered-verification-2026-11-04/one-time-flow-verification.md | fresh sign-in reuses saved setup; real private result or a reproduced technical defect is recorded | 2026-12-15 | building |
-| P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md; READINESS.md | concrete findings fixed and exact release inputs identified | 2026-12-15 | ok |
+| P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and qa/site-signin-2026-12-16.md | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
+| P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
 | P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [results](qa/agent-sign-in-2026-12-15/notes.md#full-local-ci) | Inspect all local stages with the combined fixture browser. Use the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-15 | ok |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-12-15 | owner |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
@@ -31,6 +31,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Reuse the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) for the next isolated Installer test. The 131 packages predate the current product changes. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-16 - P1/P2 - Check site selection, pending challenges, permission changes, wait interruptions and resumption across clients on each website sign-in change.
 
 - 2026-12-15 - P1/P4 - Verify the installed agent path before pursuing Installer resources. Preserve task identity, force expiry only on synthetic accounts and check the real result via both launchers. [Evidence](qa/agent-sign-in-2026-12-15/notes.md).
 

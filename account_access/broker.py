@@ -9,7 +9,7 @@ from .codes import Codes
 from .errors import AccessError
 from .models import BrowserAccount, OAuthAccount, TaskRequest, origin
 from .providers import OAuth, credential_values, redact
-from .account_context import aggregate, describe, environment, result_view
+from .account_context import aggregate, describe, environment, result_view, sign_in_route
 
 MESSAGES = {
     "login": "Complete sign-in for this account in the local owner setup flow.",
@@ -112,7 +112,13 @@ class Broker:
                 except AccessError:
                     pass
             if operations:
+                # A site name is only a lookup key for an already permitted
+                # session check. Never advertise unrelated resource hosts.
+                routing = {}
+                if isinstance(spec, BrowserAccount) and any(item["name"] == "status" for item in operations):
+                    routing = sign_in_route(account, spec)
                 result.append({"account": account, **describe(spec, test_mode=config.test_mode), "route": spec.kind,
+                               **routing,
                                **self.connection_view(account, config),
                                "operations": operations})
         return {"status": "OK", "accounts": result, "service_version": __version__,

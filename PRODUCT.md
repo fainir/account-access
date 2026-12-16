@@ -14,6 +14,8 @@ The owner clarified on 3 November: import passwords once, connect the existing a
 
 ## Flows
 
+The December 16 request makes one setup the default. Once the owner approves accounts, agents should be able to name the website, reuse the connected verification methods and get a verified result without repeating setup. A saved session alone cannot prove a sign-in. An unknown site or missing grant must not trigger a request to repeat the whole import.
+
 | Flow | Happy path | Unhappy path |
 |---|---|---|
 | Install and first run | Install the signed macOS app, connect its protected service and local agent launcher, then reopen after restart. | A failed or interrupted update retains the prior usable app and gives a specific recovery step. |

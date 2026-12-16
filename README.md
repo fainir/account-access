@@ -76,6 +76,21 @@ broker; a local skill does not expose your computer's localhost to the cloud.
 2. Open **Verification** and connect the login-code sources those accounts use.
 3. Check that the account shows **Connected**, then ask your AI for the work.
 
+For a connected website, ask **“Sign in to Betterloop”** or give its exact
+hostname. The [Account Sign-in skill](integrations/account-signin/SKILL.md)
+uses the existing Account Access launcher. It checks the approved session,
+returns only a confirmation and keeps the session inside Account Access.
+It cannot sign a separate Chrome tab in. A passkey or device confirmation
+still happens on your device.
+
+For an existing protected Mac installation, maintainers can add the skill
+to both detected clients once with `python3 -I scripts/install_site_signin.py`
+from this checkout. Start a fresh agent session to load it. The script
+leaves native launchers and saved accounts unchanged. The signed build 130
+supports recognized built-in status operations. The updated service source
+also advertises configured websites with an approved session status check.
+Unknown or ambiguous websites stop before a login attempt.
+
 For the included public shopping and membership examples:
 
 > Find the cheapest item in my shopping account and show my membership welcome message.

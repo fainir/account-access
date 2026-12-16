@@ -1,0 +1,301 @@
+"""Exercises the actual local agent command against synthetic providers."""
+
+import importlib.util
+import json
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import pytest
+import uvicorn
+
+from account_access import catalog, factors, harel_login, password_import
+from account_access.demo import DEMO_PASSWORD
+from account_access.install import install_skill, sync_skill
+from account_access.models import BrowserOperation, Configuration
+from account_access.service import create_app
+from account_access.verification_demo import environment, write_password_export
+from scripts.install_site_signin import install
+
+SKILL = Path(__file__).resolve().parents[1] / "integrations/account-signin"
+MODULE = importlib.util.spec_from_file_location("signin", SKILL / "scripts/signin.py")
+signin = importlib.util.module_from_spec(MODULE)
+MODULE.loader.exec_module(signin)
+TASK = "a" * 32
+
+
+def row(account="personal-betterloop", **extra):
+    label, desc = signin.PROFILE.get(account, ("Custom", "Status"))
+    return {"account": account, "route": "browser", "environment": "live",
+            "environment_source": "connector-configuration", "label": label,
+            "operations": [{"name": "status", "description": desc}],
+            "connection_state": "saved_access", **extra}
+
+
+def discovery(*rows):
+    return {"status": "OK", "service_version": "0.8.0", "accounts": list(rows)}
+
+
+def completed(**extra):
+    step = {"account": "personal-betterloop", "operation": "status", "environment": "live",
+            "status": "COMPLETED", "environment_source": "connector-configuration",
+            "data": {"authenticated": True, "other": "private"}, **extra}
+    return {"status": "COMPLETED", "progress": 1, "total": 1, "task_id": TASK, "results": [step]}
+
+
+def service(monkeypatch, rows, response=None):
+    calls = []
+
+    def invoke(*args):
+        calls.append(args)
+        if args == ("accounts",):
+            return discovery(*rows)
+        if args[:2] == ("task", "submit"):
+            return {"status": "QUEUED", "task_id": TASK}
+        assert args == ("task", "wait", TASK, "--timeout", "60")
+        return response if response is not None else completed()
+
+    monkeypatch.setattr(signin, "call", invoke)
+    return calls
+
+
+def test_known_name_and_resume_share_one_task_and_never_forward_provider_data(monkeypatch):
+    calls = service(monkeypatch, [row()])
+    expected = {"status": "COMPLETED", "task_id": TASK, "authenticated": True,
+                "account": "personal-betterloop", "environment": "live"}
+    assert signin.main(["Betterloop"]) == expected
+    resumed = signin.main(["BETTERLOOPAI.COM", "--resume", TASK])
+    assert resumed["task_id"] == TASK and resumed["authenticated_during_task"]
+    assert resumed["verified_now"] is False and "authenticated" not in resumed
+    assert [c[:2] for c in calls].count(("task", "submit")) == 1
+    assert calls[1][-2:] == ("--steps", "personal-betterloop:status")
+
+
+@pytest.mark.parametrize("site", [
+    "", "notbetterloopai.com", "betterloopai.com.example", "user@betterloopai.com",
+    "betterloopai.com:443", "https://betterloopai.com/login", "betterloopai.com?ticket=private",
+    "betterloopai.com.", "betterloopai.com\n", "betterlооp", "--help", "a" * 260,
+])
+def test_lookup_is_exact_and_never_visits_input(monkeypatch, site):
+    calls = service(monkeypatch, [row()])
+    assert signin.main([site])["status"] == "DENIED"
+    assert calls in ([], [("accounts",)])
+
+
+@pytest.mark.parametrize("rows", [
+    [], [row(operations=[])], [row(route="oauth")], [row(environment="controlled-demo")],
+    [row(environment_source="unknown")], [row(connection_state="revoked")],
+    [row(connection_state="needs_setup")], [row(connection_state="needs_review")],
+    [row(connection_state="login_recovery_ready", automatic_recovery_available=False)],
+    [row(sign_in_origins=[])], [row(sign_in_origins=["https://elsewhere.test"])],
+    [row(label="Different")], [row(sign_in_proof="authenticated")],
+    [row(), row("other", sign_in_proof="authenticated", sign_in_origins=["https://betterloopai.com"])],
+])
+def test_missing_or_ambiguous_permission_never_submits_a_task(monkeypatch, rows):
+    calls = service(monkeypatch, rows)
+    assert signin.main(["betterloop"])["status"] == "DENIED"
+    assert calls == [("accounts",)]
+
+
+def test_harel_prefers_email_and_never_falls_back_across_a_challenge(monkeypatch):
+    calls = service(monkeypatch, [row(harel_login.SMS_ACCOUNT), row(
+        harel_login.ACCOUNT, connection_state="needs_attention")])
+    result = signin.main(["harel"])
+    assert result["account"] == harel_login.ACCOUNT and result["status"] == "NEEDS_USER"
+    assert calls == [("accounts",)]
+
+
+def test_legacy_websites_still_match_reviewed_connectors():
+    specs = catalog.entries()
+    specs.update({harel_login.ACCOUNT: harel_login.configuration(),
+                  harel_login.SMS_ACCOUNT: harel_login.configuration("sms")})
+    from account_access.models import origin
+    for account, hosts in signin.LEGACY.items():
+        spec = specs[account]
+        assert set(spec.operations) == {"status"}
+        assert signin.PROFILE[account] == (spec.label, spec.operations["status"].description)
+        assert {origin(spec.login_url), *spec.password_import_origins} == {"https://" + host for host in hosts}
+        assert spec.operations["status"].session_only == (account not in signin.USERNAME_STATUS)
+
+
+@pytest.mark.parametrize("changed", [
+    {"account": "other"}, {"operation": "inventory"}, {"environment": "controlled-demo"},
+    {"environment_source": "legacy-unclassified"}, {"status": "DENIED"},
+    {"data": {"authenticated": "true"}}, {"data": {"authenticated": False}},
+    {"data": {"username": "private"}}, {"data": None},
+])
+def test_untrusted_or_unrelated_result_cannot_confirm_a_session(monkeypatch, changed):
+    service(monkeypatch, [row()], completed(**changed))
+    result = signin.main(["betterloop"])
+    assert "authenticated" not in result and "private" not in json.dumps(result)
+
+
+def test_registered_origin_routes_new_websites_without_aliases(monkeypatch):
+    other = row("project", sign_in_origins=["https://account.example.org"], sign_in_proof="authenticated")
+    calls = service(monkeypatch, [other], completed(account="project"))
+    assert signin.main(["account.example.org"])["authenticated"] is True
+    assert calls[1][-1] == "project:status"
+
+
+def test_resume_is_scoped_and_an_interruption_keeps_the_task(monkeypatch):
+    calls = service(monkeypatch, [row()], {"status": "RETRYABLE"})
+    assert signin.main(["betterloop", "--resume", TASK])["task_id"] == TASK
+    assert len(calls) == 2
+    assert signin.main(["betterloop", "--resume", "bad"])["status"] == "DENIED"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("state", ["revoked", "needs_attention", "needs_review", "needs_setup"])
+def test_past_success_cannot_override_current_state(monkeypatch, state):
+    calls = service(monkeypatch, [row(connection_state=state)])
+    assert signin.main(["betterloop", "--resume", TASK])["status"] in {"NEEDS_USER", "DENIED"}
+    assert calls == [("accounts",)]
+
+
+@pytest.mark.parametrize("status", ["DENIED", "NEEDS_USER", "RETRYABLE"])
+def test_discovery_retains_failure_status_without_details(monkeypatch, status):
+    monkeypatch.setattr(signin, "call", lambda *_: {"status": status, "message": "private"})
+    assert signin.main(["betterloop"]) == {"status": status, "reason": "account_access_unavailable"}
+
+
+def test_transport_timeout_keeps_task_id(monkeypatch):
+    def invoke(*args):
+        if args[0] == "accounts":
+            return discovery(row())
+        if args[1] == "submit":
+            return {"status": "QUEUED", "task_id": TASK}
+        raise subprocess.TimeoutExpired("access", 90)
+    monkeypatch.setattr(signin, "call", invoke)
+    result = signin.main(["betterloop"])
+    assert result["task_id"] == TASK and result["reason"] == "wait_interrupted"
+
+
+def test_legacy_username_proof_is_strict_and_never_returned(monkeypatch):
+    name = "personal-namecheap"
+    for data, expected in [({"username": "private"}, True), ({"username": "private", "authenticated": False}, False)]:
+        service(monkeypatch, [row(name)], completed(account=name, data=data))
+        response = signin.main(["namecheap"])
+        assert (response.get("authenticated") is True) == expected
+        assert "private" not in json.dumps(response)
+
+
+def test_non_session_status_is_not_a_legacy_route(env):
+    _, broker, _ = env
+    config = broker.store.config()
+    fake = catalog.namecheap()
+    fake.login_url = "https://different.example.org/login"
+    config.accounts["personal-namecheap"] = fake
+    broker.store.configure(config)
+    broker.grant("test", "personal-namecheap", ["status"])
+    response = broker.accounts("test")
+    record = next(r for r in response["accounts"] if r["account"] == "personal-namecheap")
+    assert record["sign_in_origins"] == []
+    assert not signin.match("www.namecheap.com", response)
+
+
+def test_signin_origins_only_for_granted_session_status(env):
+    _, broker, _ = env
+    config = broker.store.config()
+    spec = catalog.betterloop()
+    spec.operations["other"] = spec.operations["status"].model_copy()
+    config.accounts["site"] = spec
+    broker.store.configure(config)
+    broker.grant("test", "site", ["other"])
+
+    def visible():
+        return next(r for r in broker.accounts("test")["accounts"] if r["account"] == "site")
+
+    assert "sign_in_origins" not in visible()
+    broker.grant("test", "site", ["status"])
+    assert visible()["sign_in_origins"] == ["https://betterloopai.com"]
+    broker.grant("test", "site", ["other"])
+    assert "sign_in_origins" not in visible()
+
+
+def test_additive_install_is_idempotent_and_preserves_other_skills(tmp_path):
+    for host in (".agents", ".claude"):
+        launcher = tmp_path / host / "skills/account-access/scripts/access"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("original")
+        launcher.chmod(0o700)
+    paths = install(tmp_path)
+    assert len(paths) == 2 and install(tmp_path) == paths
+    paths[1].write_text("custom")
+    with pytest.raises(ValueError, match="unchanged"):
+        install(tmp_path)
+    assert paths[1].read_text() == "custom" and launcher.read_text() == "original"
+
+
+def test_install_refuses_an_alias_before_changing_any_host(tmp_path):
+    for host in (".agents", ".claude"):
+        launcher = tmp_path / host / "skills/account-access/scripts/access"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("original")
+        launcher.chmod(0o700)
+    (tmp_path / ".claude/skills/account-signin").symlink_to(tmp_path)
+    with pytest.raises(ValueError):
+        install(tmp_path)
+    assert not (tmp_path / ".agents/skills/account-signin").exists()
+
+
+def test_both_agent_commands_after_one_import_and_session_expiry():
+    with tempfile.TemporaryDirectory(prefix="signin-", dir="/tmp") as temporary:
+        root = Path(temporary)
+        with environment(root) as (provider, broker, mailbox):
+            config = broker.store.config()
+            for spec in config.accounts.values():
+                spec.operations = {"status": BrowserOperation(
+                    url=spec.operations["summary"].url, session_only=True, description="Check sign-in")}
+            broker.store.configure(Configuration.model_validate(config.model_dump()))
+            codex, claude = root / ".agents/skills", root / ".claude/skills"
+            installed = install_skill(broker.store, "generic", codex)
+            sync_skill(claude / "account-access", Path(installed["client_config"]))
+            assert len(install(root)) == 2
+            factors.enroll(broker.store, "example-email", {"username": "demo@example.test", "password": DEMO_PASSWORD})
+            factors.enroll(broker.store, "example-sms", {"enabled": True})
+            export = write_password_export(root, config)
+            preview = password_import.preview(broker.store, export.read_text())
+            selection = [{"row": str(i), "account": handle, "operations": ["status"],
+                          "include_authenticator": handle == "demo-mfa"}
+                         for i, handle in enumerate(config.accounts)]
+            password_import.apply(broker, preview["id"], selection, ["generic"])
+            server = uvicorn.Server(uvicorn.Config(create_app(broker), uds=str(root / "service.sock"),
+                                                   log_level="critical", access_log=False))
+            thread = threading.Thread(target=server.run, daemon=True)
+            thread.start()
+
+            def invoke(host, *args):
+                proc = subprocess.run([host / SKILL.name / "scripts/signin", *args], cwd=root,
+                                      capture_output=True, text=True, timeout=110)
+                assert not proc.stderr and DEMO_PASSWORD not in proc.stdout
+                return json.loads(proc.stdout)
+
+            try:
+                deadline = time.monotonic() + 10
+                while not server.started and time.monotonic() < deadline:
+                    time.sleep(.05)
+                assert server.started
+                for n, host in enumerate((codex, claude), 1):
+                    if n > 1:
+                        # Move only the synthetic accounts beyond the repeat-login cooldown.
+                        for handle in config.accounts:
+                            broker.store.put("login-attempt:" + handle, time.time() - 61)
+                    provider.sessions.clear()
+                    for account in config.accounts:
+                        result = invoke(host, account)
+                        assert result["status"] == "COMPLETED", result
+                        assert result["authenticated"] and result["environment"] == "controlled-demo"
+                        assert set(result) == {"account", "environment", "authenticated", "status", "task_id"}
+                    assert provider.totp_count == provider.sms_count == provider.email_count == mailbox.fetches == n
+                historical = invoke(codex, account, "--resume", result["task_id"])
+                assert historical["authenticated_during_task"] is True and historical["verified_now"] is False
+                assert historical["task_id"] == result["task_id"]
+                assert provider.login_count == 8
+                broker.revoke(account=account)
+                assert invoke(claude, account)["status"] == "DENIED"
+            finally:
+                server.should_exit = True
+                thread.join(timeout=10)
+                assert not thread.is_alive()
