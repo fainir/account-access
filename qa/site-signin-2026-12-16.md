@@ -47,23 +47,21 @@ The wheel from `dist/site-default-qa/ci/build` contained all four sign-in assets
 
 All 21 tests passed in 23.64 seconds. The two installed commands completed the eight fresh controlled sign-ins and a denial after revocation. No prior client setup, separate sign-in installer or real account data was used. This exercises the packaged Python helper independently of macOS Installer.
 
-## Local release checks
+## Final local acceptance
 
-The first local run had 5,352 passes, five skips and one 10-second timeout in the Claude refusal check. [The QA command](../scripts/agent_verification_smoke.py) now defers browser and service imports until both agents' preflight rules are satisfied. In the focused rerun all 111 guard and evidence checks passed. The Claude refusal took 0.39 seconds with the original deadline.
+The full [local release script](../scripts/ci-local.sh) finished on [7c36901](https://github.com/fainir/account-access/commit/7c36901aff519b8868c15249275b57b28d5f39aa) with **zero failed stages**. The checkout was clean. No GitHub Actions ran. Logs are in `dist/site-default-qa/acceptance` on the build Mac.
 
-The Mac stopped accepting writes during native compilation. [Local CI](../scripts/ci-local.sh) now releases the other architecture's temporary compiler modules before building for the host. Both Intel and Apple silicon type checks passed, along with 69 UI and 87 gateway checks, the desktop channel, browser bridge, mailbox callback and optimized startup. The last updater probe exited 120 under renewed disk pressure. It passed in isolation with more space. All three updater reports recorded `PASSED`, `installed_reads: false` and `production_ready: false`. The gateway used test peers. The native results are in `dist/site-default-qa/native` and `dist/site-default-qa/owner-probe` on the build Mac. No hosted workflow was started.
+- Python reported 5,357 passed and four skipped in 36 minutes 57 seconds. The four require a case-sensitive filesystem, a retained historical signed checker, a disposable Mac with its provisioned browser, or an Installer volume candidate.
+- Dependency audit, requirements pins, lint and package build passed. All 102 members of the new wheel matched the wheel used for the clean-home test byte for byte.
+- Both Intel and Apple silicon type checks, 69 UI checks, 87 gateway checks, the desktop channel, browser bridge, mailbox callback and optimized startup passed. The gateway used test peers.
+- Full image, runtime and owner updater reports each returned `PASSED` with `installed_reads: false`. The tests made no changes to the signed installation. Privileged Installer, publisher-signed peers, multi-user service and the full macOS version matrix are separate release checks.
+- After installing Android SDK Build Tools 36.0.0, the opt-in SDK test passed with a disposable signing key. It checked consecutive versions, wrong certificate and downgrade refusal. It used no publisher key, phone or upload.
 
-The second run completed dependency, audit, pins and lint checks. Its Python log recorded all 5,361 cases before the report writer failed with OS error 28, no space left on device. An attempt to release each test directory early interfered with file access guards. The final runner restores normal pytest teardown. Counts below refer to different sets or reruns and should not be added together.
+## Fixes before the passing run
 
-| Coverage | Read-back |
-|---|---|
-| First 4,550 cases | 4,531 passed, three skipped, 16 failed or errored. All three affected modules passed separately with 101 installation and transaction checks plus 80 native payload checks. |
-| Last 811 cases | Reran all 35 modules. 808 passed, two skipped and the package check refused an uncommitted checkout. All five checks in that module passed after commit 429480b. |
-| Android SDK fixture | Installed the missing Build Tools 36.0.0 and verified the version with the SDK manager. The separately enabled signing test passed using disposable keys, successive versions, a wrong certificate and a downgrade. No publisher key, phone or upload was used. |
+The first run timed out in the Claude refusal check. [The QA command](../scripts/agent_verification_smoke.py) now defers browser and service imports until agent preflight succeeds. The unchanged check passed in 0.39 seconds on a focused rerun. The full run used the same original deadline.
 
-Across these runs 5,357 distinct cases passed. Four checks still depend on a case-sensitive filesystem, a retained historical signed checker, a disposable Mac with the provisioned browser, or an Installer volume candidate. This is combined coverage. The interrupted run is still a failed run. Reports are in `dist/site-default-qa/{final,install-rerun,native-payload,remaining}`. Run the full local gate on a clean checkout with sustained free space before merging.
-
-A clean run at 81853f7 recorded 5,357 test passes, four skips and eight teardown errors. All native stages passed. Pytest tried to remove temporary directories while the component updater tests still had file access disabled. With normal cleanup restored, the affected module passed all 125 tests through the runner. Logs are under `dist/site-default-qa/clean` and `dist/site-default-qa/teardown`.
+Disk exhaustion interrupted earlier Python and Swift checks. Local CI now releases the other architecture's compiler cache before testing the host. An attempted change to remove each passing test directory immediately caused eight teardown errors while file access guards were active. The runner now cleans up after pytest exits. The affected 125 tests passed separately and again in the final run above.
 
 ## Prior website command review
 
