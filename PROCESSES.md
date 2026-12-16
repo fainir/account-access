@@ -4,6 +4,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
+- For D49 and D50, reuse only owner-reviewed browser destinations. Follow [RFC 6454](https://www.rfc-editor.org/rfc/rfc6454) for exact origins and [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html) for fresh permission checks on each request.
+- [Playwright authentication](https://playwright.dev/python/docs/auth) treats saved browser state as sensitive. Prove access with a fresh authenticated marker and keep the page fields and browser state out of the agent response.
+
 - Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. For each client update, run the [site sign-in checks](qa/site-signin-2026-12-16.md) against a clean packaged home too. Verify that an interrupted setup restores the prior commands and agent instructions.
 - Open only `/Library/Application Support/Account Access/owner.app` by full path. The older per-user preview has the same name and can replace both launchers. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
 - Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
@@ -24,6 +27,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
+| Approved websites | D49/D50 | session | account routing, agent setup and sign-in tests | 1 | |
 | Ordered email then SMS | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
 | Installed service reliability | product, P4 | session | browser health recovery, the notarized build 132 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
