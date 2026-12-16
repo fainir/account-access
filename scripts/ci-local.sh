@@ -159,6 +159,7 @@ ci_step lint ci_uv ruff check account_access tests scripts macos/notarize.py mac
 ci_step pytest ci_uv pytest -q -p no:cacheprovider --basetemp "$AC_CI_WORK/pytest" || true
 rm -rf -- "$AC_CI_WORK/pytest"
 ci_step python-build "$AC_CI_UV" build --out-dir "$AC_CI_OUTPUT/build" || true
+ci_step wheel-contents ci_uv python -I -B scripts/check_program_wheel.py "$AC_CI_OUTPUT/build/"*.whl || true
 
 # Check the other architecture first. Its module cache is never needed by
 # the native UI and launch checks, so release it before compiling those.

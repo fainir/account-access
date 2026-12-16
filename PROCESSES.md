@@ -4,6 +4,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
+- For D58, [Playwright's session guidance](https://playwright.dev/python/docs/auth) calls for keeping saved browser state private. Test with isolated local accounts, expire their sessions at the provider and check fresh login counts after replacing the service process.
+- For D59, [Python wheel contents](https://packaging.python.org/en/latest/specifications/binary-distribution-format/) include the program and command metadata. Check both against this checkout before and after Mac compilation. Two packages labelled 0.8.0 carried different agent commands during this run.
+
 - For D54, follow [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) and [bounded retries](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/). Repeat only the read of an accepted task. Never repeat a login request after an uncertain submission.
 - For D55, use the installed Mac interpreter and the [standard Python application archive](https://docs.python.org/3/library/zipapp.html). Limit the update to the public agent files. Test it independently of the privileged Installer and retain the existing release checks for that Installer.
 
@@ -22,7 +25,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 |---|---|---|---|---|---|---|---|
 | P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and [agent acceptance](qa/agent-update-2026-12-16.md) | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
-| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [results](qa/site-signin-2026-12-16.md#final-local-acceptance) | Use a clean commit for package checks and the combined fixture browser. Release compiler caches between architectures and test directories after pytest exits. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-16 | ok |
+| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [results](qa/agent-update-2026-12-16.md#local-release-checks) | Use a clean commit and the fixture browser. Require exact program files in the wheel and Mac app. Run both clients against a replacement worker. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-16 | ok |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | qa/ordered-verification-2026-11-04/installed128-acceptance.md; qa/ordered-verification-2026-11-04/socket-recovery-2026-11-16.md | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-12-15 | owner |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
 
@@ -30,7 +33,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
-| Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
+| Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
 | Ordered email then SMS | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | account_access/, macos/AccountAccess.swift, provider tests, qa/ordered-verification-2026-11-04/ | 1 | live email needs owner action22 |
 | Deferred authenticator and publication | F5/F10/F12 | session | release evidence and native enrollment review | 1 | verified Harel email then SMS; owner approvals |
 | Installed service reliability | product, P4 | session | browser health recovery, the notarized build 132 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |

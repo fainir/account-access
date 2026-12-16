@@ -1,5 +1,7 @@
 # Account Access on the existing Mac - December 16
 
+The local build 133 program finished eight controlled logins after two service restarts. It still needs publisher signing, installed Mac acceptance and real email, carrier SMS and authenticator verification. The protected Mac remains on build 130.
+
 ## What changed
 
 The agent can keep checking an accepted sign-in when a read times out or the local service briefly drops its connection. One retry uses a remaining polling window, up to three windows total. A stopped worker, denial or challenge ends the wait. An uncertain submission never triggers another login. A bad response cannot confirm a session or replace the accepted task ID.
@@ -33,6 +35,42 @@ The independent code judge accepted the final command update against all four ch
 - The wheel and offline update matched in all nine shared files. A fresh Python environment outside the checkout passed dependency checks for 67 packages and [36 first-run and permission tests](../tests/test_signin_first_run.py) in 248.89 seconds. Two clean setups used a dedicated status permission and a summary permission. Each setup imported one synthetic Chrome export. Each agent completed fresh password, email, SMS and authenticator sign-ins after test sessions expired, for 16 total. Revocation stopped further use.
 
 The revised wheel with short calls then passed the same 36 isolated checks in 225.35 seconds. Again, all 67 packages were compatible and the nine shared files matched the revised Mac archive.
+
+## Local release checks
+
+The initial local run started on an earlier revision. Its package inspection refused an edited checkout. That pass reported 5,389 tests passed, four skipped and one failure. After the commit, all five packaging cases passed. The [pushed program](https://github.com/fainir/account-access/commit/cbc5fc4) passed the clean full Python run with **5,452 passed, four skipped, zero failed** in 3,057 seconds. The verifier also confirmed a clean, pushed checkout.
+
+The Mac stages passed both architecture checks, 69 owner interface groups, 87 gateway checks, 49 desktop connection checks, 18 browser bridge checks, 26 mailbox callback checks, app reopening and the three native update probes. The runtime probe passed 72 checks. These stages exercised unchanged native sources. Dependency checks, lint and the workflow policy passed. The audit skipped the unpublished project itself.
+
+The case collision test passed separately on case-sensitive APFS. Three other skips remain. The checkout lacks a historical signed checker, the hosted disposable Mac test requires its own runner, and Installer returned no volume candidates for an inert package. No Actions ran.
+
+## Restart with pending sign-ins
+
+The [new test](../tests/test_signin_restart.py) used one synthetic Chrome-format import and both agent launchers. Each agent queued four requests on a local service with processing suspended. That service exited. A fresh process reopened the same isolated store. The other agent finished the original requests. We expired the provider sessions and reversed roles for the second round. Both rounds preserved the approved operations. Revoking an account blocked access without a ninth login.
+
+| Software exercised | Entry point | Result |
+|---|---|---|
+| Installed build 130 interpreter, product and browser | Both generated Account Access launchers | Eight fresh logins across two restarts |
+| Private copy of the build 132 runtime with its bundled browser | Both generated Account Access launchers | Eight fresh logins across two restarts |
+| Current wheel installed into a separate environment | Both website sign-in commands | Eight fresh logins. Offline polls retained the task ID |
+
+Each run counted eight password submissions and two deliveries or uses per verification method, including two reads from the local TLS mailbox. The SMS database and authenticator entries were synthetic. These were service process restarts before processing, without a Mac reboot or a crash during a provider request. No private session was expired. The source regression also passed with a separate Google Authenticator transfer instead of the authenticator column in the test export.
+
+## Package consistency
+
+The initial CI wheel rejected the short sign-in command. The website script, setup instructions and installer module matched the previous commit. The [wheel check](../scripts/check_program_wheel.py) rejected this artifact and accepted the current package of the same version. It checks program files, license, package identity and launcher definitions. [Regression cases](../tests/test_program_wheel.py) include changed commands, missing files, duplicates and unexpected modules.
+
+Thirteen checks passed, including unexpected modules and outdated entry points. Review also prompted checks for an oversized input, oversized compressed metadata and a wrong member size before reading any member. The actual Mac build script refused the stale wheel before writing an output directory. The clean wheel and the app's embedded wheel passed the same check. All 30 historical workflows have manual triggers only.
+
+## Local Mac candidate
+
+Build 133 is an ad hoc test app in `dist/site-default-qa/preview133`. The app and background helper contain both arm64 and x86_64. The strict signature check passed. The archive matched both executables, the property list and the embedded program. System installation is required. No publisher identity was used.
+
+On a private copy of the qualified 132 dependencies, the release wheel installer installed the program extracted from the 133 app. The packaged browser started offline. Both agents completed eight synthetic sign-ins after two service restarts. The test used one password import, a separate synthetic Google Authenticator transfer, a local TLS mailbox and simulated text messages. Revocation stopped further use. The installed protected Mac app still reported 130.
+
+In another clean environment, 149 checks passed in 357 seconds using the wheel extracted from the app. All 45 loaded product modules came from that installation. This covered Harel test email and SMS setup through both clients, first use, approved website sessions and authenticator import. The independent review accepted the restart and package checks.
+
+The actual Mac had no disposable macOS guest or Android emulator. During the Android check, free space dropped to 3.7 GiB, below the [emulator startup requirement](https://developer.android.com/studio/run/emulator-troubleshooting). The existing [emulator results](android-login-code-journey-2026-10-30.md) remain separate from these checks. The checked Gmail mailbox is selected in the installed Harel form. Ten spaced discovery checks did not confirm a live Harel grant. No login was requested from the agent.
 
 ## Mac release boundary
 

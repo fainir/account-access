@@ -28,14 +28,34 @@ enrollment and consumption of the encrypted preview share one transaction.
 Unselected keys are discarded. This does not add websites, credentials or AI grants.
 The earlier per-website setup-key/QR path remains available under Verification.
 
-This is source-candidate behavior, with controlled native and browser QA; it is
-not yet part of the installed build 125 or a published customer download. Real
-private MFA and physical SMS acceptance remain recorded separately.
+The protected Mac app in build 130 includes password import, Harel email
+setup and Google Authenticator import. The Harel SMS setup is in the build
+132 update. The public 0.7.4 preview has different controls. A saved source
+alone does not confirm that a website has accepted a new sign-in.
+
 Passkeys are not carried by the supported password CSV import. Existing platform
 passkeys, fingerprint, security-key, push and administrator approvals keep their
 required owner confirmation. [Apple's passkey contract](https://developer.apple.com/documentation/authenticationservices/supporting-passkeys)
 and [WebAuthn](https://www.w3.org/TR/webauthn/) describe those presence and
 verification requirements; copying an authenticator key does not replace them.
+
+## Harel with a checked mailbox
+
+1. Open **Automatic sign-in → Connect Harel with email**. Use the checked
+   mailbox that receives your Harel mail. Its password is already saved.
+2. Enter your identity number and the mobile number registered with Harel
+   in the Mac app. Use digits only. Select **Allow this Harel email setup**
+   and click **Send Harel login email**.
+3. Enter the first code in the app and choose **Review this login email**.
+   Check the sender, recipient, subject and message pattern. If they match
+   your sign-in, choose **Approve and test automatic email sign-in**. The app
+   requests a second email and tests it automatically. Keep both codes private.
+4. Wait for **Harel email sign-in verified**. Then ask an agent to confirm
+   your Harel sign-in. It can report status only. It cannot read policies,
+   medical information or payments.
+
+If the app asks for a review, resolve that step in the app. Do not repeat
+the password import or switch to SMS to recover a pending email sign-in.
 
 ## Gmail
 
