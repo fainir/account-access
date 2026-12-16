@@ -33,6 +33,11 @@ DISCOVERY = {
 POLLING = {**DISCOVERY, "scripts/signin.py": "1b10775fbe83726b660ec954865e3b568b1a7919b8057f4b3be8f2f01d1b724d"}
 RESUMABLE = {**DISCOVERY, "scripts/signin.py": "f579d239e1e3b099e5364fde9840f4cf8598b7d0dfcfe7379becc19c2115d924"}
 RECOVERY = {**DISCOVERY, "scripts/signin.py": "3948d501e3f347c23cbc69eacd7a64e22cacbb9c9f69a74311120823c3a0ac79"}
+SHORT_CALLS = {
+    **PREVIOUS,
+    "SKILL.md": "b19a8645d9231f8e97921152ea83bd8785dc23c8a6a3b067c99ae4cc9f6e6da6",
+    "scripts/signin.py": "9e5650421f3cb615b7c03b48eefc8fc522a8d4e05bb2ce21fc48ffe0c44ba034",
+}
 
 
 def owned(path, *, directory=False):
@@ -82,7 +87,7 @@ def _version(base, *, require_launcher=True):
         digests[name] = hashlib.sha256(data).hexdigest()
     if current and missing <= 1:
         return "partial" if missing else "current"
-    if not missing and digests in (PREVIOUS, DISCOVERY, POLLING, RESUMABLE, RECOVERY):
+    if not missing and digests in (PREVIOUS, DISCOVERY, POLLING, RESUMABLE, RECOVERY, SHORT_CALLS):
         return "previous"
     raise ValueError("Existing skill left unchanged")
 

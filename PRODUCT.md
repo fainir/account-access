@@ -14,7 +14,9 @@ The owner clarified on 3 November: import passwords once, connect the existing a
 
 ## Flows
 
-The December 16 request makes one setup the default. Once the owner approves accounts, agents should be able to name the website, reuse the connected verification methods and get a verified result without repeating setup. A saved session alone cannot prove a sign-in. An unknown site or missing grant must not trigger a request to repeat the whole import.
+After one setup, ask for a website by name. Each approved account works independently. When a session expires, the service can try the saved login and linked verification methods. Only a confirmed result proves access. Opening the app with a saved login should show Accounts even when no session is active.
+
+Ask for owner action only when the requested website needs a new permission or requires the owner in person. Keep other challenges paused. Adding a site like Harel for a private test is optional and cannot block work on approved accounts.
 
 | Flow | Happy path | Unhappy path |
 |---|---|---|

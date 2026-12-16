@@ -320,6 +320,15 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         and (g["expires"] is None or g["expires"] > time.time())}
                     item["portable_ready"] = bool(approved)
                     item["approved_operations"] = [operation for operation in item["operations"] if operation["name"] in approved]
+                    # Presentation only. No saved session is required to request a
+                    # fresh login. The broker checks the live grant on each use.
+                    item["sign_in_on_request"] = bool(
+                        item["connection_state"] == "login_recovery_ready"
+                        and item["automatic_recovery_available"] and item["approved_operations"]
+                        and item["environment"] in {"live", "controlled-demo", "public-example"}
+                        and item["account"] not in seen_failures
+                        and item["account"] not in seen_execution_failures
+                    )
                 with guard:
                     connection_jobs = dict(jobs)
                 state = {"accounts": accounts, "principals": principals, "grants": grants,

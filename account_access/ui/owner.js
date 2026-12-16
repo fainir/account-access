@@ -21,7 +21,8 @@ async function refresh() {
   accounts.replaceChildren();
   if(!state.accounts.length) accounts.append(node("p","No accounts configured yet. Add a reviewed service adapter in owner setup to begin.","empty"));
   for(const account of state.accounts){
-    const card=node("article",null,"account");card.append(node("h2",account.label));card.append(node("p",account.account+" · "+account.route+" · "+(account.connected?"Session saved":"Connection needed"),"status"));
+    const status=account.connected?"Session saved":account.sign_in_on_request?"Sign in on request":"Connection needed";
+    const card=node("article",null,"account");card.append(node("h2",account.label));card.append(node("p",account.account+" · "+account.route+" · "+status,"status"));
     const failure=(state.browser_execution_failures||[]).find(item=>item.account===account.account);if(failure&&browserStages[failure.stage])card.append(node("p","Last browser check stopped while "+browserStages[failure.stage]+". Select Connect or repair to retry.","status"));
     if(["public-example","controlled-demo"].includes(account.environment))card.append(node("p","Example connection. This does not validate access to a personal account.","status"));
     const existing=state.grants.filter(x=>x.account===account.account);card.append(node("p","Granted access: "+(existing.length?existing.map(x=>x.principal+" → "+x.operation+(x.expires?" until "+new Date(x.expires*1000).toLocaleString():"")).join("; "):"none"),"status"));

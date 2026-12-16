@@ -4,6 +4,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
+- For D62, follow [W3C guidance on repeated entry](https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html). An approved saved login can be used on demand. An idle session alone should never trigger a second setup.
+- Keep [browser state private](https://playwright.dev/python/docs/auth) and test with an expired test session. Distinguish setup from a verified sign-in, and keep a challenge on one website from interrupting work on another.
+
 - For D58, [Playwright's session guidance](https://playwright.dev/python/docs/auth) calls for keeping saved browser state private. Test with isolated local accounts, expire their sessions at the provider and check fresh login counts after replacing the service process.
 - For D59, [Python wheel contents](https://packaging.python.org/en/latest/specifications/binary-distribution-format/) include the program and command metadata. Check both against this checkout before and after Mac compilation. Two packages labelled 0.8.0 carried different agent commands during this run.
 
@@ -15,7 +18,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 - Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. For each client update, run the [site sign-in checks](qa/site-signin-2026-12-16.md) against a clean packaged home too. Verify that an interrupted setup restores the prior commands and agent instructions.
 - Open only `/Library/Application Support/Account Access/owner.app` by full path. The older per-user preview has the same name and can replace both launchers. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
-- Live verification follows Chrome import, Harel email, SMS and then Google Authenticator. Required passkey approvals stay on the device.
+- Use approved accounts directly. Extra personal sites and verification methods are optional. Only if requested, resume the private tests in order, Harel email, SMS, then Google Authenticator. Keep passkey approvals on the device.
 - Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.
 - Review by 2026-12-23.
 
@@ -42,6 +45,8 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 
 ## Changes (last 10)
 
+- 2026-12-16 - P1/P2 - [Check the account overview on reopening](qa/on-request-2026-12-16.md), including a saved login without an active session. Listing usable sites must respect paused accounts sharing a host.
+
 - 2026-12-16 - P1/P4 - Test the [offline agent update](qa/agent-update-2026-12-16.md) on the existing service. Limit disposable system testing to changes that require a privileged installation. Check both agents after an interrupted task.
 
 - 2026-12-16 - During a slow sign-in, retain the task ID before inspecting the result. Poll the existing task. Use the [approved-site checks](qa/approved-websites-2026-12-16.md) to distinguish discovery, verification and an earlier completed task.
@@ -56,4 +61,3 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 - 2026-11-06 - Strategy review - Keep the ordered policy: real native Harel enrollment is still absent; existing retry restores the app while the service is healthy. Preserve the unchanged qualified runtime and leave action22 local; no personal polling or repeated build - evidence: installed128-acceptance.md - read on2026-11-07.
 - 2026-11-05 - P1 - Verify reuse after expiring site sessions and reopening fixture state in a separate worker PID; saved-session reads alone do not prove automatic sign-in - evidence: D30 regression and final31 changed-file cases - read on2026-11-06.
 - 2026-11-05 - P4 - Close the installation process from actual scoped completion, later kernel boot, exact public bytes, lstat identities and real agent results; remove its finished monitor - evidence: installed128-acceptance.md and independent read-only review - read on2026-11-06.
-- 2026-11-04 - P2 - Separate release preparation from the product writer - read on2026-11-05: kept; independent source/installed reviews completed without shared-file writes.

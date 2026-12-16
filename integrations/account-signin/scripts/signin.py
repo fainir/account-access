@@ -92,8 +92,9 @@ def routes(discovery):
         yield {**row, "hosts": hosts, "sign_in_proof": proof}
 
 
-def match(site, discovery):
-    candidates = [row for row in routes(discovery) if site == row["account"] or site in row["hosts"]]
+def match(site, discovery, *, directory=None):
+    rows = routes(discovery) if directory is None else directory
+    candidates = [row for row in rows if site == row["account"] or site in row["hosts"]]
     # Harel provides two separately enrolled methods for the same service.
     # Prefer the owner's email route. Never send a second challenge as fallback.
     if (site == "www.harel-group.co.il" and len(candidates) == 2
@@ -120,19 +121,32 @@ def discover():
     return discovery
 
 
-def sites():
+def sites(*, available=False):
     discovery = discover()
     if discovery["status"] != "OK":
         return discovery
     approved = []
-    for row in routes(discovery):
+    directory = list(routes(discovery))
+    for row in directory:
         if row.get("environment") not in {"live", "public-example", "controlled-demo"}:
             continue
         state = row.get("connection_state")
         if state == "login_recovery_ready" and row.get("automatic_recovery_available") is not True:
             continue
+        # For everyday requests, keep unrelated challenges and test accounts
+        # out of the suggestions. Explicit lookups still use the full directory.
+        if available and (row["environment"] != "live" or state == "needs_attention"):
+            continue
         if state in {"saved_access", "login_recovery_ready", "needs_attention"}:
-            approved.append({"account": row["account"], "hosts": row["hosts"],
+            hosts = row["hosts"]
+            if available:
+                # Resolve against every approved route, including paused ones.
+                # Never suggest a shared hostname that would select a different
+                # method or require guessing between two accounts.
+                hosts = [host for host in hosts if match(host, discovery, directory=directory) == [row]]
+                if not hosts and match(NAMES.get(row["account"], row["account"]), discovery, directory=directory) != [row]:
+                    continue
+            approved.append({"account": row["account"], "hosts": hosts,
                              "environment": row["environment"], "connection_state": state})
     return {"status": "OK", "verified_now": False, "sites": approved}
 
@@ -271,8 +285,8 @@ def main(args):
     if len(args) != 1 and not start and not follow:
         return failure("expected_website_and_optional_task_id")
     try:
-        if args == ["--sites"]:
-            return sites()
+        if args in (["--sites"], ["--available"]):
+            return sites(available=args[0] == "--available")
         result = check(args[0], args[2] if follow else None, wait=len(args) == 1 or args[1] == "--resume")
     except CALL_ERRORS:
         result = failure("account_access_unavailable", "RETRYABLE")

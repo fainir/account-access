@@ -373,12 +373,21 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         account["connected"] as? Bool == true && account["portable_ready"] as? Bool != false
             && (account["challenges"] as? [[String: Any]] ?? []).isEmpty
     }
+    static func signsInOnRequest(_ account: [String: Any]) -> Bool {
+        account["sign_in_on_request"] as? Bool == true
+            && account["connected"] as? Bool == false && account["portable_ready"] as? Bool == true
+            && account["connection_state"] as? String == "login_recovery_ready"
+            && (account["challenges"] as? [[String: Any]])?.isEmpty == true
+    }
+    static func canRequest(_ account: [String: Any]) -> Bool {
+        isReady(account) || signsInOnRequest(account)
+    }
     var preferredAgent: String { agents.contains("claude") ? "Claude Code" : agents.contains("codex") ? "Codex" : "your AI tool" }
     var requestText: String {
-        if accounts.contains(where: { Self.isLive($0, fallback: serviceEnvironment) && Self.isReady($0) }) {
+        if accounts.contains(where: { Self.isLive($0, fallback: serviceEnvironment) && Self.canRequest($0) }) {
             return "Summarize the approved information from my connected services and save the results as one task."
         }
-        if accounts.contains(where: { Self.isExample($0, fallback: serviceEnvironment) && Self.isReady($0) }) {
+        if accounts.contains(where: { Self.isExample($0, fallback: serviceEnvironment) && Self.canRequest($0) }) {
             return "Try my connected example accounts and save the results as one task. Label the results as examples."
         }
         return "Check which of my configured services are available and tell me what needs attention."
@@ -692,9 +701,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     self.busy = false
                     self.backgroundServiceStatus = backgroundStatus
                     self.accept(state)
-                    if self.accounts.contains(where: { $0["connected"] as? Bool == true }) {
-                        self.ready()
-                    } else { self.connections() }
+                    self.showAccountHome()
                 }
             } catch { self.fail(error, retry: #selector(self.install)) }
         }
@@ -728,9 +735,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     self.busy = false
                     self.backgroundServiceStatus = backgroundStatus
                     self.accept(state)
-                    if self.accounts.contains(where: { $0["connected"] as? Bool == true }) {
-                        self.ready()
-                    } else { self.connections() }
+                    self.showAccountHome()
                 }
             } catch { self.fail(error, retry: #selector(self.reopen)) }
         }
@@ -1118,8 +1123,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             }
             systemOwnerReady = true
             accept(state)
-            if accounts.contains(where: { $0["connected"] as? Bool == true }) { ready() }
-            else { connections() }
+            showAccountHome()
         case .needsOwner:
             page("Set up your private account store", "Connect once. Your AI can use approved accounts without seeing their passwords or login codes.")
             card("Protected on this Mac", "The account store runs separately from your AI tools. macOS asks you to approve setup before any credentials are saved.")
@@ -1438,8 +1442,18 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             do {
                 _ = try self.request("owner/install", body: [:])
                 let state = try self.request("owner/state")
-                DispatchQueue.main.async { self.busy = false; self.accept(state); self.connections() }
+                DispatchQueue.main.async { self.busy = false; self.accept(state); self.showAccountHome() }
             } catch { self.fail(error, retry: #selector(self.reopen)) }
+        }
+    }
+
+    func showAccountHome() {
+        // Saved logins, including paused ones, belong on Accounts. Only a
+        // genuinely new setup should open a new connection form automatically.
+        if accounts.contains(where: { $0["connected"] as? Bool == true || $0["saved_login_available"] as? Bool == true }) {
+            ready()
+        } else {
+            connections()
         }
     }
 
@@ -1447,7 +1461,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         connectAction = nil
         savedSignInAction = nil
         section = "add"
-        let connected = accounts.filter { $0["connected"] as? Bool == true && $0["portable_ready"] as? Bool != false }
+        let connected = accounts.filter(Self.canRequest)
         page("Connect an account", "Choose a supported account and approve its reads. You only do this once.")
         primary("Import saved passwords", #selector(importPasswords))
         if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
@@ -2055,7 +2069,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     job = try self.request("owner/add", body: body)
                 }
                 let state = try self.waitForConnection(job, account: service)
-                DispatchQueue.main.async { self.busy = false; self.accept(state); self.connections() }
+                DispatchQueue.main.async { self.busy = false; self.accept(state); self.showAccountHome() }
             } catch { self.fail(error, retry: #selector(self.retryConnection)) }
         }
     }
@@ -2208,7 +2222,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             do {
                 let job = try self.request("owner/verify", body: ["account": account])
                 let state = try self.waitForConnection(job, account: account)
-                DispatchQueue.main.async { self.busy = false; self.accept(state); self.connections() }
+                DispatchQueue.main.async { self.busy = false; self.accept(state); self.showAccountHome() }
             } catch { self.fail(error, retry: #selector(self.retryConnection)) }
         }
     }
@@ -2242,7 +2256,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     @objc func showAutomaticSetup() {
         guard !busy else { return }
         section = "automatic-setup"
-        page("Set up automatic sign-in", "Connect each method once. Your AI can then use supported accounts with your permission, without seeing passwords or codes.")
+        page("Set up automatic sign-in", "Your AI can already use accounts you’ve approved. Add only the websites and verification methods you need.")
         func buttons(in panel: NSStackView, _ actions: [(String, Selector)]) {
             let row = NSStackView()
             row.orientation = .horizontal
@@ -2252,7 +2266,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             panel.addArrangedSubview(row)
         }
         let personal = accounts.filter { Self.isLive($0, fallback: serviceEnvironment) }
-        let attention = personal.filter { !Self.isReady($0) }.count
+        let attention = personal.filter { !Self.canRequest($0) }.count
         if attention > 0 {
             action(attention == 1 ? "Review 1 account that needs attention" : "Review \(attention) accounts that need attention", #selector(showReady))
         }
@@ -2272,7 +2286,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 && Self.googleMailboxState($0).identityChecked
         })
         let email = card("Gmail or email", checked
-                         ? "Choose your checked mailbox when connecting a website. The first sign-in tests delivery."
+                         ? "Approved websites reuse your checked mailbox. Choose it when adding another website."
                          : "Connect and check your mailbox once so supported websites can use fresh sign-in emails.",
                          status: checked ? "Mailbox checked" : nil)
         var emailActions = [("Review my email connection", #selector(showFactors))]
@@ -2286,7 +2300,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let smsSaved = linked.contains { ["phone_relay", "google_messages"].contains($0["kind"] as? String ?? "") }
         let sms = card("SMS on Android", smsSaved
                        ? "Keep your phone connected for fresh sign-in texts. Each website needs its own approved message filter."
-                       : "Pair your phone and allow notifications. Keep it connected for fresh sign-in texts. Set up Harel email before Harel SMS.",
+                       : "Only for websites that send login texts. Pair your phone and allow notifications, then keep it connected.",
                        status: smsSaved ? "SMS source saved" : nil)
         var smsActions = [(String, Selector)]()
         if !smsSaved && androidConnectionTest["available"] as? Bool == true {
@@ -2455,16 +2469,20 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             let saved = accounts.first { $0["account"] as? String == account } ?? [:]
             let name = saved["label"] as? String ?? account
             let ready = issue == nil && Self.isReady(saved)
+            let onRequest = issue == nil && Self.signsInOnRequest(saved)
             let example = Self.isExample(saved, fallback: serviceEnvironment)
             let live = Self.isLive(saved, fallback: serviceEnvironment)
             let explanation = ready ? (example ? "Example sign-in verified. These results do not validate a personal account."
                 : live ? "Sign-in verified. This approved account is ready for your AI."
                 : "The sign-in result is saved, but its source could not be verified. It does not establish personal-account access.")
+                : onRequest ? (example ? "Your AI can try this example login on request. It does not verify a personal account."
+                    : "Your AI can use this saved login when you ask. No further import is needed.")
                 : "Your login is saved. Review the sign-in status before using this connection."
             let body = card(name, issue ?? explanation,
                             status: ready ? (example ? "Example connected" : live ? "Connected" : "Source unverified")
-                                : "Saved · Sign-in needs attention", good: ready && (example || live))
-            if !ready {
+                                : onRequest ? "Sign in on request" : "Saved · Sign-in needs attention",
+                            good: (ready || onRequest) && (example || live))
+            if !ready && !onRequest {
                 let inspect = NSButton(title: "Review sign-in help", target: self, action: #selector(inspectSavedSignIn))
                 inspect.identifier = NSUserInterfaceItemIdentifier(account)
                 body.addArrangedSubview(inspect)
@@ -4387,7 +4405,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let serviceAccounts = accounts.filter { Self.isLive($0, fallback: serviceEnvironment) }
         let examples = accounts.filter { Self.isExample($0, fallback: serviceEnvironment) }
         let unclassified = accounts.filter { Self.effectiveEnvironment($0, fallback: serviceEnvironment) == "unclassified" }
-        let connected = serviceAccounts.filter(Self.isReady)
+        func counts(_ rows: [[String: Any]]) -> String {
+            let onRequest = rows.filter(Self.signsInOnRequest).count
+            let extra = onRequest > 0 ? " · \(onRequest) on request" : ""
+            return String(rows.filter(Self.isReady).count) + " ready" + extra + " · " + String(rows.count)
+        }
         let detected = agents.filter { ["codex", "claude"].contains($0) }
         let configured = !detected.isEmpty && detected.allSatisfy { automaticSessions[$0]?["enabled"] as? Bool == true }
         let clientVerified = systemAgentClientID?.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil
@@ -4441,9 +4463,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             setup.addArrangedSubview(fix)
         }
         if !detected.isEmpty { primary(agents.contains("claude") ? "Use Claude Code" : "Open Codex", #selector(openPreferredAgent)) }
-        label(String(connected.count) + " ready · " + String(serviceAccounts.count) + " service connections", 14, .secondaryLabelColor)
+        label(counts(serviceAccounts) + " service connections", 14, .secondaryLabelColor)
         if !examples.isEmpty {
-            label(String(examples.filter(Self.isReady).count) + " ready · " + String(examples.count) + " example connections", 14, .secondaryLabelColor)
+            label(counts(examples) + " example connections", 14, .secondaryLabelColor)
         }
         if !unclassified.isEmpty {
             label(String(unclassified.count) + " connections · source unverified", 14, .secondaryLabelColor)
@@ -4455,11 +4477,15 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             let pending = !(account["challenges"] as? [[String: Any]] ?? []).isEmpty
             let context = Self.effectiveEnvironment(account, fallback: serviceEnvironment)
             let example = Self.isExample(account, fallback: serviceEnvironment)
-            let status = !allowed ? "Approval needed" : pending || !active ? "Sign-in needs attention"
+            let onRequest = Self.signsInOnRequest(account)
+            let status = !allowed ? "Approval needed" : onRequest ? "Sign in on request" : pending || !active ? "Sign-in needs attention"
                 : example ? "Example connected" : context == "live" ? "Connected" : "Source unverified"
             let reads = (account[allowed ? "approved_operations" : "operations"] as? [[String: Any]] ?? []).compactMap { $0["description"] as? String }.joined(separator: "; ")
             let body = card(account["label"] as? String ?? "Account", (allowed ? "Approved reads: " : "Available reads: ") + reads,
-                            status: status, good: allowed && active && !pending && context != "unclassified")
+                            status: status, good: allowed && (active || onRequest) && !pending && context != "unclassified")
+            if onRequest {
+                body.addArrangedSubview(NSTextField(wrappingLabelWithString: "Your AI will try the saved login when you ask. No need to import it again."))
+            }
             if example {
                 let note = NSTextField(wrappingLabelWithString: "Example connection. These results do not validate access to a personal account.")
                 note.font = .systemFont(ofSize: 14)
@@ -4496,7 +4522,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 controls.addArrangedSubview(forget)
                 body.addArrangedSubview(controls)
             }
-            if (pending || !active), let id = account["account"] as? String, let detail = verificationDetails[id] {
+            if !onRequest && (pending || !active), let id = account["account"] as? String, let detail = verificationDetails[id] {
                 let inspect = NSButton(title: "Show verification details", target: self, action: #selector(showVerificationDetails))
                 inspect.identifier = NSUserInterfaceItemIdentifier(detail)
                 body.addArrangedSubview(inspect)
@@ -4515,7 +4541,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 details.identifier = NSUserInterfaceItemIdentifier(reason + (hint.map { "\nRoute: " + $0 } ?? ""))
                 body.addArrangedSubview(details)
             }
-            if !allowed || !active || pending {
+            if !onRequest && (!allowed || !active || pending) {
                 if smsSetups.contains(where: { $0["account"] as? String == account["account"] as? String }) {
                     let sms = NSButton(title: "Connect iPhone SMS", target: self, action: #selector(startSMSSetup))
                     sms.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")

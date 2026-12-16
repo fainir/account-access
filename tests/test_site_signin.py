@@ -61,6 +61,28 @@ def service(monkeypatch, rows, response=None):
     return calls
 
 
+def test_available_lists_only_usable_live_routes_without_starting_a_task(monkeypatch):
+    def site(name, state, **extra):
+        return row(name, connection_state=state, sign_in_origins=["https://" + name + ".example"],
+                   sign_in_proof="authenticated", **extra)
+
+    calls = service(monkeypatch, [
+        site("saved", "saved_access"),
+        site("fresh", "login_recovery_ready", automatic_recovery_available=True),
+        site("paused", "needs_attention"),
+        site("example", "saved_access", environment="public-example"),
+        site("test", "saved_access", environment="controlled-demo"),
+        site("revoked", "revoked"), site("incomplete", "login_recovery_ready"),
+        site("changed", "needs_review"),
+    ])
+    result = signin.main(["--available"])
+    assert result["status"] == "OK" and result["verified_now"] is False
+    assert [site["account"] for site in result["sites"]] == ["saved", "fresh"]
+    assert len(signin.main(["--sites"])["sites"]) == 5
+    assert signin.main(["paused.example"])["reason"] == "existing_challenge"
+    assert calls == [("accounts",)] * 3
+
+
 def test_known_name_and_resume_share_one_task_and_never_forward_provider_data(monkeypatch):
     calls = service(monkeypatch, [row()])
     expected = {"status": "COMPLETED", "task_id": TASK, "authenticated": True,
@@ -104,6 +126,19 @@ def test_harel_prefers_email_and_never_falls_back_across_a_challenge(monkeypatch
         harel_login.ACCOUNT, connection_state="needs_attention")])
     result = signin.main(["harel"])
     assert result["account"] == harel_login.ACCOUNT and result["status"] == "NEEDS_USER"
+    assert calls == [("accounts",)]
+
+
+def test_available_never_suggests_a_host_that_selects_a_paused_or_ambiguous_route(monkeypatch):
+    shared = {"sign_in_origins": ["https://shared.example"], "sign_in_proof": "authenticated"}
+    calls = service(monkeypatch, [
+        row(harel_login.SMS_ACCOUNT), row(harel_login.ACCOUNT, connection_state="needs_attention"),
+        row("left", **shared), row("right", **shared),
+        row("betterloop", **shared),
+    ])
+    result = signin.main(["--available"])
+    assert [(item["account"], item["hosts"]) for item in result["sites"]] == [
+        (harel_login.SMS_ACCOUNT, []), ("left", []), ("right", [])]
     assert calls == [("accounts",)]
 
 

@@ -460,6 +460,48 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         print("PASS: card status text meets 4.5:1 contrast in light and dark appearances")
     }
 
+    static func checkOnRequest(_ owner: AccountAccess) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        func buttons() -> [String] { views(owner.stack).compactMap { ($0 as? NSButton)?.title } }
+        let saved: [String: Any] = [
+            "account": "fixture", "label": "Fixture", "environment": "live", "route": "browser",
+            "connected": false, "portable_ready": true, "saved_login_available": true, "saved_login_exportable": true,
+            "connection_state": "login_recovery_ready", "automatic_recovery_available": true,
+            "sign_in_on_request": true, "approved_operations": [["description": "Sign-in status"]], "challenges": []
+        ]
+        let client = String(repeating: "a", count: 64)
+        owner.systemAgentClientID = client
+        var state: [String: Any] = ["environment": "live", "catalog": [], "accounts": [saved],
+            "local_host_actions": false, "managed_client": ["status": "INSTALLED", "client_id": client]]
+        owner.presentSystemState(state)
+        precondition(owner.systemOwnerReady && owner.section == "accounts")
+        precondition(labels().contains("Sign in on request") && !labels().contains("Connected"))
+        precondition(!buttons().contains("Reconnect") && buttons().contains("Forget saved login"))
+        precondition(owner.requestText.hasPrefix("Summarize"))
+        owner.showAutomaticSetup()
+        precondition(!buttons().contains { $0.contains("needs attention") })
+        owner.showImportSummary(["fixture"], issues: [])
+        precondition(labels().contains("Sign in on request") && !labels().contains { $0.contains("Sign-in verified") })
+        precondition(!buttons().contains("Review sign-in help"))
+        owner.showImportSummary(["fixture"], issues: [("fixture", "Check failed")])
+        precondition(buttons().contains("Review sign-in help") && !labels().contains("Sign in on request"))
+        for (key, value) in [("portable_ready", false as Any), ("challenges", [["kind": "passkey"]] as Any),
+                             ("connection_state", "revoked" as Any), ("sign_in_on_request", false as Any)] {
+            var blocked = saved
+            blocked[key] = value
+            state["accounts"] = [blocked]
+            owner.presentSystemState(state)
+            precondition(owner.section == "accounts")
+            precondition(!labels().contains("Sign in on request"))
+            precondition(buttons().contains(key == "portable_ready" ? "Review access" : "Reconnect"))
+        }
+        state["accounts"] = [] as [[String: Any]]
+        owner.presentSystemState(state)
+        precondition(owner.section == "add")
+        print("PASS: opening with a saved login avoids repeated setup and keeps failed checks, challenges and revoked grants visible")
+    }
+
     static func checkSetupProgress(_ owner: AccountAccess) {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
@@ -691,6 +733,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         progressOwner.window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 880, height: 740),
                                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         checkSetupProgress(progressOwner)
+        checkOnRequest(progressOwner)
         owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
         setupViews = descendants(owner.stack)
         let emptyButtons = setupViews.compactMap { ($0 as? NSButton)?.title }
