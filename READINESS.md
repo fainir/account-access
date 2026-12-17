@@ -97,6 +97,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D67 | Check the actual app and broker on both sides of a 130 to 136 installation | read-only Mac release check | verified | The [check](qa/release-136.md#installed-image-check) passed the live 130 baseline and refused an installed 136 claim. The 136 file check passed on a private copy. Tests and independent review cover the boot session, preserved roots, signatures and stable broker. The installed 136 post-restart check passed under D37. | 2026-12-17 |
 | D68 | Verify the signed first installer and matching source for build 136 | Mac, Apple notary and Gatekeeper | verified | [Apple accepted the package](qa/first-install-136.md#signed-first-installer). The original and staged copy passed uncached Gatekeeper and ticket checks. The bundled native verifier checked the manifest and rejected invalid input. Independent review passed all nine checks. Serves F10. | 2026-12-17 |
 | D69 | Use the notarized first installer on an empty local target and exercise sign-ins across file repair without a VM | isolated test home and public program files | verified | [Eight synthetic sign-ins](qa/first-install-136.md#clean-target-without-a-vm) passed on the new copy with both agents, two worker restarts, repair and revocation. All 27,562 public entries matched. System registration stays under F10. Serves F10/F12. | 2026-12-17 |
+| D70 | Complete the original paused sign-in after first authenticator transfer and reuse the same setup after the next expiry | packaged agent commands, local provider and owner service | verified | [Build 136 test](qa/first-install-136.md#authenticator-transfer-with-a-pending-request) completed the original job on a replacement worker, signed in again after expiry and refused access after revocation. Only the status grant was present. Serves F5/F12. | 2026-12-17 |
 
 ## Gates
 
@@ -206,6 +207,8 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-17 - [The original task survived a local authenticator transfer](qa/first-install-136.md#authenticator-transfer-with-a-pending-request) and restarted worker on the installed runtime. All seven controlled cases passed.
+
 - 2026-12-17 - [After initial setup](qa/first-install-136.md#after-initial-setup), both installed agents confirmed the same live Betterloop task without any user action. Removed the request for Harel enrollment for QA. Personal MFA remains unverified.
 
 - 2026-12-17 - [Clean target without a VM](qa/first-install-136.md#clean-target-without-a-vm) passed eight synthetic logins and repair. 421 regression tests and 87 native checks passed. Build 136 remains healthy. [Live MFA](qa/first-install-136.md#live-verification) starts with Harel email approval in the Mac app.
@@ -218,4 +221,3 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 - 2026-12-16 - [Installed both agent commands](qa/agent-update-2026-12-16.md) on 130. The launchers confirmed one live Betterloop task. Controlled Harel email and SMS each recovered after a dropped reply with one submission. The operator did not access personal verification data.
 - 2026-12-16 - [Wider approved-site support](qa/approved-websites-2026-12-16.md) passed packaged setup and 238 regression checks. Both real agent commands and a fresh plain-language request confirmed Betterloop. No signed update was applied.
 - 2026-12-16 - Both installed agents confirmed [live Betterloop access after reboot](qa/site-signin-2026-12-16.md#recovery-on-build-130). Setup from source includes the website command automatically. One controlled import passed all four methods on both clients. [Local CI passed](qa/site-signin-2026-12-16.md#final-local-acceptance). Automatic installation and broader service discovery await a later signed Mac build.
-- 2026-12-15 - Confirmed the installed Betterloop task on both launchers. [Local CI](qa/agent-sign-in-2026-12-15/notes.md) passed 5,239 tests with five skips. [Build 132](qa/agent-sign-in-2026-12-15/build132.md) passed the synthetic sign-ins and publisher review. Apple accepted the update from 130. The package passed independent checks and a file rollback test. The sign-in test passed again after one failure under load. Action 22 remains for Harel email and 27 for isolated installation.

@@ -70,3 +70,11 @@ On December 17 the user clarified that setup should be their only routine task. 
 Both installed agents listed one usable live site, Betterloop. Codex submitted one status request. Claude Code followed that same task to `COMPLETED` with `authenticated_during_task=true`. No import, grant, manual verification or additional login request took place. This confirmed an existing session. It does not prove a fresh MFA login.
 
 All 101 targeted tests passed. After one setup the [two agent commands](../tests/test_site_signin.py) completed eight fresh sign-ins with expired synthetic sessions across password, email, SMS and authenticator accounts. The [restart test](../tests/test_signin_restart.py) verified that grants stayed unchanged and revocation prevented further access. [Harel tests](../tests/test_harel_agent_signin.py) reused the original checked mailbox or paired relay after a simulated expiry. These cases used controlled accounts. Personal email, SMS and authenticator sign-ins remain unverified.
+
+### Authenticator transfer with a pending request
+
+The [transfer test](../tests/test_signin_authenticator_transfer.py) used the signed build 136 runtime and bundled browser with a temporary home and the local Lemon Squeezy fixture. One Chrome import granted only status. The first agent request paused before sending a password. After the worker stopped, the owner service reviewed a synthetic Google Authenticator export, applied one mapping and verified the site.
+
+The reviewer pointed out that the owner service can finish the task during verification. The final test held the job lock during setup and checked that the original task was still queued with no results. A replacement worker then completed that exact task for Claude Code. Expiring the test session caused one new automatic password and authenticator login. The status grant and authenticator generation stayed the same. An unrelated challenge stayed paused and revocation prevented another login.
+
+Seven installed-runtime cases passed for this journey, Harel email and SMS, the four-account journey and worker restarts. The strengthened transfer test passed again on its own with all Account Access and Playwright modules loaded from the installation. Provider responses, transfers, mailbox and phone messages were controlled. The owner's vault, actual phone and real MFA were not used.
