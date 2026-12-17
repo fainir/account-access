@@ -37,6 +37,15 @@ case ["--installer-130-to-132"]:
     """
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_130_TO_132"
+case ["--installer-130-to-136"]:
+    review.messageText = "Sign and notarize the update from build 130 to 136?"
+    review.informativeText = """
+    Sign the updater and installer with your Developer ID for team WBULD6N4NQ. Send the installer to Apple for notarization.
+
+    The package contains program files only. This leaves your installed app unchanged and does not publish the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_130_TO_136"
 default:
     exit(1)
 }

@@ -1,4 +1,4 @@
-"""Build the exact signed, notarized build-110 to source-current build-120 updater.
+"""Build an exact-predecessor signed and notarized Mac updater.
 
 This builder reads a qualified public image and manifest, compiles the fixed
 root helper, and produces a reviewable installer. It never runs Installer or
@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,9 @@ BASE_IMAGE_SHA256 = "630e77605faac2dfdace9faaa5da55e671335c6b18e62114d7f0224a857
 COMPONENT_ID = "com.fainir.accountaccess.directruntimeupgrade120recovery"
 HELPER_ID = "com.fainir.accountaccess.componentupdate"
 TEAM = "WBULD6N4NQ"
+APPLICATION_IDENTITY = "E42D109853911EC536C2A07B769D4FC5B7B96BB9"
+INSTALLER_IDENTITY = f"Developer ID Installer: Nir Feinstein ({TEAM})"
+NOTARY_PROFILE = "AccountAccessPublisher"
 SUPPORT_RELATIVE = "Library/Application Support/Account Access"
 SUPPORT_RELATIVE_ROOT = "/" + SUPPORT_RELATIVE
 RESOURCE_NAMES = {"RuntimeUpgradePlan.json", "BaseManifest.json", "TargetManifest.json", "BaseIdentity.json",
@@ -117,9 +121,16 @@ RELEASE132 = Release('132', 'bc2b70c8ee5cd555272688b3255f1c78e59033d20e695aee7cd
     'dce945c3acbef05dd2fbb33df15d3fc294103f3e', 'dc17fe8c1c400db584e97dbef3d45e13a657a4e9', RELEASE130.after,
     RELEASE131.base_identity, 'com.fainir.accountaccess.agentsignin132',
     'Account-Access-Agent-Sign-In-132', predecessor_build=130)
+RELEASE136 = Release('136', '737c6b30e158e448875dc5d1b73f881f4085a65b908d64f9a2728f63fd5d23d7',
+    RELEASE130.after, '6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5',
+    'ce90f3203c6fd3329480493e42ffd3c5651da998', '04f23013cfab482f0cbea81718713b7ecd1233e4', RELEASE130.after,
+    RELEASE131.base_identity, 'com.fainir.accountaccess.savedsignin136',
+    'Account-Access-Saved-Sign-In-136', predecessor_build=130)
+SIGNIN_RELEASES = {'132', '136'}
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
-            '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132}
+            '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132,
+            '136': RELEASE136}
 
 
 def require(value: bool, reason: str) -> None:
@@ -277,6 +288,23 @@ def read_json(path: Path, maximum: int):
 def git_bytes(*args) -> bytes:
     result = checked(["git", *args], timeout=60)
     return result
+
+
+def verify_target_sources(release, files):
+    """Compare installed module names to the reviewed source, including the bundled agent."""
+    prefix = release.target_source + ':'
+    mapped = {}
+    if release.number == '136':
+        # Only the sign-in script has a different Python path in the wheel.
+        source = 'integrations/account-signin/scripts/signin.py'
+        destination = 'account_access/skills/account-signin/scripts/signin.py'
+        metadata = tomllib.loads(git_bytes('show', prefix + 'pyproject.toml').decode())
+        includes = metadata['tool']['hatch']['build']['targets']['wheel']['force-include']
+        require(includes.get(source) == destination and destination in files
+                and source not in files, 'signin_command_source_mismatch')
+        mapped[destination] = source
+    require(all(digest(git_bytes('show', prefix + mapped.get(name, name))) == file_hash
+                for name, file_hash in files.items()), 'target_source_files_mismatch')
 
 
 def public_payload_inventory(root: Path):
@@ -517,9 +545,9 @@ def verify_target_qualification(report, release, plan):
             and report.get('native_audit', {}).get('publisher_signatures_verified') is True
             and report.get('installed_paths_changed') is False and report.get('account_data_used') is False
             and report.get('jit_roles') == sorted(JIT_ROLES) and report.get('entitlements') == JIT)
-    elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131', '132'}:
+    elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131'} | SIGNIN_RELEASES:
         from scripts.build_jit_update_image import JIT_ROLES
-        native_source = RELEASE131.target_source if release.number == '132' else release.target_source
+        native_source = RELEASE131.target_source if release.number in SIGNIN_RELEASES else release.target_source
         qualified = (report.get('base_manifest_sha256') == release.image_base
             and report.get('manifest_sha256') == release.after
             and report.get('owner_source_commit') == release.target_source
@@ -533,9 +561,9 @@ def verify_target_qualification(report, release, plan):
             from scripts.build_owner_routes_update_image import OTEL_AFTER, OTEL_PATCHED
             qualified = (qualified and report.get('opentelemetry_api_version') == OTEL_AFTER
                 and report.get('opentelemetry_wheel_sha256') == OTEL_PATCHED)
-        if release.number == '132':
+        if release.number in SIGNIN_RELEASES:
             qualified = qualified and report.get('dependency_manifest_sha256') == RELEASE131.after
-        if release.number in {'131', '132'}:
+        if release.number == '131' or release.number in SIGNIN_RELEASES:
             from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
             qualified = (qualified and report.get('filelock_version') == FILELOCK_AFTER
                 and report.get('filelock_wheel_sha256') == FILELOCK_PATCHED)
@@ -544,19 +572,40 @@ def verify_target_qualification(report, release, plan):
     require(common and qualified, 'target_image_qualification_mismatch')
 
 
-def review_signin_installer(scripts, revision):
+def verify_publisher_options(args, release):
+    if release.number == '136':
+        require((args.application_identity, args.installer_identity, args.notary_profile)
+                == (APPLICATION_IDENTITY, INSTALLER_IDENTITY, NOTARY_PROFILE),
+                'unreviewed_publisher_settings')
+        require(getattr(args, 'compiled_run', None) is None, 'local_compilation_required')
+
+
+def verify_installer_publisher(signature):
+    # pkgutil numbers the leaf certificate first. A later issuer or package
+    # name containing the expected text cannot identify the signer.
+    leaf = [line.strip() for line in signature.splitlines() if line.strip().startswith(b'1. ')]
+    require(leaf == [b'1. ' + INSTALLER_IDENTITY.encode('ascii')], 'unexpected_installer_publisher')
+
+
+def review_signin_installer(scripts, revision, *, release=RELEASE132):
     """Bind the local publisher's separate notarization decision to the staged update."""
     from scripts.build_signin_update_image import publisher_revision, review_window
 
     require(publisher_revision() == revision, 'publisher_revision_changed')
     tested = public_payload_inventory(scripts)
-    require(review_window(installer=True), 'publisher_cancelled')
+    if release == RELEASE136:
+        approved = review_window(installer=True, build=136, installer_plan=scripts / 'RuntimeUpgradePlan.json')
+    else:
+        require(release == RELEASE132, 'unqualified_signin_installer')
+        approved = review_window(installer=True)
+    require(approved, 'publisher_cancelled')
     require(public_payload_inventory(scripts) == tested, 'installer_inputs_changed')
     require(publisher_revision() == revision, 'publisher_revision_changed')
 
 
 def build(args):
     release = RELEASES[getattr(args, 'release', '120')]
+    verify_publisher_options(args, release)
     require(sys.platform == "darwin" and os.getuid() == os.geteuid() != 0, "ordinary_mac_required")
     require(re.fullmatch(r"[a-f0-9]{40}", args.source) is not None, "source_revision_invalid")
     require(git_bytes("rev-parse", "HEAD").decode().strip() == args.source, "source_revision_mismatch")
@@ -601,8 +650,7 @@ def build(args):
     after_raw = read_owned_bytes(target_manifest_path, 16 * 1024 * 1024)
     require(digest(after_raw) == release.after, "target_manifest_missing_or_mismatched")
     after = json.loads(after_raw)
-    require(all(digest(git_bytes("show", release.target_source + ":" + name)) == file_hash
-        for name, file_hash in source_plan["target_source_files"].items()), "target_source_files_mismatch")
+    verify_target_sources(release, source_plan["target_source_files"])
     scripts = output / "scripts"
     scripts.mkdir(mode=0o700)
     (scripts / "RuntimeUpgradePlan.json").write_bytes(plan_raw)
@@ -632,9 +680,9 @@ def build(args):
             "-target", "arm64-apple-macos14", "-module-cache-path", output / "module-cache",
             "-framework", "Foundation", "-framework", "CryptoKit", "-framework", "Security", *paths, "-o", helper], timeout=1800)
     helper.chmod(0o755)
-    if release.number == '132':
+    if release.number in SIGNIN_RELEASES:
         print('Updater checks passed. Waiting for local installer signing and Apple submission approval.', flush=True)
-        review_signin_installer(scripts, args.source)
+        review_signin_installer(scripts, args.source, release=release)
     command("sign-updater", ["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp", "--identifier",
         HELPER_ID, "--sign", args.application_identity, helper], timeout=180)
     command("verify-updater-signature", ["/usr/bin/codesign", "--verify", "--strict", "-R=anchor apple generic and identifier "
@@ -678,6 +726,15 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
     signed = output / (release.package_stem + "-signed.pkg")
     command("sign-package", ["/usr/bin/productsign", "--sign", args.installer_identity, package, signed], timeout=300)
     package.unlink()
+    if release.number == '136':
+        verify_installer_publisher(command("preflight-signature",
+            ["/usr/sbin/pkgutil", "--check-signature", signed], timeout=60))
+        # Check all the resources before sending a byte to the notary service.
+        preflight = output / "preflight"
+        command("preflight-expand", ["/usr/sbin/pkgutil", "--expand-full", signed, preflight], timeout=600)
+        require((preflight / "PackageInfo").read_bytes() == info_path.read_bytes()
+                and public_payload_inventory(preflight / "Scripts") == public_payload_inventory(scripts),
+                "installer_resources_changed")
     notary_raw = command("notarize", ["/usr/bin/xcrun", "notarytool", "submit", signed,
         "--keychain-profile", args.notary_profile, "--wait", "--output-format", "json"], timeout=3600)
     notarization = json.loads(notary_raw)
@@ -685,6 +742,8 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
     command("staple", ["/usr/bin/xcrun", "stapler", "staple", "-v", signed], timeout=300)
     command("staple-verify", ["/usr/bin/xcrun", "stapler", "validate", "-v", signed], timeout=120)
     signature = command("package-signature", ["/usr/sbin/pkgutil", "--check-signature", signed], timeout=60)
+    if release.number == '136':
+        verify_installer_publisher(signature)
     require(b"Developer ID Installer" in signature and b"Notarization: trusted" in signature,
         "signed_package_trust_missing")
     command("gatekeeper", ["/usr/sbin/spctl", "--assess", "--type", "install", "--verbose", signed], timeout=120)
@@ -692,6 +751,9 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
     command("independent-expand", ["/usr/sbin/pkgutil", "--expand-full", signed, independent], timeout=600)
     require((independent / "PackageInfo").read_bytes() == info_path.read_bytes(), "signed_package_info_changed")
     independent_scripts = independent / "Scripts"
+    if release.number == '136':
+        require(public_payload_inventory(independent_scripts) == public_payload_inventory(preflight / "Scripts"),
+                "notarized_resources_changed")
     resource_names = expanded_script_resource_names(independent_scripts)
     require(resource_names == RESOURCE_NAMES, "signed_package_resource_inventory_mismatch")
     packaged_target = independent_scripts / "TargetImage"
@@ -754,9 +816,9 @@ if __name__ == "__main__":
     parser.add_argument("--shared-qa", required=True, type=Path)
     parser.add_argument("--runtime-qa", required=True, type=Path)
     parser.add_argument("--direct-qa", required=True, type=Path)
-    parser.add_argument("--application-identity", default="E42D109853911EC536C2A07B769D4FC5B7B96BB9")
-    parser.add_argument("--installer-identity", default="Developer ID Installer: Nir Feinstein (WBULD6N4NQ)")
-    parser.add_argument("--notary-profile", default="AccountAccessPublisher")
+    parser.add_argument("--application-identity", default=APPLICATION_IDENTITY)
+    parser.add_argument("--installer-identity", default=INSTALLER_IDENTITY)
+    parser.add_argument("--notary-profile", default=NOTARY_PROFILE)
     parser.add_argument("--publish-to", type=Path,
         help="Atomically copy the fully qualified package to a persistent path, rechecking signature, notarization and Gatekeeper there")
     parser.add_argument("--output", required=True, type=Path)

@@ -88,10 +88,11 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D58 | Resume a queued sign-in from the other agent after a service restart without another import | Both agents and test providers | verified | [Two restarts per run](qa/agent-update-2026-12-16.md#restart-with-pending-sign-ins) on the installed 130 software, a copy of 132 and the current wheel each passed eight fresh synthetic logins and revocation. The separate transfer regression passed too. These are replacement processes on test stores. Serves F2/F3/F4/F5/F6/F12. | 2026-12-16 |
 | D59 | Reject stale agent commands in a Mac build | Local CI and packaging | verified | [The previous wheel was refused](qa/agent-update-2026-12-16.md#package-consistency) before compilation. Thirteen regression checks passed. Matching source and embedded programs passed the comparison. Serves F1/F6/F12. | 2026-12-16 |
 | D60 | Test the program and agent commands from the new Mac app | Local 133 candidate | verified | [The universal candidate and archive](qa/agent-update-2026-12-16.md#local-mac-candidate) matched. Its embedded program passed 149 checks and eight fresh logins across two service restarts with a separate test authenticator transfer. Local test signature only. Serves F1/F6/F12. | 2026-12-16 |
-| D61 | Deliver broader website support and revised account screens in the protected service | Mac publisher and isolated test system | owner | [App checks passed](qa/on-request-2026-12-16.md#build-136-publisher-checks). [The live predecessor matches 130](qa/release-136.md). Action 29 covers the 136 app signature. The installer needs the resulting signed image, a separate review and D37 acceptance. Serves F1/F6/F12. | |
+| D61 | Deliver broader website support and revised account screens in the protected service | Mac publisher and isolated test system | owner | [Signed app, helper and native checks](qa/release-136.md#signed-build-136) are complete. The installed predecessor remains 130. Action 33 is limited to the matching installer and Apple notarization. Installation still needs D37. Serves F1/F6/F12. | |
 | D62 | Reuse approved logins without asking for setup again or prompting for an unrelated website | Agents and account screens | verified | [One live task on both installed agents](qa/on-request-2026-12-16.md), 70 optimized Mac screen checks and web tests at 375 and 1440 pixels. The agent commands are installed. The new app screens await D61. Serves F2/F6/F12. | 2026-12-16 |
 | D63 | Review a paused account on a narrow screen while a saved account stays available | Local permission controls and packaged Mac candidate | verified | [Both widths and the independent retest](qa/on-request-2026-12-16.md#permissions-and-screens) passed after wrapping the challenge reference. Revoke and restore caused no provider login. [Local build 136](qa/on-request-2026-12-16.md#package) completed eight test logins with two service restarts. Serves F6/F12. | 2026-12-16 |
 | D64 | Check the exact build 136 app, packaged browser and sign-ins before publisher review | Mac publisher | verified | [Actual 136 checks](qa/on-request-2026-12-16.md#build-136-publisher-checks) passed with the 130 predecessor. The browser, restart, both launchers and 67 release checks passed. [Apple’s package guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) also calls for testing the delivered product. D61 stays open for signing and installation. Serves F1/F12. | 2026-12-16 |
+| D65 | Verify the direct installer against the source paths of all 77 Python files | Mac installer | verified | [Build 136](qa/release-136.md#signed-build-136) binds the one packaged sign-in command to its declared Git source and keeps the earlier 13 profiles. Native probes verified 163 changes in 20 units, six entry checks and 72 compatibility checks. Serves D37/D61. | 2026-12-17 |
 
 ## Gates
 
@@ -110,7 +111,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 
 ## Owner actions
 
-29. In Account Access Publisher, choose Sign Build 136 to sign the app and its background helper. This new publisher decision leaves the installed app unchanged and makes no upload. Enables D61 and D37.
+33. In Account Access Publisher, choose Sign and Submit to Apple for the update from build 130 to 136. This separate decision signs the updater and installer and submits the package for notarization. It does not install or publish it. Enables D61.
 
 ## Optional personal enrollment
 
@@ -173,7 +174,7 @@ First Android identity approval received on 31 October: the owner selected “Fi
 
 ## Release testing
 
-33. After the build 136 app signature, verify the Developer ID, signed files and previous build. Prepare the matching installer, test its update and rollback, and stage its own Sign and Submit to Apple review. Authorization for 132 does not carry over. Keep build 130 installed until the actual 136 package passes action 27.
+29. Done on December 17. The publisher approved the 136 app and helper locally. [Both Developer ID signatures](qa/release-136.md#signed-build-136) and the complete target manifest passed. Keep the exact image under `dist/agent-signin-release136/publisher`. Do not request this signature again.
 
 27. Test the final notarized build 136 update on an isolated Apple silicon Mac with the exact 130 predecessor and synthetic accounts. Verify the protected service, restart, retained permissions, recovery and both agents before staging the reviewed update on this Mac. Preserve the [notarized 132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as earlier evidence. Installing it here would invalidate the 130 predecessor.
 
@@ -185,7 +186,7 @@ Apple accepted both build130 packages. Their stapled copies pass Gatekeeper. The
 
 ## Next run
 
-Use the installed agents directly for approved work. Preserve each original task. No repeated account, storage or approval requests. Check the existing build 136 publisher result first. Only verified signed output permits action 33. Keep the signing checkout clean during the review. Do not start a duplicate signing job. PR3 stays in draft until the exact installed update passes. No personal monitoring.
+Use existing grants and preserve both paused tasks. No repeated account, storage or approval requests. Check the current build 136 installer result before any other release work. Never run a second job for a pending submission. Keep the signing checkout clean during review. Verify the actual package and isolated install before any owner install. Keep PR3 in draft. No personal monitoring.
 
 1. [Sign-in by name](qa/site-signin-2026-12-16.md), Chrome import and both installed launcher checks passed on build 130. On December 15, both launchers also shared one completed live Betterloop task. [Current acceptance](qa/agent-sign-in-2026-12-15/notes.md).
 2. When the owner elects to add Harel, resume native email enrollment under action 22. Use the checked mailbox without asking for its password. Keep identity/mobile/first code local; preserve UID/arrival/profile/attempt binding, exact redacted pattern review and separate automatic second-email approval. Real Harel email is unverified; no Harel grant exists yet.
@@ -195,7 +196,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-17 - [Confirmed 25,174 public files and a new live Betterloop task](qa/release-136.md). The existing Lemon Squeezy challenge is unchanged. No Harel grant. Build 136 can go directly to app review from build 130.
+- 2026-12-17 - [Build 136 signed](qa/release-136.md#signed-build-136). All 77 Python sources matched after the agent path fix. A private copy passed the full update, restart and rollback. Betterloop confirmed live access. Harel has no grant and Lemon remains paused.
 - 2026-12-16 - [Both installed agents confirmed Betterloop](qa/on-request-2026-12-16.md) without setup. Build 136 passed eight logins across two restarts. [All 271 controlled tests and 67 release tests passed](qa/on-request-2026-12-16.md#release-recheck). The new app passed offline publisher checks. Build 130 remains installed.
 - 2026-12-16 - [154 checks passed on the pushed changes](qa/agent-update-2026-12-16.md#local-release-checks). Build 133 completed eight controlled logins across two service restarts. The protected Mac remains on 130. Harel email awaits local enrollment.
 - 2026-12-16 - [Installed both agent commands](qa/agent-update-2026-12-16.md) on 130. The launchers confirmed one live Betterloop task. Controlled Harel email and SMS each recovered after a dropped reply with one submission. The operator did not access personal verification data.

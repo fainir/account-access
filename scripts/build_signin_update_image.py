@@ -24,7 +24,7 @@ from account_access.system_provision import signature
 from macos.payload_audit import audit_payload
 from macos.system_package import preassembled_inventory
 from scripts.build_direct_runtime_target_image import replace_project_wheel, update_derived_metadata
-from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131
+from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131, RELEASE136
 from scripts.build_jit_update_image import IDENTITY, JIT_ROLES, SUPPORT, require, sha
 from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED, OFFLINE_BROWSER_PROBE
 from scripts.check_program_wheel import verify as verify_program
@@ -172,20 +172,25 @@ def prepare(scratch, donor, source_app, build=132):
     return image
 
 
-def review_window(*, installer=False, build=132):
+def review_window(*, installer=False, build=132, installer_plan=None):
     """Accept only the explicit build-specific button from this checkout."""
     candidate(build)
-    require(not installer or build == 132, 'unqualified_signin_installer')
+    if installer and build == 136:
+        require(installer_plan is not None and installer_plan.resolve(strict=True) == installer_plan
+                and installer_plan.is_file() and sha(installer_plan) == RELEASE136.plan,
+                'unqualified_signin_installer')
+    else:
+        require(installer_plan is None, 'unqualified_signin_installer')
     source = ROOT / 'scripts/PublisherReview.swift'
     require(source.resolve(strict=True) == source and source.is_file(), 'publisher_review_source_required')
     command(['git', 'ls-files', '--error-unmatch', '--', source.relative_to(ROOT)], cwd=ROOT)
     argv = ['/usr/bin/xcrun', 'swift', str(source)]
     expected = f'APPROVED_ACCOUNT_ACCESS_{build}\n'.encode('ascii')
-    if build == 136:
-        argv.append('--app-136')
     if installer:
-        argv.append('--installer-130-to-132')
-        expected = b'APPROVED_INSTALLER_130_TO_132\n'
+        argv.append(f'--installer-130-to-{build}')
+        expected = f'APPROVED_INSTALLER_130_TO_{build}\n'.encode('ascii')
+    elif build == 136:
+        argv.append('--app-136')
     result = subprocess.run(argv, cwd=ROOT,
                             stdin=subprocess.DEVNULL, capture_output=True,
                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(Path.home()),
