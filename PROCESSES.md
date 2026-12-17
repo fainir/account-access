@@ -8,7 +8,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Keep the verified 136 installer. Exercise it on an isolated 130 system and verify recovery after restart under D37. Reuse approved login tasks under F12.
 - Feasible because: The exact public 130 image and notarized 136 installer passed a private file upgrade and rollback. A separate Apple silicon system is still needed for the privileged installation.
-- Next objective: Check the installed public files, app, broker and boot on both sides of the isolated 130 to 136 update. Verify saved permissions through both agents.
+- Next objective: Run the [read-only check](qa/release-136.md#installed-image-check) before and after a separate isolated installation. Verify Installer completion, the later boot and retained permissions through both agents.
 - Review by: 2026-12-23
 
 - For D62, follow [W3C guidance on repeated entry](https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html). An approved saved login can be used on demand. An idle session alone should never trigger a second setup.
@@ -46,7 +46,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Optional email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Synthetic fixtures by default. For a personal Harel request only, verify native email enrollment before SMS. |
 | Deferred personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Only on a request to continue personal verification after email and SMS |
 | Publication | F10/D37/D61/D64/D65/D66 | session | Release testing in READINESS.md | 1 | Isolated installation and separate publication approval |
-| Installed service reliability | product, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
+| Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
 
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 

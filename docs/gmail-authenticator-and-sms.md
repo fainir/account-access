@@ -34,8 +34,8 @@ Unselected keys are discarded. This does not add websites, credentials or AI gra
 The earlier per-website setup-key/QR path remains available under Verification.
 
 The protected Mac app in build 130 includes password import, Harel email
-setup and Google Authenticator import. The Harel SMS setup is in the build
-132 update. The public 0.7.4 preview has different controls. A saved source
+setup and Google Authenticator import. The [build 136 update](../qa/release-136.md#notarized-installer)
+includes Harel SMS setup and is still in testing. The public 0.7.4 preview has different controls. A saved source
 alone does not confirm that a website has accepted a new sign-in.
 
 Passkeys are not carried by the supported password CSV import. Existing platform
