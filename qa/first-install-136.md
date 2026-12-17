@@ -44,3 +44,21 @@ The local folder `dist/agent-signin-release136/first-install-136` contains exact
 ## Verification methods
 
 All 376 targeted checks passed for password import, checked Gmail and IMAP connections, Harel email and SMS, Android relay rules, authenticator transfer and recovery after an interrupted sign-in. They include [one-time enrollment with the agent commands](../tests/test_harel_agent_signin.py), [owner-presence requirements](../tests/test_multifactor.py) and [session expiry after worker exit](../tests/test_signin_restart.py). These cases use controlled data. The three separate local test groups passed 1,024 cases in total with one filesystem skip. They are targeted checks, separate from the [earlier full run](agent-update-2026-12-16.md#local-release-checks).
+
+## Clean target without a VM
+
+On December 17 the [ordinary user test](../scripts/check_clean_install.py) ran against the exact notarized first installer listed above. From the checkout on this Mac, run `.venv/bin/python -E -B -s -u -m scripts.check_clean_install` without arguments. It creates a private, temporary home and an empty target and removes them on exit. It refuses a root user or another package.
+
+The publisher and ticket checks passed. Installer selected the expected component. The signed native verifier accepted the manifest. The recovery code matched the packaged code byte for byte. Native and Python checks verified all 27,562 public entries before and after the exercise.
+
+One synthetic Chrome import and one setup covered password, email, SMS and a Google Authenticator transfer. The [restart test](../tests/test_signin_restart.py) completed **eight synthetic sign-ins** across two worker restarts with Codex and Claude Code. With four requests queued and the worker stopped, the installer repaired the same image and kept the test vault. The original requests completed. Revoking access prevented another login.
+
+An independent review identified a possible dependency on the existing Mac runtime. This test runs both copied sign-in entry points directly with the new Python and checks that the generated service launchers also select it. The outer shell shortcut is covered separately on the [installed Mac](release-136.md#agent-access-after-restart). The first repair check caught unexpected Python cache files in the writable copy. Keeping runtime directories read-only through polling and worker restarts reproduced the ordinary user's access on the installed Mac. No package files, validation rules or real permissions changed.
+
+The [safety tests](../tests/test_clean_install.py) and related installer, Harel and authenticator tests passed **421 cases**. The native gateway passed **87 checks**, including seven for Harel. The local workflow checks passed. These results are separate from the earlier targeted runs above.
+
+The Mac still has its original upgraded installation. Its signatures and public files matched build 136 after restart. The expected broker was running. The installed launcher reported a ready browser and running recovery. The [package](../macos/system_package.py) requires the boot volume. Installer's selection check makes no changes. A fresh system service registration and repair through macOS Installer remain untested.
+
+### Live verification
+
+The installed launchers showed no authorized Harel email or SMS route. The mailbox was previously checked. The signed app was opened for initial Harel identity and permission review. The original Lemon Squeezy task still needed the owner, with no completed steps and automatic recovery unavailable. No repeat sign-in was submitted. Real email delivery, carrier SMS and Google Authenticator sign-in remain unverified.

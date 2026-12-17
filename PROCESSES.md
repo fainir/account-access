@@ -8,10 +8,11 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: The 130 files and signed 136 package match. All 20 changes in the update plan were rehearsed on the clone. No additional macOS installation or external drive is needed.
-- Next objective: Preserve the [installed update](qa/release-136.md#installed-build-136) and [notarized first installer](qa/first-install-136.md#signed-first-installer). Keep F10 open until clean installation and repair through macOS Installer are verified. Only resume personal verification on request.
+- Next objective: Verify Harel email after its first native enrollment, then Harel SMS, then Google Authenticator. Preserve the [installed update](qa/release-136.md#installed-build-136) and [first installer](qa/first-install-136.md#signed-first-installer). Keep the clean system registration check separate from local file recovery.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
+- For the requested test without a VM, [Apple’s release testing guidance](https://developer.apple.com/documentation/xcode/testing-a-release-build) distinguishes earlier user state from a first installation. Run the notarized payload in an empty directory with a new home, register the two test clients, then check the same logins after file repair. The current installer [requires the boot volume](macos/system_package.py), so keep system registration separate.
 - Check the [stapled ticket](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), Gatekeeper and expanded program before distribution. Exercise setup and recovery on a private copy. Keep clean system installation and repair separate from those checks.
 
 - For D62, follow [W3C guidance on repeated entry](https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html). An approved saved login can be used on demand. An idle session alone should never trigger a second setup.
@@ -28,7 +29,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 - Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. For each client update, run the [site sign-in checks](qa/site-signin-2026-12-16.md) against a clean packaged home too. Verify that an interrupted setup restores the prior commands and agent instructions.
 - Open only `/Library/Application Support/Account Access/owner.app` by full path. The older per-user preview has the same name and can replace both launchers. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
-- Use approved accounts directly. Extra personal sites and verification methods are optional. Only if requested, resume the private tests in order, Harel email, SMS, then Google Authenticator. Keep passkey approvals on the device.
+- Use approved accounts directly. The December 17 request covers live verification in order. Use the checked mailbox once, require a real Android relay for carrier delivery and keep first-use identity, codes and authenticator transfers in the native app. Passkey confirmation remains local.
 - Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.
 
 ## Processes
@@ -46,9 +47,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
 | Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60/D61/D62/D63 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
-| Optional email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Synthetic fixtures by default. For a personal Harel request only, verify native email enrollment before SMS. |
-| Deferred personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Only on a request to continue personal verification after email and SMS |
-| Publication | F10/D37/D61/D64/D65/D66/D68 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
+| Harel email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Check for the exact new status grant after native enrollment. Confirm email before SMS. |
+| Personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Use the existing Lemon Squeezy challenge only after email, SMS and native transfer |
+| Publication | F10/D37/D61/D64/D65/D66/D68/D69 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
 | Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | New release or observed service regression |
 
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Build 136 passed D36 and D37. The temporary restart check is closed. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
