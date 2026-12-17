@@ -11,6 +11,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Next objective: Keep the [installed result](qa/release-136.md#installed-build-136) intact. For F10, sign and test the separate clean-install package only after publisher approval. Resume optional personal verification only on request.
 - Review by: 2026-12-23
 
+- For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
+- Check the [stapled ticket](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), Gatekeeper and expanded program before distribution. Exercise setup and recovery on a private copy. Keep clean system installation and repair separate from those checks.
+
 - For D62, follow [W3C guidance on repeated entry](https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html). An approved saved login can be used on demand. An idle session alone should never trigger a second setup.
 - Keep [browser state private](https://playwright.dev/python/docs/auth) and test with an expired test session. Distinguish setup from a verified sign-in, and keep a challenge on one website from interrupting work on another.
 

@@ -181,16 +181,21 @@ def review_window(*, installer=False, build=132, installer_plan=None):
                 'unqualified_signin_installer')
     else:
         require(installer_plan is None, 'unqualified_signin_installer')
+    options = []
+    expected = f'APPROVED_ACCOUNT_ACCESS_{build}\n'.encode('ascii')
+    if installer:
+        options.append(f'--installer-130-to-{build}')
+        expected = f'APPROVED_INSTALLER_130_TO_{build}\n'.encode('ascii')
+    elif build == 136:
+        options.append('--app-136')
+    return native_decision(options, expected)
+
+
+def native_decision(options, expected):
     source = ROOT / 'scripts/PublisherReview.swift'
     require(source.resolve(strict=True) == source and source.is_file(), 'publisher_review_source_required')
     command(['git', 'ls-files', '--error-unmatch', '--', source.relative_to(ROOT)], cwd=ROOT)
-    argv = ['/usr/bin/xcrun', 'swift', str(source)]
-    expected = f'APPROVED_ACCOUNT_ACCESS_{build}\n'.encode('ascii')
-    if installer:
-        argv.append(f'--installer-130-to-{build}')
-        expected = f'APPROVED_INSTALLER_130_TO_{build}\n'.encode('ascii')
-    elif build == 136:
-        argv.append('--app-136')
+    argv = ['/usr/bin/xcrun', 'swift', str(source), *options]
     result = subprocess.run(argv, cwd=ROOT,
                             stdin=subprocess.DEVNULL, capture_output=True,
                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'HOME': str(Path.home()),
