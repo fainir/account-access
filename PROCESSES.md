@@ -4,11 +4,11 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Diagnosis: The installed 130 app recovers after restart and can confirm one approved live session. Apple accepted the 136 update. No enrolled live route currently allows automatic MFA.
+- Diagnosis: Build 136 is installed. The service recovered automatically after a slow boot and both agents confirmed an existing approved session. No enrolled live site is ready for automatic MFA.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
-- Coherent actions: Rehearse the signed update and rollback on an APFS clone of the public program. Use native Installer on the existing Mac and check agent access after restart under D37.
+- Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: The 130 files and signed 136 package match. All 20 changes in the update plan were rehearsed on the clone. No additional macOS installation or external drive is needed.
-- Next objective: Confirm native Installer completion and a later boot with the [installed check](qa/release-136.md#same-mac-update). Confirm that both agents retain their permissions and the browser recovers.
+- Next objective: Keep the [installed result](qa/release-136.md#installed-build-136) intact. For F10, sign and test the separate clean-install package only after publisher approval. Resume optional personal verification only on request.
 - Review by: 2026-12-23
 
 - For D62, follow [W3C guidance on repeated entry](https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html). An approved saved login can be used on demand. An idle session alone should never trigger a second setup.
@@ -35,7 +35,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and [agent acceptance](qa/agent-update-2026-12-16.md) | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
 | P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/release-136.md#notarized-installer) | Use a clean commit and the fixture browser. Require exact program files in the wheel and Mac app. Run both clients against a replacement worker. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-17 | ok |
-| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [Installed baseline and delivery](qa/release-136.md) | matching signed update, later kernel boot, preserved identities, native UI and both approved agent reads pass | 2026-12-17 | owner |
+| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [Installed build and agent access](qa/release-136.md#installed-build-136) | matching signed update, later kernel boot, preserved identities, native launch and both agent checks pass | 2026-12-17 | ok |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
 
 ## Lanes
@@ -45,10 +45,10 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60/D61/D62/D63 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
 | Optional email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Synthetic fixtures by default. For a personal Harel request only, verify native email enrollment before SMS. |
 | Deferred personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Only on a request to continue personal verification after email and SMS |
-| Publication | F10/D37/D61/D64/D65/D66 | session | Release testing in READINESS.md | 1 | Native update on this Mac, separate fresh-install and publication approval |
-| Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | Native installation approval and restart on the existing Mac |
+| Publication | F10/D37/D61/D64/D65/D66 | session | Release testing in READINESS.md | 1 | Separate fresh-install and publication approval |
+| Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | New release or observed service regression |
 
-Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
+Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Build 136 passed D36 and D37. The temporary restart check is closed. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
 

@@ -1,8 +1,22 @@
 # Build 136 release check on December 17
 
-## Installed Mac
+## Installed build 136
 
-The protected app reports build 130. The approved installation manifest matched its pinned SHA-256. I compared only the public entries it names. All 25,174 file hashes, sizes and modes matched, as did 2,297 directories, 20 symlink targets and the Applications alias. The app and broker passed strict code signature verification. A second reviewer checked all 22 app and broker entries independently. No account files were inspected.
+On December 17 the matching 130 to 136 postinstall reached `complete` at 13:19:45 local time. It reported `UPDATED_GUI_UNVERIFIED`. The same macOS Installer process reported success one second later. The next kernel boot began at 13:20:36. No second installation was started.
+
+The [installed check](../scripts/check_signin_upgrade.py) ran with the saved preflight values. The new boot session, support directory and application link passed. All 27,562 public entries matched the notarized target including the alias. The app and broker passed strict signature checks. Independent review confirmed both identities and one broker launch with zero exits. The signed app opened from its protected path.
+
+### Agent access after restart
+
+Both launchers initially returned a retryable service error. The same broker brought up its worker without a manual restart. Both agents reported a ready browser, background recovery running and zero consecutive failures by 13:27:56, about seven minutes after boot. This is an upper bound on first readiness. Agent requests during startup can return a retryable error. Failure injection was limited to controlled tests.
+
+Codex started one live Betterloop status task. Claude Code resumed the exact task and confirmed authentication in 24.8 seconds overall. This verifies reuse of the saved session. No logout, new password import or new grant was needed. After the protected app opened, both launchers again reported service version 0.8.0 and the same four permissions. The original Lemon Squeezy task retained its challenge. Namecheap stayed paused, the public example still needs review, and no Harel grant was present. Personal email, carrier SMS and authenticator checks remain open.
+
+After restart 194 targeted tests passed. They covered interrupted sign-ins, browser recovery, approved site sessions, agent commands, installer trust, the 136 release and the before and after checks. This suite overlaps the preflight tests. The temporary installation monitor was removed.
+
+## Before the update
+
+Before installation the protected app reported build 130. The approved installation manifest matched its pinned SHA-256. I compared only the public entries it names. All 25,174 file hashes, sizes and modes matched, as did 2,297 directories, 20 symlink targets and the Applications alias. The app and broker passed strict code signature verification. A second reviewer checked all 22 app and broker entries independently. No account files were inspected.
 
 ## Sign-in
 
@@ -44,7 +58,7 @@ Independent inspection matched the final archive to all 255 staged entries, incl
 
 The actual notarized package was expanded and compared with the pre-submission files. Its plan applied all 20 units to a private copy of the public 130 image. All 163 changes matched. The complete signed 136 image passed before and after exercising the packaged browser, password, email, SMS and authenticator sign-ins, service restart and both launchers with synthetic accounts. Reversing the update restored the complete 130 manifest, signatures and original directory and alias identities.
 
-The owner Mac still runs 130. After reboot, both installed agents reported a ready browser and running recovery with zero failures. One live Betterloop status task completed across the two agents. This confirmed session access only. The existing Lemon Squeezy task still needed its original challenge. Namecheap remained paused. There was no Harel grant. The Android companion signature still matched the [tested APK](gates/android-publisher-acceptance-2026-10-31.md). No real mailbox, carrier or authenticator challenge was attempted.
+On 130 before the update, both installed agents reported a ready browser and running recovery with zero failures. One live Betterloop status task completed across the two agents. This confirmed session access only. The existing Lemon Squeezy task still needed its original challenge. Namecheap remained paused. There was no Harel grant. The Android companion signature still matched the [tested APK](gates/android-publisher-acceptance-2026-10-31.md). No real mailbox, carrier or authenticator challenge was attempted.
 
 ## Same Mac update
 
@@ -52,15 +66,15 @@ The owner chose to use the existing Mac. For this upgrade the test uses an APFS 
 
 A repeat check confirmed the signed and stapled file, Gatekeeper assessment, Installer choice, all 255 expanded entries, 77 application sources and 29 native inputs. All 20 units applied on the private clone. The packaged browser and both agents passed password, email, SMS and authenticator tests across a service restart. Rollback restored the exact public 130 image, signatures, support directory identity and app link. No live account data was copied.
 
-An independent check found that the owner app was running. After a normal quit the process was gone and the protected broker remained active. The installed volume had 6,891,085,824 available bytes at preflight. The native update preparation reserve for these changes is 11,226,711 bytes. Installer checks the protected binding and remaining space itself. Only the real installation and subsequent boot can establish installed acceptance.
+An independent check found that the owner app was running. After a normal quit the process was gone and the protected broker remained active. The installed volume had 6,891,085,824 available bytes at preflight. The native update preparation reserve for these changes is 11,226,711 bytes. Installer checks the protected binding and remaining space itself. The [completed installation](#installed-build-136) was checked separately.
 
 ## Installed image check
 
 The [read-only check](../scripts/check_signin_upgrade.py) takes the notarized package and checks its ticket, publisher, Gatekeeper result and pinned plan. It uses the corresponding manifest to check the installed app, public program files, modes, alias and broker. It only reads the program paths approved by the manifest. It checks for the expected broker path and a stable running process three times.
 
-On the Mac with build 130, the baseline passed and the check for an installed 136 correctly failed. On the private 136 copy, the file check matched every entry in the target manifest. The [tests](../tests/test_signin_upgrade_check.py) reject replaced roots, an unchanged boot session, a different service, modified files and a link changed during inspection.
+Before updating build 130, the baseline passed and the check for an installed 136 correctly failed. On the private 136 copy, the file check matched every entry in the target manifest. The [tests](../tests/test_signin_upgrade_check.py) reject replaced roots, an unchanged boot session, a different service, modified files and a link changed during inspection.
 
-On this Mac the ordinary-user baseline command `python -m scripts.check_signin_upgrade "$PKG"` checks the exact notarized update above. Its three arguments for the later check are in the private, ignored `dist/agent-signin-release136/install-baseline` file. After Installer finishes, confirm the matching postinstall reached completion before the new boot. Pass those three values as data to the same command with `--after`. Verify browser recovery, both launchers and original grants. Never reapply an update based on a timeout or on the Installer progress bar.
+On this Mac the ordinary-user baseline command `python -m scripts.check_signin_upgrade "$PKG"` checks the exact notarized update above. Its three arguments for the later check are in the private, ignored `dist/agent-signin-release136/install-baseline` file. Confirm the matching postinstall reached completion before the new boot. Pass those three values as data to the same command with `--after`. Verify browser recovery, both launchers and original grants. Never reapply an update based on a timeout or on the Installer progress bar.
 
 The expanded set of installer and recovery checks on the pushed revision passed 559 cases. One macOS volume check skipped for an inert test package. The actual 136 package parsed successfully. GitHub's 31 default-branch alerts concerned filelock and OpenTelemetry API. Both the release lock and packaged runtime contain filelock 4.3.0 and OpenTelemetry API 1.45.2. A fresh dependency audit found no known issues among the 34 third-party packages in 136 or the 66 in the local development environment. Both audits skipped the local Account Access project itself.
 

@@ -2,11 +2,11 @@
 
 This is a native installer and owner interface for macOS 14 (Sonoma) or later.
 
-**December 17 test Mac.** The protected app is on 0.8.0 build 130.
+**December 17 test Mac.** The protected app is on 0.8.0 build 136.
 Both [updated agent commands](../qa/agent-update-2026-12-16.md) can check
-the approved Betterloop session. The [notarized 136 update](../qa/release-136.md#notarized-installer)
-takes build 130 directly to 136. The [read-only installation check](../qa/release-136.md#installed-image-check)
-covers both builds. Installer and restart checks are pending on the same Mac. Keep the protected
+the approved Betterloop session after the [signed upgrade and restart](../qa/release-136.md#installed-build-136).
+During the first few minutes after reboot, agents returned a retryable service error.
+The broker recovered automatically. Keep the protected
 connection in place. Running the older preview can change which service
 the agents reach. See [existing agent setup](../docs/mac-agent-setup.md).
 
