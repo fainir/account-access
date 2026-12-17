@@ -69,6 +69,7 @@ def exercise(home, env):
         reviewed = password_import.preview(store, csv)
         password_import.apply(broker, reviewed["id"], [
             {"row": "0", "account": LEMON_ACCOUNT, "operations": ["status"]}], ["generic"])
+
         def permissions():
             return [(row["account"], op["name"]) for row in broker.accounts("generic")["accounts"]
                     for op in row["operations"]]

@@ -350,6 +350,20 @@ class HarelSmsSetup:
                 self.jobs[ident].set()
             return self._view(ident, saved)
 
+    def _wait_for_phone(self, ident, saved):
+        # Only the listener check is repeatable. Never retry a provider request.
+        while True:
+            self._active(ident, saved)
+            try:
+                self.broker.codes.phone_ready()
+            except AccessError as error:
+                if error.status != "RETRYABLE" or error.reason != "phone_relay_unavailable":
+                    raise
+                self.jobs[ident].wait(min(2, max(0, saved["deadline"] - time.monotonic())))
+            else:
+                self._active(ident, saved)
+                return
+
     def _run(self, ident, saved):
         store = self.broker.store
         try:
@@ -363,6 +377,11 @@ class HarelSmsSetup:
                 from .browser import Browser
                 from .codes import Codes
                 browser = Browser(local, Codes(local, self.broker.oauth))
+                if self.broker.codes.phone_ready is not None:
+                    # A network wait must not count toward code freshness or
+                    # allow an earlier message into the new delivery window.
+                    self._wait_for_phone(ident, saved)
+                    browser.codes.phone_ready = self.broker.codes.phone_ready
                 spec = config.accounts[SMS_ACCOUNT]
                 login_read(browser, SMS_ACCOUNT, spec.operations["status"], spec, state=None,
                            setup_method="sms", review_stop=self.jobs[ident])

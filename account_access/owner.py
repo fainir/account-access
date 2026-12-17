@@ -45,11 +45,12 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
             check_private(reader_key)
     from .phone import PhoneRelay
     phone = PhoneRelay(broker.store)
+    broker.codes.phone_ready = phone.ensure_ready
     try:
         phone.restore()
     except (AccessError, OSError, ValueError):
-        # A changed Wi-Fi address or busy port requires re-pairing, not a failed local app.
-        phone.server = None
+        # A login will recheck the original pairing once the network is up.
+        pass
     token = owner_token or secrets.token_urlsafe(32)
     instance_key = instance_key or secrets.token_bytes(32)
     jobs = {}

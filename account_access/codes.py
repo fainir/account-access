@@ -65,6 +65,7 @@ class Codes:
         self.store = store
         self.oauth = oauth
         self.native_transport = None
+        self.phone_ready = None
 
     @staticmethod
     def mailbox_account(source):
@@ -336,6 +337,8 @@ class Codes:
             pair = self.store.get("phone-pair:" + source_id) or {}
             if credentials.get("enabled") is not True or not pair.get("token"):
                 raise AccessError("NEEDS_USER", "phone_not_paired", "sms")
+            if self.phone_ready is not None:
+                self.phone_ready()
         if source.kind == "twilio":
             window["gateway_baseline"] = [item["sid"] for item in self.gateway_messages(source, credentials, started)]
         if source.kind == "imap":

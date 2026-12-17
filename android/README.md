@@ -43,7 +43,9 @@ notification-to-browser delivery.
 References: [Android 15 notification protection](https://developer.android.com/about/versions/15/behavior-changes-all#otp-redaction)
 and [ordinary companion-device pairing](https://developer.android.com/develop/connectivity/bluetooth/companion-device-pairing).
 
-Pairing is encrypted using the Android Keystore. The phone pins the computer's TLS certificate and refuses public IP destinations, HTTP and redirects. Pairing rotation replaces the source's previous token. Closing/reopening the computer service preserves the certificate and endpoint while its Wi-Fi address remains unchanged; a changed address/certificate requires pairing again. Disconnect in the phone to remove its pairing, or disable the source in owner setup to reject further deliveries.
+Pairing is encrypted using the Android Keystore. The phone pins the computer's TLS certificate and refuses public IP destinations, HTTP and redirects. Pairing rotation replaces the source's previous token. Disconnect on the phone to remove its pairing, or disable the source in owner setup to reject further deliveries.
+
+In the Mac source for build 137, restarting offline, temporarily switching networks or finding the saved port busy leaves the original pairing intact. The service checks the saved address and listener before requesting an SMS. It can resume when the original endpoint is available again. The Mac checks its own listener only. The phone still needs to be reachable on that network. A permanent move or expiry of the 30-day certificate requires a new pairing.
 
 The development source retries the same fresh notification after temporary
 socket, timeout or DNS failures. Each attempt checks that the pairing and login

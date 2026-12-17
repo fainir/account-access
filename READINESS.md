@@ -98,6 +98,8 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D68 | Verify the signed first installer and matching source for build 136 | Mac, Apple notary and Gatekeeper | verified | [Apple accepted the package](qa/first-install-136.md#signed-first-installer). The original and staged copy passed uncached Gatekeeper and ticket checks. The bundled native verifier checked the manifest and rejected invalid input. Independent review passed all nine checks. Serves F10. | 2026-12-17 |
 | D69 | Use the notarized first installer on an empty local target and exercise sign-ins across file repair without a VM | isolated test home and public program files | verified | [Eight synthetic sign-ins](qa/first-install-136.md#clean-target-without-a-vm) passed on the new copy with both agents, two worker restarts, repair and revocation. All 27,562 public entries matched. System registration stays under F10. Serves F10/F12. | 2026-12-17 |
 | D70 | Complete the original paused sign-in after first authenticator transfer and reuse the same setup after the next expiry | packaged agent commands, local provider and owner service | verified | [Build 136 test](qa/first-install-136.md#authenticator-transfer-with-a-pending-request) completed the original job on a replacement worker, signed in again after expiry and refused access after revocation. Only the status grant was present. Serves F5/F12. | 2026-12-17 |
+| D71 | Recover the paired Android SMS listener after a temporary network or port outage without changing the phone pairing | local HTTPS and Mac service | verified | [162 checks passed](qa/phone-recovery-137.md#controlled-checks) on source, including cancellation, replay refusal and one SMS request per simulated sign-in. Use the [existing phone certificate pin](android/README.md) and [TLS certificate checks](https://docs.python.org/3/library/ssl.html#ssl.SSLContext.load_cert_chain). Restore before requesting a code. [Retry guidance](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) rules out resending the login after uncertain delivery. Serves F4/F9/F12. | |
+| D72 | Package the SMS fix for the installed 136 baseline and test agent login on build 137 | Mac program and publisher | building (Codex) | Preserve the [136 installer](qa/release-136.md) and both paused challenges. Verify the packaged program with temporary accounts before requesting a signature. Serves F4/F9/F12. | |
 
 ## Gates
 
@@ -207,6 +209,8 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-17 - [Fixed SMS recovery](qa/phone-recovery-137.md) after offline startup, a temporary network change or a busy port. All 162 focused tests passed. Installed 136 remains unchanged.
+
 - 2026-12-17 - [The original task survived a local authenticator transfer](qa/first-install-136.md#authenticator-transfer-with-a-pending-request) and restarted worker on the installed runtime. All seven controlled cases passed.
 
 - 2026-12-17 - [After initial setup](qa/first-install-136.md#after-initial-setup), both installed agents confirmed the same live Betterloop task without any user action. Removed the request for Harel enrollment for QA. Personal MFA remains unverified.
@@ -220,4 +224,3 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 - 2026-12-16 - [154 checks passed on the pushed changes](qa/agent-update-2026-12-16.md#local-release-checks). Build 133 completed eight controlled logins across two service restarts. The protected Mac remains on 130. Harel email awaits local enrollment.
 - 2026-12-16 - [Installed both agent commands](qa/agent-update-2026-12-16.md) on 130. The launchers confirmed one live Betterloop task. Controlled Harel email and SMS each recovered after a dropped reply with one submission. The operator did not access personal verification data.
 - 2026-12-16 - [Wider approved-site support](qa/approved-websites-2026-12-16.md) passed packaged setup and 238 regression checks. Both real agent commands and a fresh plain-language request confirmed Betterloop. No signed update was applied.
-- 2026-12-16 - Both installed agents confirmed [live Betterloop access after reboot](qa/site-signin-2026-12-16.md#recovery-on-build-130). Setup from source includes the website command automatically. One controlled import passed all four methods on both clients. [Local CI passed](qa/site-signin-2026-12-16.md#final-local-acceptance). Automatic installation and broader service discovery await a later signed Mac build.
