@@ -20,6 +20,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import zipfile
 
@@ -587,6 +588,31 @@ def verify_installer_publisher(signature):
     require(leaf == [b'1. ' + INSTALLER_IDENTITY.encode('ascii')], 'unexpected_installer_publisher')
 
 
+def verify_notarized_installer(command, package, release, *, published=False):
+    """Check the same stapled bytes without resubmitting or re-signing them."""
+    prefix = 'published-' if published else ''
+    failure = 'published_package_trust_missing' if published else 'signed_package_trust_missing'
+    expected = file_digest(package)
+    command(prefix + 'staple-verify', ['/usr/bin/xcrun', 'stapler', 'validate', '-v', package], timeout=120)
+    command(prefix + 'gatekeeper', ['/usr/sbin/spctl', '--assess', '--type', 'install',
+            '--ignore-cache', '--no-cache', '--verbose', package], timeout=120)
+    # Immediately after stapling, pkgutil can omit the notary line even when
+    # the ticket and Gatekeeper pass. Retry only this missing observation.
+    for attempt in range(2):
+        label = prefix + 'package-signature' + ('-recheck' if attempt else '')
+        signature = command(label, ['/usr/sbin/pkgutil', '--check-signature', package], timeout=60)
+        if release.number == '136':
+            verify_installer_publisher(signature)
+        require(b'Developer ID Installer' in signature, failure)
+        lines = [line.strip() for line in signature.splitlines() if line.strip().startswith(b'Notarization:')]
+        if lines or attempt:
+            require(lines == [b'Notarization: trusted by the Apple notary service'], failure)
+            break
+        time.sleep(1)
+    require(file_digest(package) == expected, 'installer_changed_during_validation')
+    return expected
+
+
 def review_signin_installer(scripts, revision, *, release=RELEASE132):
     """Bind the local publisher's separate notarization decision to the staged update."""
     from scripts.build_signin_update_image import publisher_revision, review_window
@@ -740,13 +766,7 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
     notarization = json.loads(notary_raw)
     require(notarization.get("status") == "Accepted", "notary_acceptance_missing")
     command("staple", ["/usr/bin/xcrun", "stapler", "staple", "-v", signed], timeout=300)
-    command("staple-verify", ["/usr/bin/xcrun", "stapler", "validate", "-v", signed], timeout=120)
-    signature = command("package-signature", ["/usr/sbin/pkgutil", "--check-signature", signed], timeout=60)
-    if release.number == '136':
-        verify_installer_publisher(signature)
-    require(b"Developer ID Installer" in signature and b"Notarization: trusted" in signature,
-        "signed_package_trust_missing")
-    command("gatekeeper", ["/usr/sbin/spctl", "--assess", "--type", "install", "--verbose", signed], timeout=120)
+    signed_digest = verify_notarized_installer(command, signed, release)
     independent = output / "independent"
     command("independent-expand", ["/usr/sbin/pkgutil", "--expand-full", signed, independent], timeout=600)
     require((independent / "PackageInfo").read_bytes() == info_path.read_bytes(), "signed_package_info_changed")
@@ -763,20 +783,16 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
         "signed_target_image_inventory_mismatch")
     command("independent-owner-signature", ["/usr/bin/codesign", "--verify", "--strict", "--verbose=2",
         packaged_support / "owner.app"], timeout=120)
+    require(file_digest(signed) == signed_digest, "signed_package_changed")
     published = None
     if args.publish_to is not None:
-        published = publish_package(signed, args.publish_to, file_digest(signed))
-        published_signature = command("published-package-signature", ["/usr/sbin/pkgutil", "--check-signature",
-            published], timeout=60)
-        require(b"Developer ID Installer" in published_signature
-            and b"Notarization: trusted" in published_signature, "published_package_trust_missing")
-        command("published-staple-verify", ["/usr/bin/xcrun", "stapler", "validate", "-v", published], timeout=120)
-        command("published-gatekeeper", ["/usr/sbin/spctl", "--assess", "--type", "install", "--verbose",
-            published], timeout=120)
+        published = publish_package(signed, args.publish_to, signed_digest)
+        require(verify_notarized_installer(command, published, release, published=True) == signed_digest,
+                "published_package_changed")
     report = {"schema": 1, "status": "BUILT_NOT_INSTALLED", "package": str(signed),
-        "package_sha256": file_digest(signed), "package_bytes": signed.stat().st_size,
+        "package_sha256": signed_digest, "package_bytes": signed.stat().st_size,
         "published_package": str(published) if published is not None else None,
-        "published_package_sha256": file_digest(published) if published is not None else None,
+        "published_package_sha256": signed_digest if published is not None else None,
         "notarization": "Accepted", "stapled": True, "gatekeeper": "accepted",
         "helper_sha256": file_digest(helper), "helper_signature": "Developer ID Application verified",
         "installer_signature": "Developer ID Installer verified",

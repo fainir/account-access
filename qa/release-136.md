@@ -26,4 +26,24 @@ All 20 changes were applied to a private copy using the public files selected fo
 
 Independent review identified an option to supply different signing identities or a different notary profile. Build 136 now requires the reviewed identities, local compilation and the selected Apple profile. It checks the installer certificate and expanded resources before submission. The reviewer confirmed the change and earlier release compatibility.
 
-The targeted suite passed 366 cases. One older inert test package had no selectable volume on this Mac and was skipped. There was no separate macOS test system available. The Mac reported 6.7 GiB free and no external disk. The final installer needs its own publisher decision and isolated installation and restart test before use here.
+Before packaging, 366 cases passed. An older inert package had no selectable volume on this Mac and was skipped.
+
+## Notarized installer
+
+The Mac restarted at 08:53 on December 17. The earlier job had stopped before installer signing. The installed 130 baseline still matched every public file. The signed 136 image and all three native checks were reused. The publisher approved the installer in the restored dialog. Apple returned **Accepted** for the only submission.
+
+The final local update is `dist/agent-signin-release136/Account-Access-0.8.0-build-136-update-from-130.pkg`. It is 6,677,765 bytes. Its SHA-256 is `ac2cf95ab2bca5d8a79033c421f69563e8479a7fac7c74bc3a16c89886403ddd`. It requires build 130. Do not run it on the owner Mac before the isolated test.
+
+The original job stopped at `signed_package_trust_missing` because the first signature report omitted the notary line. The package remained intact. Following [Apple’s ticket guidance](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) and [Gatekeeper check](https://developer.apple.com/videos/play/wwdc2019/703/?time=957), the new check validates the attached ticket and runs an uncached installation assessment before reading the signature. It rereads a missing line once. An explicit rejection, changed bytes or wrong signer stops the check.
+
+Both the original signed package and the saved copy passed ticket validation, the expected Developer ID Installer certificate, Apple notary trust and Gatekeeper with both caches disabled. Installer parsed one selected choice for each file. The only postinstall script has a 1,800-second timeout and requests a restart. No installation ran. The original failure log is retained. The recovery completed without a second signature or submission.
+
+Independent inspection matched the final archive to all 255 staged entries, including all eight top-level resources. The package contains all 244 expected support entries. The updater, app and helper signatures passed. All 29 native inputs matched the [packaging revision](https://github.com/fainir/account-access/commit/0ea8b520c17b9ccd1dd3c2a94f97ed912ae9f150). The local suite passed 593 release and sign-in cases. After the packaging fix, 107 focused cases passed, including [trust checks](../tests/test_installer_trust.py). The two suites overlap. The earlier signed 132 update also passed the new checks.
+
+## Upgrade rehearsal and limits
+
+The actual notarized package was expanded and compared with the pre-submission files. Its plan applied all 20 units to a private copy of the public 130 image. All 163 changes matched. The complete signed 136 image passed before and after exercising the packaged browser, password, email, SMS and authenticator sign-ins, service restart and both launchers with synthetic accounts. Reversing the update restored the complete 130 manifest, signatures and original directory and alias identities.
+
+The owner Mac still runs 130. After reboot, both installed agents reported a ready browser and running recovery with zero failures. One live Betterloop status task completed across the two agents. This confirmed session access only. The existing Lemon Squeezy task still needed its original challenge. Namecheap remained paused. There was no Harel grant. The Android companion signature still matched the [tested APK](gates/android-publisher-acceptance-2026-10-31.md). No real mailbox, carrier or authenticator challenge was attempted.
+
+Tart listed zero local guests and zero cached images. No external disk was connected and macOS reported under 8 GiB available at the last capacity check. A disposable Apple silicon system with the matched 130 baseline is required for the privileged Installer test, reboot, service recovery and grant preservation. The hosted probe covers older releases through 128 only. GitHub Actions stayed off.
