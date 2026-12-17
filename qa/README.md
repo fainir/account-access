@@ -1,0 +1,11 @@
+Evidence for READINESS.md rows. Layout: qa/<row-id>/<date>-<width>.png and qa/<row-id>/notes.md;
+qa/ux/, qa/gates/, qa/perf/, qa/prod/ for reviews, gates, Lighthouse and production smoke tests.
+Keep it small: overwrite superseded screenshots. Never store secrets or real user data here.
+
+For [website sign-in](site-signin-2026-12-16.md), run `pytest -q tests/test_site_signin.py` with the local fixture browser. Only synthetic providers may clear their sessions. Confirm a permitted live read separately through the installed launcher.
+
+For the [offline agent update](agent-update-2026-12-16.md), use `uv run --locked pytest -q tests/test_signin_companion.py tests/test_signin_recovery.py tests/test_harel_agent_signin.py`. These tests inject a lost status reply. Confirm one submission, the original task ID, and no additional request after denial or revocation. The Harel transport, mailbox and phone are test fixtures. Never use personal setup data in this suite.
+
+Publisher-signed Android emulator QA: follow [the signed-candidate acceptance](gates/android-publisher-acceptance-2026-10-31.md) for the local AVD setup, real UI checks and ATD limits. Do not run the guarded hosted-only update fixture locally or attach development-key instrumentation to the publisher-signed app.
+
+One-time setup QA: [candidate steps and limits](one-time-setup-2026-11-03/notes.md). The `ACCOUNT_ACCESS_UI_CHECKS` binary can render controlled setup, empty-import and authenticator-review screens through `ACCOUNT_ACCESS_SETUP_UI_QA`; it uses only its temporary fixture home and intercepted requests. Never use a real QR, password export or protected owner data in those fixtures. Native CUA menu/window control failures are not product successes.

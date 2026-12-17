@@ -22,17 +22,8 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-import httpx2 as httpx
-import uvicorn
-
 from account_access import __version__
-from account_access.demo import DEMO_PASSWORD
-from account_access.install import install_skill, sync_skill
-from account_access.owner import make_owner_server
-from account_access.password_import import apply, preview
-from account_access.service import create_app
 from account_access.storage import private_file
-from account_access.verification_demo import environment, write_password_export
 from scripts.agent_qa_guard import digest, permitted
 
 CODEX_BUNDLED = Path("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex")
@@ -285,6 +276,11 @@ def used_installed_launcher(trace, skill, workspace):
     return False
 
 
+def environment(root):
+    from account_access.verification_demo import environment as fixture
+    return fixture(root)
+
+
 def check(agent, workspace, codex_model=None, report_suffix="", codex_cli=None, claude_cli=None):
     if agent not in ("codex", "claude"):
         raise ValueError("Choose a supported QA agent")
@@ -298,6 +294,18 @@ def check(agent, workspace, codex_model=None, report_suffix="", codex_cli=None, 
         # A generated hook and a later trace audit cannot attest that the host
         # will actually enforce that hook before any model tool can run.
         claude_fixture_preflight(claude_cli)
+    # A refused probe only needs the CLI and the private report writer.
+    # Keep browser, account and service dependencies behind both preflights.
+    import httpx2 as httpx
+    import uvicorn
+
+    from account_access.demo import DEMO_PASSWORD
+    from account_access.install import install_skill, sync_skill
+    from account_access.owner import make_owner_server
+    from account_access.password_import import apply, preview
+    from account_access.service import create_app
+    from account_access.verification_demo import write_password_export
+
     suffix = "-" + report_suffix if report_suffix else ""
     workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
     if any(workspace.iterdir()):

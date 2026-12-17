@@ -11,9 +11,12 @@ from pathlib import Path
 from .errors import AccessError
 from .storage import private_file
 
+SKILL_SOURCE = Path(__file__).resolve().parent / "skills/account-access"
+SKILL_TEMPLATE_FILES = ("SKILL.md", "agents/openai.yaml", "scripts/access.py")
+
 
 def launcher_text(target, python):
-    return ("#!/bin/sh\nexec " + shlex.quote(str(python)) + " -I "
+    return ("#!/bin/sh\nexec " + shlex.quote(str(python)) + " -B -I "
             + shlex.quote(str(target / "scripts/access.py")) + ' "$@"\n')
 
 
@@ -64,16 +67,15 @@ def check_skill_target(target, config_file):
 
 def sync_skill(target, config_file, *, python=None):
     python = str(python or sys.executable)
-    source = Path(__file__).resolve().parent / "skills/account-access"
+    source = SKILL_SOURCE
     marker = target / ".account-access-install"
     check_skill_target(target, config_file)
     target.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for entry in source.iterdir():
-        dest = target / entry.name
-        if entry.is_dir():
-            shutil.copytree(entry, dest, dirs_exist_ok=True)
-        else:
-            shutil.copy2(entry, dest)
+    for relative in SKILL_TEMPLATE_FILES:
+        entry = source / relative
+        dest = target / relative
+        dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copy2(entry, dest)
     # A generated launcher avoids requiring python3 on the agent's PATH.
     launcher = target / "scripts/access"
     launcher.write_text(launcher_text(target, python))
@@ -114,7 +116,8 @@ def install_skill(store, agent, destination=None):
 
 def install_detected(store):
     """Install one shared portable identity; host folders are discovery aliases."""
-    from .integration import install_session_guidance, resolve_codex_home
+    from . import site_skill
+    from .integration import resolve_codex_home, session_setup
 
     home = Path.home()
     codex_home = resolve_codex_home(home)
@@ -125,6 +128,7 @@ def install_detected(store):
     if "claude" in detected:
         targets.append(("claude", home / ".claude/skills"))
     expected = store.root / "clients/generic/client.json"
+    site_skill.prepare([destination for _, destination in targets])
     for _, destination in targets:
         check_skill_target(destination / "account-access", expected)
     installed = []
@@ -158,8 +162,9 @@ def install_detected(store):
     if "codex" in detected:
         installed.append({"agent": "codex", "skill_path": str(primary), "principal": "generic",
                           "client_config": str(store.root / "clients/generic/client.json")})
-    store.put("agent-integrations", detected)
-    automatic = install_session_guidance(home, detected, codex_home)
-    store.put("session-integrations", automatic)
+    with site_skill.publish([destination for _, destination in targets]):
+        with session_setup(home, detected, codex_home) as automatic:
+            store.put("agent-integrations", detected)
+            store.put("session-integrations", automatic)
     return {"status": "INSTALLED", "clients": installed,
             "portable_cli": str(primary / "scripts/access"), "automatic_sessions": automatic}

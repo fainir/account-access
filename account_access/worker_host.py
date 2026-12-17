@@ -30,6 +30,7 @@ def serve(args):
     closed = threading.Event()
     failed = threading.Event()
     native_messages = None
+    browser_health = None
     try:
         raw_bindings = getattr(args, "listener_bindings", None)
         if sys.platform == "darwin" and raw_bindings is None:
@@ -63,6 +64,9 @@ def serve(args):
             if (root / "service.paused").exists() or (root / "service.paused").is_symlink():
                 return 0
             broker = Broker(store)
+            if not args.controlled_fixture:
+                browser_health = broker.browser_health
+                browser_health.check()
             if sys.platform == "darwin":
                 from .native_messages import NativeMessagesRelay
                 native_messages = NativeMessagesRelay()
@@ -92,6 +96,8 @@ def serve(args):
                         return
             monitor = threading.Thread(target=watch, daemon=True)
             monitor.start()
+            if browser_health is not None:
+                browser_health.start_recovery()
             with managed_worker_signals(server):
                 try:
                     server.run(sockets=[agent])
@@ -109,6 +115,8 @@ def serve(args):
         return 75 if failed.is_set() else 0
     finally:
         closed.set()
+        if browser_health is not None:
+            browser_health.close()
         if native_messages is not None:
             native_messages.close()
         if owner is not None:

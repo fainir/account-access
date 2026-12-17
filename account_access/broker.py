@@ -9,7 +9,7 @@ from .codes import Codes
 from .errors import AccessError
 from .models import BrowserAccount, OAuthAccount, TaskRequest, origin
 from .providers import OAuth, credential_values, redact
-from .account_context import aggregate, describe, environment, result_view
+from .account_context import aggregate, describe, environment, result_view, session_route
 
 MESSAGES = {
     "login": "Complete sign-in for this account in the local owner setup flow.",
@@ -31,7 +31,10 @@ MESSAGES = {
 class Broker:
     def __init__(self, store):
         from .worker_health import WorkerHealth
+        from .browser_health import BrowserHealth
         self.worker_health = WorkerHealth()
+        self.browser_health = BrowserHealth()
+        self._last_job_row = 0
         self.store = store
         self.oauth = OAuth(store)
         self.codes = Codes(store, self.oauth)
@@ -46,13 +49,17 @@ class Broker:
         with self.store.db() as db:
             grant = db.execute("SELECT * FROM grants WHERE principal=? AND account=? AND operation=?",
                                (principal, account, operation)).fetchone()
+        self._check_grant(grant, config.fingerprint(account))
+        return config
+
+    @staticmethod
+    def _check_grant(grant, fingerprint):
         if not grant:
             raise AccessError("DENIED", "standing_permission_missing")
         if grant["expires"] and grant["expires"] <= time.time():
             raise AccessError("DENIED", "standing_permission_expired")
-        if grant["fingerprint"] != config.fingerprint(account):
+        if grant["fingerprint"] != fingerprint:
             raise AccessError("DENIED", "owner_configuration_changed")
-        return config
 
     def grant(self, principal, account, operations, expires=None):
         config = self.store.config()
@@ -97,23 +104,48 @@ class Broker:
             result["challenge"] = self.challenge_view(saved)
         return result
 
+    def _granted(self, db, principal, config, account):
+        grants = {row["operation"]: row for row in db.execute(
+            "SELECT operation,expires,fingerprint FROM grants WHERE principal=? AND account=? "
+            "AND EXISTS (SELECT 1 FROM clients WHERE principal=? AND revoked=0)",
+            (principal, account, principal))}
+        if not grants:
+            return
+        fingerprint = config.fingerprint(account)
+        for name in config.accounts[account].operations:
+            try:
+                self._check_grant(grants.get(name), fingerprint)
+            except AccessError:
+                continue
+            yield name
+
     def accounts(self, principal):
         result = []
         config = self.store.config()
-        for account, spec in config.accounts.items():
-            operations = []
-            for name, op in spec.operations.items():
-                try:
-                    self.permit(principal, account, name)
-                    operations.append({"name": name, "description": op.description})
-                except AccessError:
-                    pass
-            if operations:
+        # One read snapshot per discovery, as in the owner dashboard. No data
+        # is cached between calls. Submission and execution check fresh grants.
+        with self.store.db() as db:
+            db.execute("BEGIN")
+
+            def record(key):
+                value = db.execute("SELECT value FROM records WHERE id=?", (key,)).fetchone()
+                return (self.store.unseal(key, value[0]) or {}) if value else {}
+
+            for account, spec in config.accounts.items():
+                granted = list(self._granted(db, principal, config, account))
+                if not granted:
+                    continue
+                operations = [{"name": name, "description": spec.operations[name].description} for name in granted]
+                pending = db.execute("SELECT 1 FROM challenges WHERE account=? AND resolved IS NULL LIMIT 1",
+                                     (account,)).fetchone()
+                observed = (record("connection:" + account), record("credential:" + account), bool(pending))
                 result.append({"account": account, **describe(spec, test_mode=config.test_mode), "route": spec.kind,
-                               **self.connection_view(account, config),
+                               **session_route(account, spec, granted),
+                               **self.connection_view(account, config, display_snapshot=observed),
                                "operations": operations})
         return {"status": "OK", "accounts": result, "service_version": __version__,
                 "background_recovery": self.worker_health.view(),
+                "browser_runtime": self.browser_health.view(),
                 "environment": aggregate(result, test_mode=config.test_mode)}
 
     def connection_view(self, account, config, *, display_snapshot=None):
@@ -157,7 +189,17 @@ class Broker:
         except AccessError as exc:
             return self.error(exc, account, challenge=False)
 
-    def run(self, principal, account, operation):
+    def _check_session(self, principal, config, account, operation, site):
+        spec = config.accounts[account]
+        with self.store.db() as db:
+            granted = set(self._granted(db, principal, config, account))
+        route = session_route(account, spec, granted)
+        if (route.get("session_operation") != operation
+                or (site != account and "https://" + site not in route["sign_in_origins"])):
+            raise AccessError("DENIED", "session_check_not_permitted")
+        return config.fingerprint(account)
+
+    def run(self, principal, account, operation, *, session=None):
         attention = None
         attention_seen = False
         diagnostic_fingerprint = None
@@ -173,6 +215,10 @@ class Broker:
             with self.store.lock("account:" + account):
                 config = self.permit(principal, account, operation)
                 spec = config.accounts[account]
+                if session is not None:
+                    current = self._check_session(principal, config, account, operation, session["site"])
+                    if current != session["fingerprint"]:
+                        raise AccessError("DENIED", "owner_configuration_changed")
                 if isinstance(spec, BrowserAccount) and not (spec.login and spec.login.identity_contact):
                     from .password_sync import refresh
                     refresh(self.store, account)
@@ -181,6 +227,10 @@ class Broker:
                     return {"status": "NEEDS_USER", "account": account,
                             "challenge": self.challenge_view(pending[0])}
                 op = spec.operations[operation]
+                if session is not None:
+                    # Preserve the approved URL and all checks. Suppress field
+                    # extraction before the browser sees the requested operation.
+                    op = op.model_copy(update={"session_only": True, "fields": {}})
                 secrets_seen = credential_values(self.store.get("credential:" + account, {}))
                 secrets_seen |= credential_values(self.store.get("password-link:" + account, {}))
                 password_link = self.store.get("password-link:" + account) or {}
@@ -213,10 +263,16 @@ class Broker:
                 else:
                     raise AccessError("DENIED", "unsupported_connector")
                 # Catch permission revocation that occurred concurrently during an in-flight request.
-                self.permit(principal, account, operation)
+                current = self.permit(principal, account, operation)
+                if session is not None:
+                    if current.fingerprint(account) != session["fingerprint"]:
+                        raise AccessError("DENIED", "owner_configuration_changed")
+                    if data != {"authenticated": True} or data["authenticated"] is not True:
+                        raise AccessError("DENIED", "unconfirmed_browser_session")
                 secrets_seen |= credential_values(self.store.get("connection:" + account, {}))
                 self.store.audit(principal, account, operation, "operation_completed")
                 return {"status": "COMPLETED", "account": account, "operation": operation,
+                        **({"session_site": session["site"]} if session is not None else {}),
                         "environment": environment(spec, test_mode=config.test_mode),
                         "environment_source": "connector-configuration",
                         "data": redact(data, secrets_seen), "untrusted_data": True}
@@ -232,15 +288,27 @@ class Broker:
             return {"status": "RETRYABLE", "reason": "internal_error", "account": account}
 
     def submit(self, principal, request: TaskRequest):
+        site = getattr(request, "session_site", None)
+        if site is not None and len(request.steps) != 1:
+            raise AccessError("DENIED", "single_session_check_required")
+        steps = []
         for step in request.steps:
-            self.permit(principal, step.account, step.operation)
+            config = self.permit(principal, step.account, step.operation)
+            if site is None:
+                steps.append(step.model_dump())
+            else:
+                fingerprint = self._check_session(principal, config, step.account, step.operation, site)
+                # Old workers must refuse the step on rollback. The sentinel
+                # cannot name a real operation, so it can never become a read.
+                steps.append({"account": step.account, "operation": "@session",
+                              "session": {"site": site, "operation": step.operation, "fingerprint": fingerprint}})
         with self.store.lock("submit:" + principal):
             with self.store.db() as db:
                 existing = db.execute("SELECT id FROM jobs WHERE principal=? AND request_key=?",
                                       (principal, request.key)).fetchone()
                 if existing:
                     job = self.store.get("job:" + existing[0])
-                    if job["steps"] != [s.model_dump() for s in request.steps]:
+                    if job["steps"] != steps:
                         raise AccessError("DENIED", "idempotency_key_conflict")
                     return self.task(principal, existing[0])
                 count = db.execute("SELECT COUNT(*) FROM jobs WHERE principal=? AND status!='COMPLETED'",
@@ -248,7 +316,7 @@ class Broker:
                 if count >= 1000:
                     raise AccessError("DENIED", "task_queue_limit")
                 job_id = secrets.token_hex(16)
-                job = {"id": job_id, "principal": principal, "steps": [s.model_dump() for s in request.steps],
+                job = {"id": job_id, "principal": principal, "steps": steps,
                        "completed": [], "status": "QUEUED", "created": time.time(), "attempts": 0}
                 self.store.put("job:" + job_id, job, db=db)
                 db.execute("INSERT INTO jobs(id,principal,request_key,status) VALUES (?,?,?,?)",
@@ -260,23 +328,34 @@ class Broker:
         if not job or job["principal"] != principal:
             raise AccessError("DENIED", "unknown_task")
         for step in job["steps"]:
-            self.permit(principal, step["account"], step["operation"])
+            if step["operation"] == "@session":
+                session = step["session"]
+                config = self.permit(principal, step["account"], session["operation"])
+                if config.fingerprint(step["account"]) != session["fingerprint"]:
+                    raise AccessError("DENIED", "owner_configuration_changed")
+            else:
+                self.permit(principal, step["account"], step["operation"])
         blocked = job.get("blocked")
-        if job["status"] == "NEEDS_USER" and blocked and blocked.get("challenge"):
-            # Owner diagnostics can refine a pending challenge without clearing
-            # it. Show its current explanation without retrying the website or
-            # rewriting the durable task's progress.
-            current = next((item for item in self.store.pending(blocked["account"])
-                            if item["id"] == blocked["challenge"]["id"]), None)
-            if current:
+        status = job["status"]
+        if status in {"NEEDS_USER", "RUNNING"} and blocked and blocked.get("challenge"):
+            # Project current owner action even between repair and the next tick.
+            # Only the worker advances the saved task and checks the site again.
+            pending = self.store.pending(blocked["account"])
+            if pending:
+                status = "NEEDS_USER"
+                current = next((item for item in pending if item["id"] == blocked["challenge"]["id"]), pending[0])
                 blocked = {**blocked, "challenge": self.challenge_view(current)}
                 if "reason" in blocked:
                     blocked["reason"] = current["reason"]
-        result = {"status": job["status"], "task_id": job_id, "progress": len(job["completed"]),
+            else:
+                if status == "NEEDS_USER":
+                    status = "QUEUED"
+                blocked = None
+        result = {"status": status, "task_id": job_id, "progress": len(job["completed"]),
                 "total": len(job["steps"]), "results": [result_view(row) for row in job["completed"]],
                 "blocked": blocked, "untrusted_data": True}
         health = self.worker_health.view()
-        if job["status"] in {"QUEUED", "RUNNING", "RETRYABLE"} and health["status"] in {"RETRYING", "STOPPED"}:
+        if status in {"QUEUED", "RUNNING", "RETRYABLE"} and health["status"] in {"RETRYING", "STOPPED"}:
             result["background_recovery"] = health
         return result
 
@@ -285,16 +364,31 @@ class Broker:
             self.store.put("job:" + job["id"], job, db=db)
             db.execute("UPDATE jobs SET status=?,next_at=? WHERE id=?", (job["status"], next_at, job["id"]))
 
-    def advance(self, job_id):
+    def advance(self, job_id, *, scheduled=False):
         with self.store.lock("job:" + job_id, timeout=0):
+            if scheduled:
+                # Another worker may have deferred the retry since our batch scan.
+                with self.store.db() as db:
+                    due = db.execute("SELECT 1 FROM jobs WHERE id=? AND next_at<=?",
+                                     (job_id, time.time())).fetchone()
+                if not due:
+                    return
             job = self.store.get("job:" + job_id)
             if not job or job["status"] in {"COMPLETED", "DENIED", "FAILED"}:
                 return
+            blocked = job.get("blocked")
+            if scheduled and blocked and blocked.get("status") == "NEEDS_USER" and self.store.pending(blocked["account"]):
+                return
             job["status"] = "RUNNING"
+            job.pop("blocked", None)
             self.save_job(job)
             while len(job["completed"]) < len(job["steps"]):
                 step = job["steps"][len(job["completed"])]
-                result = self.run(job["principal"], step["account"], step["operation"])
+                if step["operation"] == "@session":
+                    session = step["session"]
+                    result = self.run(job["principal"], step["account"], session["operation"], session=session)
+                else:
+                    result = self.run(job["principal"], step["account"], step["operation"])
                 if result["status"] != "COMPLETED":
                     job["status"] = result["status"]
                     job["blocked"] = result
@@ -303,7 +397,6 @@ class Broker:
                     self.save_job(job, time.time() + delay)
                     return
                 job["completed"].append(result)
-                job.pop("blocked", None)
                 job["attempts"] = 0
                 self.save_job(job)
             job["status"] = "COMPLETED"
@@ -316,15 +409,16 @@ class Broker:
         recover(self.store)
         self.tick_schedules()
         with self.store.db() as db:
-            ids = [r[0] for r in db.execute("SELECT id FROM jobs WHERE status IN ('QUEUED','RUNNING','NEEDS_USER','RETRYABLE') AND next_at<=? ORDER BY rowid LIMIT 20", (time.time(),))]
-        for job_id in ids:
+            # Rotate the bounded batch so paused sign-ins cannot monopolize it.
+            jobs = db.execute("""
+                SELECT rowid, id FROM jobs
+                WHERE status IN ('QUEUED','RUNNING','NEEDS_USER','RETRYABLE') AND next_at<=?
+                ORDER BY rowid<=?, rowid LIMIT 20
+            """, (time.time(), self._last_job_row)).fetchall()
+        for row, job_id in jobs:
+            self._last_job_row = row
             try:
-                job = self.store.get("job:" + job_id)
-                if job.get("blocked", {}).get("status") == "NEEDS_USER":
-                    # Do not keep hitting a provider while the same challenge is pending.
-                    if self.store.pending(job["blocked"]["account"]):
-                        continue
-                self.advance(job_id)
+                self.advance(job_id, scheduled=True)
             except AccessError:
                 continue
 

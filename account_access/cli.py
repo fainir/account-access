@@ -38,7 +38,7 @@ def owner_store(args, create=False):
     if key_file and not args.development:
         raise AccessError("DENIED", "file_key_requires_development_mode")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return Store(root, load_key(root, key_file, create=create))
+    return Store(root, load_key(root, key_file, create=create), key_file=key_file)
 
 
 def steps(text):
@@ -105,6 +105,7 @@ def parser():
     submit = task.add_parser("submit")
     submit.add_argument("--key", required=True)
     submit.add_argument("--steps", required=True, help="Comma-separated ACCOUNT:OPERATION steps")
+    submit.add_argument("--session-site", help="Check sign-in only on one approved browser page")
     wait = task.add_parser("wait", help="Wait for a task to finish or require owner action")
     wait.add_argument("id")
     wait.add_argument("--timeout", type=int, default=60, help="Polling window, 1 to 120 seconds")
@@ -155,6 +156,10 @@ def parser():
     session = sub.add_parser("import-session")
     session.add_argument("account")
     session.add_argument("--file", required=True)
+    backup = sub.add_parser("backup", help="Create a password-protected local vault backup")
+    backup.add_argument("--file", required=True, help="New backup file path; existing files are never replaced")
+    restore = sub.add_parser("restore", help="Restore a portable encrypted vault backup")
+    restore.add_argument("--file", required=True, help="Password-protected Account Access backup")
     demo = sub.add_parser("demo")
     demo.add_argument("--install", action="store_true", help="Install test-only skill connections into Codex and Claude Code")
     demo.add_argument("--public-sites", action="store_true", help="Also enroll published SauceDemo and The Internet demo identities")
@@ -179,8 +184,10 @@ def main(argv=None):
             elif args.command == "run":
                 result = client.request("POST", "/v1/run", {"account": args.account, "operation": args.operation})
             elif args.action == "submit":
-                request = TaskRequest.model_validate({"key": args.key, "steps": steps(args.steps)})
-                result = client.request("POST", "/v1/tasks", request.model_dump())
+                from .account_context import AgentTaskRequest
+                request = AgentTaskRequest.model_validate({"key": args.key, "steps": steps(args.steps),
+                                                            "session_site": args.session_site})
+                result = client.request("POST", "/v1/tasks", request.model_dump(exclude_none=True))
             else:
                 result = client.request("GET", "/v1/tasks/" + quote(args.id, safe=""))
                 if args.action == "wait":
@@ -223,6 +230,22 @@ def main(argv=None):
             runner(Path(args.root), args.generation,
                    key_file=Path(args.key_file).expanduser() if args.key_file else None)
             return 0
+        if args.command in {"backup", "restore"}:
+            store = owner_store(args, create=args.command == "restore")
+            from .vault_backup import create_backup, restore_backup
+            if args.command == "backup":
+                passphrase = getpass.getpass("New backup passphrase (12+ characters): ")
+                confirmation = getpass.getpass("Confirm backup passphrase: ")
+                if passphrase != confirmation:
+                    raise AccessError("DENIED", "backup_passphrase_mismatch")
+                print_json(create_backup(store, args.file, passphrase))
+                return 0
+            if input("This replaces the current local vault. Type RESTORE to continue: ") != "RESTORE":
+                raise AccessError("DENIED", "backup_restore_not_confirmed")
+            passphrase = getpass.getpass("Backup passphrase: ")
+            print_json(restore_backup(store, args.file, passphrase))
+            return 0
+
         from .broker import Broker
         store = owner_store(args, create=args.command == "init")
         broker = Broker(store)

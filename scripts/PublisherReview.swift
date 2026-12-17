@@ -1,0 +1,60 @@
+// Local publisher UI. This program cannot sign, install or read keychain data.
+import AppKit
+import Darwin
+
+let app = NSApplication.shared
+guard app.setActivationPolicy(.accessory) else { exit(1) }
+app.finishLaunching()
+
+let review = NSAlert()
+let action: String
+let response: String
+switch Array(CommandLine.arguments.dropFirst()) {
+case []:
+    review.messageText = "Sign Account Access build 132?"
+    review.informativeText = """
+    Use your Developer ID for team WBULD6N4NQ to sign the Mac app and its background helper.
+
+    The sign-in checks passed on test accounts. Signing leaves your installed app unchanged and does not submit this build for notarization.
+    """
+    action = "Sign Build 132"
+    response = "APPROVED_ACCOUNT_ACCESS_132"
+case ["--app-136"]:
+    review.messageText = "Sign Account Access build 136?"
+    review.informativeText = """
+    Use your Developer ID for team WBULD6N4NQ to sign the Mac app and its background helper.
+
+    This app was tested for an update from build 130 only. The browser and sign-in checks passed on test accounts. Signing leaves the installed app unchanged. Installer signing and submission to Apple require a separate review.
+    """
+    action = "Sign Build 136"
+    response = "APPROVED_ACCOUNT_ACCESS_136"
+case ["--installer-130-to-132"]:
+    review.messageText = "Sign and notarize the Account Access update?"
+    review.informativeText = """
+    Sign the updater and installer for build 130 to 132 with your Developer ID, then send the installer to Apple for notarization.
+
+    The package contains program files only. This does not install or publicly release the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_130_TO_132"
+case ["--installer-130-to-136"]:
+    review.messageText = "Sign and notarize the update from build 130 to 136?"
+    review.informativeText = """
+    Sign the updater and installer with your Developer ID for team WBULD6N4NQ. Send the installer to Apple for notarization.
+
+    The package contains program files only. This leaves your installed app unchanged and does not publish the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_130_TO_136"
+default:
+    exit(1)
+}
+let cancel = review.addButton(withTitle: "Cancel")
+let approve = review.addButton(withTitle: action)
+cancel.keyEquivalent = "\r"
+approve.keyEquivalent = ""
+review.window.title = "Account Access Publisher"
+review.window.defaultButtonCell = cancel.cell as? NSButtonCell
+app.activate(ignoringOtherApps: true)
+guard review.runModal() == .alertSecondButtonReturn else { exit(2) }
+print(response)

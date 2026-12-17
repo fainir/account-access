@@ -1,6 +1,6 @@
 # Account Access
 
-[![Checks](https://github.com/fainir/account-access/actions/workflows/check.yml/badge.svg)](https://github.com/fainir/account-access/actions/workflows/check.yml)
+[Local release checks](READINESS.md#gates)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Connect once. Let your AI agent handle routine sign-ins.**
@@ -12,36 +12,27 @@ Access automatically when relevant, without a slash command or an MCP server.
 Codex and Claude Code have been exercised; other local agents can load the same
 skill or use the CLI.
 
-**Public download: 0.7.4 preview. Development candidate: 0.8.0. Neither is a
-production release.** Websites need reviewed connectors; importing a password
-does not make an arbitrary website supported. Private password/code logins,
-physical phone delivery and notarized consumer installation remain unverified.
-The 0.8 Mac runtime targets **Apple silicon and macOS 14 or later**. See the
-[current production gates](docs/production-gates.md).
+**Already have the protected Mac app?** Open **Applications > Account Access**
+and [use your connected accounts](#connect-and-use). Avoid starting the older
+preview. It can replace the connection your agents use.
 
-Earlier owner testing completed a protected setup, one approved personal Chrome
-password import and a Gmail mailbox check. A successful private website login
-has not been established. Package 91 subsequently installed, but **Connect
-automatically** failed. Runtime 92 contains the connection fix; package 93's
-attempt to install it left the old public image intact and the broker disabled.
-Package 94 passed all four actual Installer and recovery scenarios, including
-that disabled-service condition. It installed on the owner Mac on 25 October,
-but the account worker cannot start: the upgrade recreated 20 public Python
-links with root-only permissions. Package 95 fixes link staging and repairs the
-completed package 94 image. It passed all five actual Installer scenarios,
-including checks under both ordinary-user identities. It installed successfully
-on the owner Mac; after a normal restart, all public files and aliases passed
-verification and the app opened to **Upgrade AI connection**. That upgrade then
-failed after the owner reported macOS approval; one explicit retry also failed.
-The current agent connection and account operations remain unverified.
-Personal email/SMS/TOTP login, the physical Android phone
-and consumer distribution remain open acceptance gates.
-[Initial owner observations](artifacts/owner-startup-and-import-213509c-20261021.json) ·
-[current acceptance status](docs/production-gates.md).
+**New to Account Access?** The [public download](https://github.com/fainir/account-access/releases/tag/v0.7.4)
+is the 0.7.4 preview. The protected 0.8.0 release for Apple silicon and macOS
+14 or later is still in testing. Each website needs a reviewed connector.
+Importing an unsupported login does not enable it.
+
+After the [original Chrome import and private Betterloop sign-in](qa/betterloop-private-2026-11-02/acceptance.md),
+both [updated agent commands](qa/agent-update-2026-12-16.md) confirmed that
+session on build 130. The [notarized update to build 132](qa/agent-sign-in-2026-12-15/build132.md)
+still needs an isolated installation and restart test. Personal verification by
+email, SMS and authenticator remains open. The signed [Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
+has been tested on an emulator.
+
+See [release checks](READINESS.md) and [how Account Access handles your data](docs/data-handling.md).
 
 ![Account Access dashboard](docs/account-dashboard.png)
 
-## Easy installation
+## Install the 0.7.4 preview on a Mac without the protected service
 
 1. On your Mac, [download Account Access 0.7.4](https://github.com/fainir/account-access/releases/download/v0.7.4/Account-Access-Mac-preview.zip).
 2. Unzip it and open **Account Access**.
@@ -55,7 +46,7 @@ fresh agent session after installing so it loads the new instructions.
 
 The preview is Developer ID signed, but Apple notarization is pending. A fresh
 download can be blocked by Gatekeeper; installation on a clean separate Mac has
-not been validated. The protected 0.8 installer is still under development and
+not been validated. The qualified protected 0.8 candidate remains a draft and
 is **not** the download above. [Mac distribution notes](macos/README.md).
 
 Linux has a [developer setup guide](docs/setup.md#linux-sandbox-setup). Native
@@ -64,10 +55,55 @@ broker; a local skill does not expose your computer's localhost to the cloud.
 
 ## Connect and use
 
+Already connected? Ask **“Which websites can you sign in to?”** to see
+which approved websites your agent can try now. You can also ask for a
+specific website directly. A pause on another account can wait.
+
 1. Choose **Import saved passwords**, select a local password export, and review the
    supported accounts that match. Approve only the account reads you want.
-2. Open **Verification** and connect the login-code sources those accounts use.
-3. Check that the account shows **Connected**, then ask your AI for the work.
+2. If a site needs a code, connect its verification method once in **Verification**.
+3. Ask your AI for the work. **Sign in on request** means the service can try
+   your saved login when needed. A missing or expired session by itself does
+   not require another import.
+
+For a connected website, ask **“Sign in to Betterloop”** or give its exact
+hostname. The [Account Sign-in skill](integrations/account-signin/SKILL.md)
+uses the existing Account Access launcher. It checks the approved session,
+returns only a confirmation and keeps the session inside Account Access.
+It cannot sign a separate Chrome tab in. A passkey or device confirmation
+still happens on your device.
+
+Setup from this source installs both skills for the detected agents. Start a
+new Codex or Claude Code session to load them. If a command disappears, run
+agent setup again. It keeps the same client connection and leaves custom
+files alone. Unknown or ambiguous websites stop before a login attempt.
+
+Signed Mac builds 130 and 132 predate automatic installation of the sign-in
+skill. For existing connections, the [offline agent update](docs/mac-agent-setup.md#update-the-commands-on-an-existing-mac)
+installs both commands using the runtime already on the Mac. Your approved
+accounts, permissions and installed service stay in place. Older services
+support recognized built-in status operations.
+
+On this source version, agents can also check an approved browser site
+that has no dedicated status operation. The service uses the one permitted
+page on the login origin, preferring a session-only page. It verifies the
+signed-in marker without extracting any fields. Separate status permissions
+are always respected. Several possible pages or accounts require an
+unambiguous selection. This does not add support for arbitrary URLs.
+
+The agent uses `signin --available` to list eligible real sites and
+`signin --sites` to include paused connections and examples. Neither
+command starts a login. A shared hostname is omitted from suggestions when
+it could select a different account or verification method.
+If the service drops a reply, the command can check the same task again
+within its three polling windows. A longer interruption returns the task ID
+so the agent can keep waiting without submitting another login.
+
+An agent with a short tool timeout can use `signin HOST --start` to get the
+task ID before waiting for the browser. It can then use
+`signin HOST --poll TASK_ID` for one status read, or
+`signin HOST --resume TASK_ID` to wait for that same task. The agent handles
+these steps. A queued request still needs a confirmed result.
 
 For the included public shopping and membership examples:
 
@@ -80,8 +116,9 @@ must be awake and its secure keyring available. If you pause access, reopen the
 app to resume it.
 
 The built-in catalog includes public SauceDemo and The Internet test accounts.
-The 0.8 candidate also includes narrow Namecheap, PyPI and Read the Docs
-Community pilots; private acceptance is unfinished. Read the Docs requires a
+The 0.8 candidate also includes narrow Betterloop, Namecheap, PyPI and Read the Docs
+Community pilots. Betterloop's password/status acceptance passes; other private
+provider and MFA acceptance remains unfinished. Read the Docs requires a
 locally enrolled authenticator and permits only checking the signed-in username.
 PyPI supports the reviewed password/authenticator
 route. In **Verification**, you can link an already checked mailbox for PyPI's
@@ -112,6 +149,18 @@ plaintext passwords: keep them local and use the app's option to move the export
 to Trash afterward. This does not securely erase it or empty Trash. Never upload
 an export or paste credentials into chat.
 
+In the account list, **Export saved login** creates an owner-selected plain-text
+CSV for a supported website login. **Forget saved login** removes that login,
+its website session and its local password-source link; it keeps approved reads
+and shared verification methods. These controls are in the development build
+and are not in the currently published preview.
+
+The legacy per-user CLI has a password-protected backup and restore feature.
+It does **not** back up or restore the protected vault used by the installed Mac
+app. Portable protected-vault backup is outside v1; do not run the legacy
+commands expecting them to recover the installed service. See the
+[scope and legacy backup guide](docs/vault-backup.md).
+
 **Chrome and other CSV imports are snapshots.** Re-import after changing a
 password. The 0.8 candidate supports ongoing updates from approved Bitwarden
 items through a separate, explicitly connected local vault session, and from
@@ -138,6 +187,9 @@ connection, so sync cannot undo your edit.
 | Authenticator TOTP | Enroll the website's original setup key or supported QR locally | Generate and submit its changing six-digit code |
 
 See the [step-by-step Gmail, SMS and Google Authenticator guide](docs/gmail-authenticator-and-sms.md).
+The build-121 candidate also offers **Verification → Set up Android phone**
+before a website is connected. Its bounded [connection test](android/README.md#setup)
+confirms only a matching test message and creates no website permissions.
 The public preview has no ready-to-use consumer Google OAuth application, and
 some Google accounts cannot create app passwords. Email support depends on a
 configured Gmail API or TLS IMAP connection; arbitrary webmail is not supported.

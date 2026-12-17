@@ -2,7 +2,7 @@
 # Build the genuine macOS installer/owner app. Developer ID signing is optional
 # for local development; public distribution requires signing and notarization.
 set -eu
-AC_SOURCE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+AC_SOURCE=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 # Build 76 is the frozen historical package. New full targets need an explicit
 # distinct decimal build identity before any artifact or compiler is touched.
 AC_BUILD=${ACCOUNT_ACCESS_MAC_BUILD:-}
@@ -17,7 +17,7 @@ if [ "${#AC_BUILD}" -gt 9 ] || [ "$AC_BUILD" -le 76 ]; then
 fi
 AC_OUTPUT=${ACCOUNT_ACCESS_MAC_OUTPUT:-"$AC_SOURCE/dist/macos"}
 AC_APP="$AC_OUTPUT/Account Access.app"
-AC_WHEEL="$AC_SOURCE/dist/account_access-0.8.0-py3-none-any.whl"
+AC_WHEEL=${ACCOUNT_ACCESS_MAC_WHEEL:-"$AC_SOURCE/dist/account_access-0.8.0-py3-none-any.whl"}
 if [ ! -f "$AC_WHEEL" ]; then
   echo "Build the 0.8.0 wheel with uv build before building the Mac installer." >&2
   exit 1
@@ -32,7 +32,10 @@ if ! cmp -s "$AC_SOURCE/account_access/runtime-requirements.txt" "$AC_LOCK_CHECK
   echo "Refresh the runtime dependency export from uv.lock and rebuild the wheel first." >&2
   exit 1
 fi
-AC_WHEEL_HASH=$(shasum -a 256 "$AC_WHEEL" | awk '{ print $1 }')
+check_program_wheel() {
+  uv run --project "$AC_SOURCE" --no-sync python -I -B "$AC_SOURCE/scripts/check_program_wheel.py" "$1"
+}
+AC_WHEEL_HASH=$(check_program_wheel "$AC_WHEEL")
 mkdir -p "$AC_APP/Contents/MacOS" "$AC_APP/Contents/Resources" "$AC_APP/Contents/Library/LaunchAgents"
 for AC_ARCH in arm64 x86_64; do
   xcrun swiftc -O -parse-as-library -target "$AC_ARCH-apple-macos14" \
@@ -49,6 +52,12 @@ lipo -create "$AC_OUTPUT/AccountAccessBackground-arm64" "$AC_OUTPUT/AccountAcces
 cp "$AC_SOURCE/macos/com.fainir.accountaccess.background.plist" "$AC_APP/Contents/Library/LaunchAgents/"
 cp "$AC_SOURCE/install.sh" "$AC_APP/Contents/Resources/install.sh"
 cp "$AC_WHEEL" "$AC_APP/Contents/Resources/account_access.whl"
+# Both the checkout and the wheel can change during the two compiler runs.
+AC_EMBEDDED_HASH=$(check_program_wheel "$AC_APP/Contents/Resources/account_access.whl")
+if [ "$AC_EMBEDDED_HASH" != "$AC_WHEEL_HASH" ]; then
+  echo "The Account Access wheel changed during the Mac build." >&2
+  exit 1
+fi
 mkdir -p "$AC_APP/Contents/Resources/GoogleMessagesExtension"
 for AC_BROWSER_FILE in manifest.json background.js reader.js popup.js popup.html popup.css; do
   cp "$AC_SOURCE/account_access/google_messages_extension/$AC_BROWSER_FILE" "$AC_APP/Contents/Resources/GoogleMessagesExtension/"
