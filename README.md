@@ -18,7 +18,9 @@ preview. It can replace the connection your agents use.
 
 **New to Account Access?** The [public download](https://github.com/fainir/account-access/releases/tag/v0.7.4)
 is the 0.7.4 preview. The protected 0.8.0 release for Apple silicon and macOS
-14 or later is still in testing. Each website needs a reviewed connector.
+14 or later is still in testing. Apple accepted the [build 136 installer for new Macs](qa/first-install-136.md#signed-first-installer).
+It remains private pending a clean system installation and repair test.
+Each website needs a reviewed connector.
 Importing an unsupported login does not enable it.
 
 After the [original Chrome import and private Betterloop sign-in](qa/betterloop-private-2026-11-02/acceptance.md),

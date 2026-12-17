@@ -25,3 +25,22 @@ The separate installer, repair, native verifier and first-run tests passed 446 c
 The first installer and the update from build 130 require separate decisions. The [publisher dialog](../scripts/PublisherReview.swift) defaults to Cancel. The tool checks the release revision, signer, entire expanded image and submission digest. Existing outputs prevent a second signing attempt. If signing was interrupted before preparation, use `python -m scripts.review_first_installer --verify-signed` for a read-only comparison. For an existing Apple job, use the [notarization tool](../macos/notarize.py) with the same `fresh-notary-136` directory. A missing local report never authorizes a second upload.
 
 The Swift dialog type-checked and all 202 targeted publisher and notarization checks passed. Independent review found a recovery problem for an interrupted signing run. The separate read-only check resolved it and passed re-review. The first run of a new test replaced the expansion function it needed to exercise. Separating the input fixture from the signing mock restored the real check and its rejection assertions.
+
+## Signed first installer
+
+The owner approved the separate first installer on December 17. The signed package is 289,609,728 bytes. The publisher matched the expected Developer ID Installer certificate and trusted timestamp. All expanded files, scripts, directory modes and link targets matched the checked package. The [review tool](../scripts/review_first_installer.py) submitted the matching bytes once. The prior 130 to 136 updater and its approval were left untouched.
+
+Apple returned **Accepted** for the submitted archive. The job ID, archive hash, status and successful result in the Apple log matched the request. The ticket was stapled to a copy. The original output and the local delivery copy both passed `stapler validate`, Gatekeeper installation assessment with caches disabled, the exact publisher check and Apple trust in `pkgutil`. Installer showed one selected component.
+
+I expanded the final delivery copy again. Installer selected the expected component. The signed native verifier accepted the release manifest and refused malformed input. All 27,575 entries, the package scripts and the four code signatures passed. The packaged browser and all three modes of the four-account journey passed again. The complete inventory matched after sign-in. An independent read-back passed nine checks covering Apple acceptance, both copies, trust, Installer selection and the matching source archive. Nothing was published.
+
+The local folder `dist/agent-signin-release136/first-install-136` contains exactly two files.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `Account-Access-0.8.0-build136-Mac-arm64.pkg` | 289,612,211 | `f0d0c7cc4ffe62626ea1c1e82a353bca29e3c07e2153a74b07d1d732570e774d` |
+| `account-access-bitwarden-2026.10.0-corresponding-source.tar.gz` | 219,117,936 | `8d31c19571b032bfd557716b4b7c124f6a4624b917eca25cda359944c1fe2753` |
+
+## Verification methods
+
+All 376 targeted checks passed for password import, checked Gmail and IMAP connections, Harel email and SMS, Android relay rules, authenticator transfer and recovery after an interrupted sign-in. They include [one-time enrollment with the agent commands](../tests/test_harel_agent_signin.py), [owner-presence requirements](../tests/test_multifactor.py) and [session expiry after worker exit](../tests/test_signin_restart.py). These cases use controlled data. The three separate local test groups passed 1,024 cases in total with one filesystem skip. They are targeted checks, separate from the [earlier full run](agent-update-2026-12-16.md#local-release-checks).

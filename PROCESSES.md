@@ -8,7 +8,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: The 130 files and signed 136 package match. All 20 changes in the update plan were rehearsed on the clone. No additional macOS installation or external drive is needed.
-- Next objective: Keep the [installed result](qa/release-136.md#installed-build-136) intact. For F10, sign and test the separate clean-install package only after publisher approval. Resume optional personal verification only on request.
+- Next objective: Preserve the [installed update](qa/release-136.md#installed-build-136) and [notarized first installer](qa/first-install-136.md#signed-first-installer). Keep F10 open until clean installation and repair through macOS Installer are verified. Only resume personal verification on request.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -48,7 +48,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60/D61/D62/D63 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
 | Optional email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Synthetic fixtures by default. For a personal Harel request only, verify native email enrollment before SMS. |
 | Deferred personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Only on a request to continue personal verification after email and SMS |
-| Publication | F10/D37/D61/D64/D65/D66 | session | Release testing in READINESS.md | 1 | Separate fresh-install and publication approval |
+| Publication | F10/D37/D61/D64/D65/D66/D68 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
 | Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | New release or observed service regression |
 
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Build 136 passed D36 and D37. The temporary restart check is closed. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
@@ -56,6 +56,7 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 ## Changes (last 10)
 
 - 2026-12-17 - P4 - [Verify the signed package](qa/release-136.md#notarized-installer) with the stapled ticket and an uncached Gatekeeper check before reading the notary line. A missing line allows one read-only recheck. Never repeat a completed signature or submission.
+- 2026-12-17 - P3 - After an interrupted first-package signing run, distinguish a signed file from a prepared Apple job. A [read-only comparison](qa/first-install-136.md#publisher-review) prevents another signing request for the same artifact.
 
 - 2026-12-16 - P1/P2 - [Check the account overview on reopening](qa/on-request-2026-12-16.md), including a saved login without an active session. Listing usable sites must respect paused accounts sharing a host.
 
