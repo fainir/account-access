@@ -121,7 +121,7 @@ def main():
     if after:
         print('A different boot session was observed. Confirm Installer completion separately.')
     else:
-        print('Baseline only. After the isolated update and restart, use --after', boot, *identities)
+        print('Baseline only. After Installer finishes and this Mac restarts, use --after', boot, *identities)
     print('Account permissions, browser recovery and live sign-in require separate checks.')
 
 

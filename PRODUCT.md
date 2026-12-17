@@ -62,6 +62,8 @@ The product is local-first. The owner app and protected service run on Apple sil
 
 ## Decisions
 
+- 2026-12-17 - Qualify the build 130 to 136 update on the existing Mac. Rehearse with a copy of the public program, controlled accounts and rollback. Use standard macOS Installer with local approval and verify both agents after restart. No second macOS system or external storage is required for this upgrade.
+
 - 2026-11-04 - Follow the owner's acceptance order: existing Chrome import and email/password, then Harel email, then Harel SMS, then Google Authenticator. Preserve completed imports, mailbox setup and paused challenges. Harel requires its own local identity/mobile enrollment, not a Chrome password. Return only authenticated-session status; stronger identity, declarations and insurance data stay outside the connector.
 
 - 2026-11-03 - Use one setup path for reusable passwords, authenticator, Gmail and SMS sources; preserve existing completed setup. Add batch authenticator review with explicit mappings rather than fuzzy website matching or repeated transfer imports. Google documents local transfer QR exports ([guide](https://support.google.com/accounts/answer/1066447)). Password CSV does not carry passkeys; [Apple](https://developer.apple.com/documentation/authenticationservices/supporting-passkeys) and [WebAuthn](https://www.w3.org/TR/webauthn/) retain owner presence/verification. No virtual authenticator, weakened verification or cross-site credential authority is introduced.

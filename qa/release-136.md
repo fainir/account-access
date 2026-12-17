@@ -32,7 +32,7 @@ Before packaging, 366 cases passed. An older inert package had no selectable vol
 
 The Mac restarted at 08:53 on December 17. The earlier job had stopped before installer signing. The installed 130 baseline still matched every public file. The signed 136 image and all three native checks were reused. The publisher approved the installer in the restored dialog. Apple returned **Accepted** for the only submission.
 
-The final local update is `dist/agent-signin-release136/Account-Access-0.8.0-build-136-update-from-130.pkg`. It is 6,677,765 bytes. Its SHA-256 is `ac2cf95ab2bca5d8a79033c421f69563e8479a7fac7c74bc3a16c89886403ddd`. It requires build 130. Do not run it on the owner Mac before the isolated test.
+The final local update is `dist/agent-signin-release136/Account-Access-0.8.0-build-136-update-from-130.pkg`. It is 6,677,765 bytes. Its SHA-256 is `ac2cf95ab2bca5d8a79033c421f69563e8479a7fac7c74bc3a16c89886403ddd`. It requires build 130. Use only the matching signed update in the [same Mac procedure](#same-mac-update).
 
 The original job stopped at `signed_package_trust_missing` because the first signature report omitted the notary line. The package remained intact. Following [Apple’s ticket guidance](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow) and [Gatekeeper check](https://developer.apple.com/videos/play/wwdc2019/703/?time=957), the new check validates the attached ticket and runs an uncached installation assessment before reading the signature. It rereads a missing line once. An explicit rejection, changed bytes or wrong signer stops the check.
 
@@ -46,7 +46,13 @@ The actual notarized package was expanded and compared with the pre-submission f
 
 The owner Mac still runs 130. After reboot, both installed agents reported a ready browser and running recovery with zero failures. One live Betterloop status task completed across the two agents. This confirmed session access only. The existing Lemon Squeezy task still needed its original challenge. Namecheap remained paused. There was no Harel grant. The Android companion signature still matched the [tested APK](gates/android-publisher-acceptance-2026-10-31.md). No real mailbox, carrier or authenticator challenge was attempted.
 
-Tart listed zero local guests and zero cached images. No external disk was connected and macOS reported under 8 GiB available at the last capacity check. A disposable Apple silicon system with the matched 130 baseline is required for the privileged Installer test, reboot, service recovery and grant preservation. The hosted probe covers older releases through 128 only. GitHub Actions stayed off.
+## Same Mac update
+
+The owner chose to use the existing Mac. For this upgrade the test uses an APFS clone of the approved public program and synthetic accounts. The signed installer runs with native approval. Fault injection, service removal and clean-install tests stay off the working installation. No separate OS, external disk or GitHub Actions are needed for this path.
+
+A repeat check confirmed the signed and stapled file, Gatekeeper assessment, Installer choice, all 255 expanded entries, 77 application sources and 29 native inputs. All 20 units applied on the private clone. The packaged browser and both agents passed password, email, SMS and authenticator tests across a service restart. Rollback restored the exact public 130 image, signatures, support directory identity and app link. No live account data was copied.
+
+An independent check found that the owner app was running. After a normal quit the process was gone and the protected broker remained active. The installed volume had 6,891,085,824 available bytes at preflight. The native update preparation reserve for these changes is 11,226,711 bytes. Installer checks the protected binding and remaining space itself. Only the real installation and subsequent boot can establish installed acceptance.
 
 ## Installed image check
 
@@ -54,7 +60,7 @@ The [read-only check](../scripts/check_signin_upgrade.py) takes the notarized pa
 
 On the Mac with build 130, the baseline passed and the check for an installed 136 correctly failed. On the private 136 copy, the file check matched every entry in the target manifest. The [tests](../tests/test_signin_upgrade_check.py) reject replaced roots, an unchanged boot session, a different service, modified files and a link changed during inspection.
 
-For the isolated test, start with build 130 and synthetic accounts. As an ordinary user, run `python -m scripts.check_signin_upgrade "$PKG"` in the locked project environment with the exact package above. Keep the three baseline values for that machine. Separately confirm Installer completed the matching update before restart. After restart, repeat the command with its printed `--after` arguments. A new kernel boot session and unchanged installation roots are required. Check browser recovery, retained grants and both launchers separately. This command cannot install anything or certify live MFA.
+On this Mac the ordinary-user baseline command `python -m scripts.check_signin_upgrade "$PKG"` checks the exact notarized update above. Its three arguments for the later check are in the private, ignored `dist/agent-signin-release136/install-baseline` file. After Installer finishes, confirm the matching postinstall reached completion before the new boot. Pass those three values as data to the same command with `--after`. Verify browser recovery, both launchers and original grants. Never reapply an update based on a timeout or on the Installer progress bar.
 
 The expanded set of installer and recovery checks on the pushed revision passed 559 cases. One macOS volume check skipped for an inert test package. The actual 136 package parsed successfully. GitHub's 31 default-branch alerts concerned filelock and OpenTelemetry API. Both the release lock and packaged runtime contain filelock 4.3.0 and OpenTelemetry API 1.45.2. A fresh dependency audit found no known issues among the 34 third-party packages in 136 or the 66 in the local development environment. Both audits skipped the local Account Access project itself.
 

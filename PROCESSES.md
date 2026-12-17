@@ -6,9 +6,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 - Diagnosis: The installed 130 app recovers after restart and can confirm one approved live session. Apple accepted the 136 update. No enrolled live route currently allows automatic MFA.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
-- Coherent actions: Keep the verified 136 installer. Exercise it on an isolated 130 system and verify recovery after restart under D37. Reuse approved login tasks under F12.
-- Feasible because: The exact public 130 image and notarized 136 installer passed a private file upgrade and rollback. A separate Apple silicon system is still needed for the privileged installation.
-- Next objective: Run the [read-only check](qa/release-136.md#installed-image-check) before and after a separate isolated installation. Verify Installer completion, the later boot and retained permissions through both agents.
+- Coherent actions: Rehearse the signed update and rollback on an APFS clone of the public program. Use native Installer on the existing Mac and check agent access after restart under D37.
+- Feasible because: The 130 files and signed 136 package match. All 20 changes in the update plan were rehearsed on the clone. No additional macOS installation or external drive is needed.
+- Next objective: Confirm native Installer completion and a later boot with the [installed check](qa/release-136.md#same-mac-update). Confirm that both agents retain their permissions and the browser recovers.
 - Review by: 2026-12-23
 
 - For D62, follow [W3C guidance on repeated entry](https://www.w3.org/WAI/WCAG22/Understanding/redundant-entry.html). An approved saved login can be used on demand. An idle session alone should never trigger a second setup.
@@ -45,8 +45,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60/D61/D62/D63 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
 | Optional email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Synthetic fixtures by default. For a personal Harel request only, verify native email enrollment before SMS. |
 | Deferred personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Only on a request to continue personal verification after email and SMS |
-| Publication | F10/D37/D61/D64/D65/D66 | session | Release testing in READINESS.md | 1 | Isolated installation and separate publication approval |
-| Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | disposable Mac for installer acceptance |
+| Publication | F10/D37/D61/D64/D65/D66 | session | Release testing in READINESS.md | 1 | Native update on this Mac, separate fresh-install and publication approval |
+| Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | Native installation approval and restart on the existing Mac |
 
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Historical130 recovery is retained; current browser recovery and matching delivery are D36/D37. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 

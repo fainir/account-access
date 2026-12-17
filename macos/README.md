@@ -6,7 +6,7 @@ This is a native installer and owner interface for macOS 14 (Sonoma) or later.
 Both [updated agent commands](../qa/agent-update-2026-12-16.md) can check
 the approved Betterloop session. The [notarized 136 update](../qa/release-136.md#notarized-installer)
 takes build 130 directly to 136. The [read-only installation check](../qa/release-136.md#installed-image-check)
-covers both builds. An isolated Installer run and restart are still pending. Keep the protected
+covers both builds. Installer and restart checks are pending on the same Mac. Keep the protected
 connection in place. Running the older preview can change which service
 the agents reach. See [existing agent setup](../docs/mac-agent-setup.md).
 

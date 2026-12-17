@@ -24,8 +24,8 @@ Importing an unsupported login does not enable it.
 After the [original Chrome import and private Betterloop sign-in](qa/betterloop-private-2026-11-02/acceptance.md),
 both [updated agent commands](qa/agent-update-2026-12-16.md) confirmed that
 session after the Mac restarted on build 130. The [notarized 130 to 136 update](qa/release-136.md#notarized-installer)
-passed a private file upgrade and rollback. It still needs an isolated macOS
-installation and restart test. Personal verification by
+passed a private file upgrade and rollback. [Installer and restart checks](qa/release-136.md#same-mac-update)
+are pending on the same Mac. Personal verification by
 email, SMS and authenticator remains open. The signed [Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
 has been tested on an emulator.
 
