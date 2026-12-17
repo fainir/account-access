@@ -16,7 +16,9 @@ The owner clarified on 3 November: import passwords once, connect the existing a
 
 After one setup, ask for a website by name. Each approved account works independently. When a session expires, the service can try the saved login and linked verification methods. Only a confirmed result proves access. Opening the app with a saved login should show Accounts even when no session is active.
 
-Ask for owner action only when the requested website needs a new permission or requires the owner in person. Keep other challenges paused. Adding a site like Harel for a private test is optional and cannot block work on approved accounts.
+Initial setup is the only user step for routine sign-ins. During setup the user selects supported accounts, grants specific operations and connects the verification methods those accounts require. Afterward an agent uses that setup on demand, including after session expiry or a service restart. It follows the same request through completion. Neither users nor agents need to run a separate sign-in test.
+
+Never ask the user to add a private account, resend a code or repeat an import for QA. Keep unsupported or unconfigured accounts out of routine suggestions. If the requested website requires new consent or a device confirmation, pause only that request. An unrelated pending challenge must never block an approved account.
 
 | Flow | Happy path | Unhappy path |
 |---|---|---|

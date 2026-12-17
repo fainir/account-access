@@ -62,3 +62,11 @@ The Mac still has its original upgraded installation. Its signatures and public 
 ### Live verification
 
 The installed launchers showed no authorized Harel email or SMS route. The mailbox was previously checked. The signed app was opened for initial Harel identity and permission review. The original Lemon Squeezy task still needed the owner, with no completed steps and automatic recovery unavailable. No repeat sign-in was submitted. Real email delivery, carrier SMS and Google Authenticator sign-in remain unverified.
+
+## After initial setup
+
+On December 17 the user clarified that setup should be their only routine task. The Harel request came from the test plan. The installed agents do not require it for Betterloop. The project no longer asks the user to connect a new private account to fill a test gap.
+
+Both installed agents listed one usable live site, Betterloop. Codex submitted one status request. Claude Code followed that same task to `COMPLETED` with `authenticated_during_task=true`. No import, grant, manual verification or additional login request took place. This confirmed an existing session. It does not prove a fresh MFA login.
+
+All 101 targeted tests passed. After one setup the [two agent commands](../tests/test_site_signin.py) completed eight fresh sign-ins with expired synthetic sessions across password, email, SMS and authenticator accounts. The [restart test](../tests/test_signin_restart.py) verified that grants stayed unchanged and revocation prevented further access. [Harel tests](../tests/test_harel_agent_signin.py) reused the original checked mailbox or paired relay after a simulated expiry. These cases used controlled accounts. Personal email, SMS and authenticator sign-ins remain unverified.

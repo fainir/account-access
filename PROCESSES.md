@@ -8,7 +8,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: The 130 files and signed 136 package match. All 20 changes in the update plan were rehearsed on the clone. No additional macOS installation or external drive is needed.
-- Next objective: Verify Harel email after its first native enrollment, then Harel SMS, then Google Authenticator. Preserve the [installed update](qa/release-136.md#installed-build-136) and [first installer](qa/first-install-136.md#signed-first-installer). Keep the clean system registration check separate from local file recovery.
+- Next objective: Verify routine agent sign-ins without asking the user to test anything after setup. Use existing grants for live checks and controlled accounts for everything else. Preserve the [installed update](qa/release-136.md#installed-build-136) and [first installer](qa/first-install-136.md#signed-first-installer). Clean system registration remains separate.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -29,14 +29,14 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 - Both installed agents confirmed live Betterloop access by website on December 16. Use their existing grants before proposing setup. For each client update, run the [site sign-in checks](qa/site-signin-2026-12-16.md) against a clean packaged home too. Verify that an interrupted setup restores the prior commands and agent instructions.
 - Open only `/Library/Application Support/Account Access/owner.app` by full path. The older per-user preview has the same name and can replace both launchers. Check each launcher's environment and approved read before and after setup. Force expiry only on synthetic accounts and check that both tools can follow one task.
-- Use approved accounts directly. The December 17 request covers live verification in order. Use the checked mailbox once, require a real Android relay for carrier delivery and keep first-use identity, codes and authenticator transfers in the native app. Passkey confirmation remains local.
+- Use approved accounts directly. The December 17 clarification limits user involvement to initial setup. Never reopen enrollment to obtain QA coverage. Use [Account Sign-in](integrations/account-signin/SKILL.md) to verify access and leave unrelated challenges paused. Record real email, SMS and authenticator coverage only for enrolled accounts.
 - Run the four sign-in tests through both agents before signing and repeat them on a private copy updated from the notarized package. Compare the complete public image before and after rollback. Keep actual installation and restart checks separate. The GitHub Actions budget is $0.
 
 ## Processes
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Build the next ordered sign-in flow | on a buildable connector gap or native owner enrollment | session | READINESS.md and [agent acceptance](qa/agent-update-2026-12-16.md) | Both agents reuse the existing setup and distinguish historical results from live service access | 2026-12-16 | ok |
+| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/first-install-136.md#after-initial-setup) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-17 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
 | P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/release-136.md#notarized-installer) | Use a clean commit and the fixture browser. Require exact program files in the wheel and Mac app. Run both clients against a replacement worker. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-17 | ok |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [Installed build and agent access](qa/release-136.md#installed-build-136) | matching signed update, later kernel boot, preserved identities, native launch and both agent checks pass | 2026-12-17 | ok |
@@ -47,8 +47,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Lane | Covers (tracks, processes) | Runner | Owns (files) | WIP | Waits on |
 |---|---|---|---|---|---|
 | Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60/D61/D62/D63 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
-| Harel email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Check for the exact new status grant after native enrollment. Confirm email before SMS. |
-| Personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Use the existing Lemon Squeezy challenge only after email, SMS and native transfer |
+| Harel email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Test with controlled accounts. Live email and SMS require existing permissions. |
+| Personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Keep the existing Lemon Squeezy challenge paused until the account has an approved verification method. |
 | Publication | F10/D37/D61/D64/D65/D66/D68/D69 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
 | Installed service reliability | product, D67, P4 | session | browser health recovery, the exact 130 to 136 update and installed acceptance (D36/D37) | 1 | New release or observed service regression |
 

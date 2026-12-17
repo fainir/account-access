@@ -62,12 +62,15 @@ Already connected? Ask **“Which websites can you sign in to?”** to see
 which approved websites your agent can try now. You can also ask for a
 specific website directly. A pause on another account can wait.
 
-1. Choose **Import saved passwords**, select a local password export, and review the
-   supported accounts that match. Approve only the account reads you want.
-2. If a site needs a code, connect its verification method once in **Verification**.
-3. Ask your AI for the work. **Sign in on request** means the service can try
-   your saved login when needed. A missing or expired session by itself does
-   not require another import.
+**Set up once.** Choose **Import saved passwords**, select the accounts you
+want to use and approve the specific operations your agents may perform.
+On the protected Mac app, open **Automatic sign-in** and connect the email,
+Android SMS or authenticator methods those accounts need.
+
+**After setup**, ask your agent for the work. It can reuse an existing session
+or sign in again with the saved login and linked verification method.
+For routine sign-ins you won't need to repeat the import, run a separate
+test or approve each request.
 
 For a connected website, ask **“Sign in to Betterloop”** or give its exact
 hostname. The [Account Sign-in skill](integrations/account-signin/SKILL.md)
