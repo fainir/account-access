@@ -28,6 +28,17 @@ case ["--app-136"]:
     """
     action = "Sign Build 136"
     response = "APPROVED_ACCOUNT_ACCESS_136"
+case ["--app-137"]:
+    review.messageText = "Sign Account Access build 137?"
+    review.informativeText = """
+    Sign the Mac app and its background helper with your Developer ID for team WBULD6N4NQ.
+
+    The app now waits for the paired SMS connection to recover before requesting a code. The checks passed with test accounts and a simulated phone.
+
+    This costs $0. It does not upload, install or publish the update.
+    """
+    action = "Sign Build 137"
+    response = "APPROVED_ACCOUNT_ACCESS_137"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """
