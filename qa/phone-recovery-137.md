@@ -1,6 +1,6 @@
 # SMS recovery after one-time setup
 
-December 17, 2026. The [installed build 136](release-136.md#installed-build-136) stays in place until a new update passes the release checks.
+December 20, 2026. [Build 137 passed after restart](#after-restart). The service recovered automatically. The existing agent instructions on this Mac needed a local correction before the Accounts screen appeared.
 
 ## Reproduction and fix
 
@@ -70,7 +70,7 @@ On a writable APFS clone the test worker wrote Python caches. An isolated import
 
 The final run restricted file creation only in the cloned program directories. A negative write check confirmed the restriction. All 12 changes applied to the 136 copy matched the signed 137 image. The packaged browser, password import, email, SMS, authenticator, restart and both agent commands passed using controlled accounts. All 15 SMS cases passed. The complete manifest and signatures still matched after removing the temporary restrictions. Reversing the update restored the exact 136 manifest and signatures. Both the support directory and application link kept their original identities. These checks did not run the system Installer.
 
-The earlier full run on bccb696 finished with 25 of 26 stages passing. Python was the only failed stage. The three failures passed on focused reruns. The source release still requires a clean full run before merge.
+The earlier full run on bccb696 finished with 25 of 26 stages passing. Python was the only failed stage. The three failures passed on focused reruns. See [the later full run](#local-release-checks).
 
 ## Installed build 137
 
@@ -94,11 +94,23 @@ The first full run of the 137 installer revision (`675ad17`) completed all 26 st
 
 On the clean checkout at `a41341f` all 25 non-Python stages passed. Python reported 5,620 passed, five skipped and one failure. The two earlier failures cleared. The [scripted email case](../tests/test_identity_login.py) stopped at the one-second username transition with `login_identity_not_completed`, before the password or email step. All eight username-first combinations then passed unchanged. The same case passed again with all 273 focused checks covering setup, authorization, session reuse, SMS recovery, installation and packaging. The cause of the timeout was not established.
 
-For the current full result use the latest `local-ci` status on [the draft pull request](https://github.com/fainir/account-access/pull/3) for the exact pushed commit. The local log is `~/.agents/ci-logs/account-access-<first seven commit characters>.log`. Keep the checkout clean until that run exits. A focused pass alone does not qualify a release.
+The full run on [revision 88aad89](https://github.com/fainir/account-access/commit/88aad89a893fdf2a6500bcea1e27c09ec0dcefc3) passed all 26 stages on December 20, 2026. Python reported 5,621 passes, five skips and no failures. The previously failing case passed without changing the test. GitHub returned `success` for the local check on that revision. The pull request remains a draft.
 
 ## After restart
 
-The installer finished during the same boot as the 136 baseline check. Keep the original baseline private. The package `Account-Access-0.8.0-build-137-update-from-136.pkg` and `install-baseline` are together in `dist/agent-signin-release137` and the project folder under `release-137/program-7d7e353`. Do not reinstall. After the Mac restarts, pass the package path and three saved fields as separate arguments to `.venv/bin/python -B -E -s -m scripts.check_signin_upgrade "$PKG" --target 137 --after "$BOOT" "$SUPPORT" "$ALIAS"`. Verify a different boot, stable service, browser readiness and installed agent access. Never force a private logout to test an MFA method.
+The Mac booted at 20:14:53 local time on December 20 after the 15:37:51 installation. The [installed check](../scripts/check_signin_upgrade.py) verified a new boot, the original support directory and app link, and the full build 137 public image against the notarized update. Strict signature and publisher checks passed for the app, helper and broker. An independent check confirmed the build, identities and stable broker. No reinstall was needed.
+
+The broker started once and never exited. The agents initially reported temporary unavailability. The worker appeared at 20:28:27 and both clients reported a ready browser, running recovery and zero consecutive failures by 20:29:06. That is about 14 minutes after boot. Requests made during that interval can fail. The service recovered without a manual restart.
+
+Codex started one live Betterloop status check. Claude Code followed the same task and confirmed authentication during that task. This verified session reuse. Neither client had a Harel email or SMS grant. The original Lemon Squeezy task still required the same challenge. No new code, sign-in attempt for a paused site or permission was requested.
+
+### Native account screen
+
+Opening the protected app before the worker was ready produced a connection timeout. After the service recovered, **Try again** reached **Connect your AI tools** even though both clients worked. Both public launchers, sign-in assets and the execution rule matched. The two agent instruction files retained the previous Account Access paragraph and its separate sign-in supplement. The [installed check for agent instructions](../account_access/agent_setup.py) expects the current paragraph.
+
+On this Mac the signed runtime's [instruction updater](../account_access/integration.py) replaced just the two exact old Account Access blocks. Both separate sign-in sections, other instructions, file modes and execution rules were unchanged. Reopening the protected app showed **Your accounts**, **Automatic sign-in** and **Verification**. The setup prompt disappeared. Both launchers still reported the same approved sites. This was a local repair. The existing update does not automatically migrate that older pair of instructions on other Macs.
+
+All 124 focused checks passed, covering the update, automatic sessions, restart, sign-in recovery, Harel and authenticator transfer with controlled data. Keep the private baseline with the signed package. Do not repeat installation or interrupt a live account for testing.
 
 ## Limits
 

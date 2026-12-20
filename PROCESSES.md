@@ -4,11 +4,11 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Diagnosis: Build 137 is installed. The browser recovered automatically and both agents confirmed one live Betterloop task. No enrolled live site is ready for automatic MFA.
+- Diagnosis: Build 137 passed the restart check. The service took about 14 minutes to recover on this boot. The agent instructions on this Mac are current. The app shows saved accounts and both agents confirmed one Betterloop session. No approved live site is ready for automatic MFA.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: All 27,562 public entries recovered from the installed program matched the pinned 136 manifest. Use that program as the sole dependency image for 137 recovery. No additional macOS installation or external drive is needed.
-- Next objective: Verify [build 137 after restart](qa/phone-recovery-137.md#after-restart). Use the approved installer and saved comparison values. Preserve every account and grant.
+- Next objective: Preserve the [verified installation](qa/phone-recovery-137.md#after-restart) and existing grants. When a real verification method is enrolled, check email first, then SMS, then authenticator. Leave paused challenges untouched.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -38,9 +38,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 |---|---|---|---|---|---|---|---|
 | P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/first-install-136.md#after-initial-setup) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-20 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-20 | ok |
-| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-20 | retry |
-| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [136 to 137 update](qa/phone-recovery-137.md#signed-update-from-build-136) and [installed acceptance](qa/phone-recovery-137.md#installed-build-137) | Check the existing signed target, apply and reverse all planned changes on a private copy, then verify the notarized update, restart, application link, service and both agents on the installed Mac. | 2026-12-20 | retry |
-| P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
+| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-20 | ok |
+| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [136 to 137 update](qa/phone-recovery-137.md#signed-update-from-build-136) and [installed acceptance](qa/phone-recovery-137.md#installed-build-137) | Check the existing signed target, apply and reverse all planned changes on a private copy, then verify the notarized update, restart, application link, service and both agents on the installed Mac. Check that the native app shows saved accounts after the worker is ready. | 2026-12-20 | ok |
+| P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-20 | ok |
 
 ## Lanes
 
@@ -55,6 +55,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Build 136 passed D36 and D37. The temporary restart check is closed. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-20 - P4/P5 - When [agent access succeeds but setup appears](qa/phone-recovery-137.md#native-account-screen), compare the exact public agent instructions with the current signed template before requesting setup. Check the service, the actual agent result and the native Accounts screen separately.
 
 - 2026-12-20 - P3 - The Google Messages extension needs the full Chromium test browser. The packaged headless shell alone cannot run that test. Keep both in an isolated fixture folder and retain only the sealed headless browser in the product.
 
@@ -72,6 +74,3 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 - 2026-12-15 - P1/P4 - Verify the installed agent path before pursuing Installer resources. Preserve task identity, force expiry only on synthetic accounts and check the real result via both launchers. [Evidence](qa/agent-sign-in-2026-12-15/notes.md).
 
 - 2026-12-14 - P1/P5 - Build controlled SMS and offline recovery while owner email remains staged; never treat a reachable service or cached flag as a completed provider sign-in. Source, native and installed acceptance stay separate - evidence: qa/harel-sms-2026-12-14/acceptance.md - read on2026-12-15.
-
-- 2026-11-16 - P4/P5 - Reopen installed acceptance on a real outage; use exact job/log/parent read-back and distinguish discovery from actual operation completion - evidence: socket-recovery-2026-11-16.md - read on 2026-11-18.
-- 2026-11-06 - Strategy review - Keep the ordered policy: real native Harel enrollment is still absent; existing retry restores the app while the service is healthy. Preserve the unchanged qualified runtime and leave action22 local; no personal polling or repeated build - evidence: installed128-acceptance.md - read on2026-11-07.
