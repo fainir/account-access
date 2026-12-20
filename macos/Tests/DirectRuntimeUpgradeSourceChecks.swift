@@ -159,9 +159,17 @@ import Darwin
             let harelSmsSecurity = source.planSHA256 == FullImageFileOperation.harelSmsSecurityPlanSHA256
             let agentSignIn = source.planSHA256 == FullImageFileOperation.agentSignInPlanSHA256
             let savedSignIn = source.planSHA256 == FullImageFileOperation.savedSignInPlanSHA256
+            let smsRecovery = source.planSHA256 == FullImageFileOperation.smsRecoveryPlanSHA256
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if harelSmsSecurity || agentSignIn || savedSignIn {
+            if smsRecovery {
+                try require(selected.namespace.name == "Account Access SMS Recovery")
+                try require(treeCount == 2 && fixedCount == 4)
+                try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
+                    if case .tree(let tree, _, _) = unit { return tree }
+                    return nil
+                }) == [.directProject, .directDistInfo])
+            } else if harelSmsSecurity || agentSignIn || savedSignIn {
                 try require(treeCount == 5 && fixedCount == 4)
                 let namespace = savedSignIn ? "Account Access Saved Sign In"
                     : agentSignIn ? "Account Access Agent Sign In" : "Account Access Harel SMS Security"
@@ -182,6 +190,7 @@ import Darwin
             let directCount = source.units.filter { if case .directFile = $0 { return true }; return false }.count
             try require(directCount == unitRows.filter { $0["kind"] as? String == "direct_file" }.count)
             if harelEmail { try require(count == 15 && source.changed.count == 24 && directCount == 9) }
+            if smsRecovery { try require(count == 12 && source.changed.count == 17 && directCount == 6) }
             if opentelemetrySecurity || brokerStartupSecurity {
                 try require(count == 20 && source.changed.count == 35 && directCount == 11)
             }

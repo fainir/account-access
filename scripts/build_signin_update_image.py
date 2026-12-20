@@ -24,7 +24,7 @@ from account_access.system_provision import signature
 from macos.payload_audit import audit_payload
 from macos.system_package import preassembled_inventory
 from scripts.build_direct_runtime_target_image import replace_project_wheel, update_derived_metadata
-from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131, RELEASE136
+from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131, RELEASE136, RELEASE137
 from scripts.build_jit_update_image import IDENTITY, JIT_ROLES, SUPPORT, require, sha
 from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED, OFFLINE_BROWSER_PROBE
 from scripts.check_program_wheel import verify as verify_program
@@ -223,18 +223,19 @@ def prepare(scratch, donor, source_app, build=132):
 def review_window(*, installer=False, build=132, installer_plan=None):
     """Accept only the explicit build-specific button from this checkout."""
     candidate(build)
-    require(not (installer and build == 137), 'unqualified_signin_installer')
-    if installer and build == 136:
+    if installer and build in {136, 137}:
+        release = RELEASE137 if build == 137 else RELEASE136
         require(installer_plan is not None and installer_plan.resolve(strict=True) == installer_plan
-                and installer_plan.is_file() and sha(installer_plan) == RELEASE136.plan,
+                and installer_plan.is_file() and sha(installer_plan) == release.plan,
                 'unqualified_signin_installer')
     else:
         require(installer_plan is None, 'unqualified_signin_installer')
     options = []
     expected = f'APPROVED_ACCOUNT_ACCESS_{build}\n'.encode('ascii')
     if installer:
-        options.append(f'--installer-130-to-{build}')
-        expected = f'APPROVED_INSTALLER_130_TO_{build}\n'.encode('ascii')
+        predecessor = 136 if build == 137 else 130
+        options.append(f'--installer-{predecessor}-to-{build}')
+        expected = f'APPROVED_INSTALLER_{predecessor}_TO_{build}\n'.encode('ascii')
     elif build in {136, 137}:
         options.append(f'--app-{build}')
     return native_decision(options, expected)

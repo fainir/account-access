@@ -8,7 +8,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: All 27,562 public entries recovered from the installed program matched the pinned 136 manifest. Use that program as the sole dependency image for 137 recovery. No additional macOS installation or external drive is needed.
-- Next objective: Deliver the [SMS recovery fix](qa/phone-recovery-137.md) from the installed 136 baseline. Preserve the signed installation and every grant. Earlier local installer copies were lost to cleanup. Keep verified public programs outside the transient checkout.
+- Next objective: Deliver the [signed 137 app](qa/phone-recovery-137.md#signed-update-from-build-136) from the installed 136 baseline. Keep verified program copies outside the transient checkout. Preserve every account and grant.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -39,7 +39,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/first-install-136.md#after-initial-setup) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-20 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-20 | ok |
 | P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-20 | retry |
-| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [Installed build and agent access](qa/release-136.md#installed-build-136) | matching signed update, later kernel boot, preserved identities, native launch and both agent checks pass | 2026-12-17 | ok |
+| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [136 to 137 update](qa/phone-recovery-137.md#signed-update-from-build-136) and [installed acceptance](qa/release-136.md#installed-build-136) | Check the existing signed target, apply and reverse all planned changes on a private copy, then verify the notarized update, restart, application link, service and both agents on the installed Mac. | 2026-12-20 | retry |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
 
 ## Lanes

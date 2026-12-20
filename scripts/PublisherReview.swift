@@ -57,6 +57,15 @@ case ["--installer-130-to-136"]:
     """
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_130_TO_136"
+case ["--installer-136-to-137"]:
+    review.messageText = "Sign and notarize the update from build 136 to 137?"
+    review.informativeText = """
+    Sign the SMS recovery updater and installer with your Developer ID for team WBULD6N4NQ. Send the installer to Apple for notarization.
+
+    The package contains only program files. This costs $0 and leaves your installed app and accounts unchanged. It does not publish the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_136_TO_137"
 case ["--fresh-136"]:
     review.messageText = "Sign the installer for new Macs?"
     review.informativeText = """

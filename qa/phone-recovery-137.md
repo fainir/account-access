@@ -54,6 +54,24 @@ The unchanged Mac sources passed the gateway and owner checks on both architectu
 
 The publisher checks the same source, selected program, runtime, test count and clean revision before approval. The local command is `python -m scripts.build_signin_update_image --build 137 --reuse-baseline` with the project interpreter. Signing adds `--sign --review-window` only for a new review. First check for an existing decision or signed target. Do not use the initial unsigned copy. For the eventual 136 to 137 update, the dependency manifest is 136 and the unchanged native source is 131. A full green local CI run remains required before merging. Use the matching full Chromium and headless shell in `dist/qa-browser-137`.
 
+## Signed update from build 136
+
+On December 20 the local publisher approved the corrected 137 application and helper. Both Developer ID signatures passed strict checks on arm64 and x86_64 with the expected team and trusted timestamps. The [publisher revision](https://github.com/fainir/account-access/commit/3c718d3041739bbb1b6234f430853b4f38d56c94) used the recovered 136 runtime and unchanged native dependencies from 131. A second copy outside the checkout matched the full manifest. Reuse it.
+
+The first native check refused the new plan because the updater recognized plans only through 136. The [native source](../macos/DirectRuntimeUpgradeSource.swift) now recognizes the new plan only with the exact 136 predecessor, signed 137 target and corrected program. Its separate SMS recovery directory preserves older recovery data. The [native check](../macos/Tests/DirectRuntimeUpgradeSourceChecks.swift) passed 17 changes in 12 units, 16 journal operations, both projections, nine preparation checks and eight refusals.
+
+All 406 [release and installer regression tests](../tests/test_sms_recovery_installer.py) passed. Swift type checking and lint passed. Independent review matched the predecessor, program, target, plan and native source. The [installer decision](../scripts/PublisherReview.swift) authorizes only the new updater, package and Apple submission. The app approval cannot authorize those steps. The [installed check](../scripts/check_signin_upgrade.py) takes `--target 137` before and after installation. The default remains 136.
+
+The three native reports matched all 29 source files. All 72 runtime checks and six guarded entry refusals passed. The builder checked all 77 packaged Python files against the reviewed source. The staged installer payload selected 151 public entries.
+
+### Update and reversal on a private copy
+
+On a writable APFS clone the test worker wrote Python caches. An isolated import reproduced three changed encoding caches. The installed [worker flags](../macos/WorkerBootstrap.swift) prevented new files on the same import. An initial attempt to protect the test copy by sandboxing the test runner also blocked browser startup.
+
+The final run restricted file creation only in the cloned program directories. A negative write check confirmed the restriction. All 12 changes applied to the 136 copy matched the signed 137 image. The packaged browser, password import, email, SMS, authenticator, restart and both agent commands passed using controlled accounts. All 15 SMS cases passed. The complete manifest and signatures still matched after removing the temporary restrictions. Reversing the update restored the exact 136 manifest and signatures. Both the support directory and application link kept their original identities. These checks did not run the system Installer.
+
+The earlier full run on bccb696 finished with 25 of 26 stages passing. Python was the only failed stage. The three failures passed on focused reruns. The source release still requires a clean full run before merge.
+
 ## Limits
 
 The Mac can check its own listener. This cannot confirm carrier delivery, the Android notification permission or whether the phone is online. A permanent address change or certificate expiry needs [new phone trust](../android/README.md). Live email, SMS and authenticator runs require approved, enrolled accounts. The [existing personal challenges](../READINESS.md#next-run) were left alone.

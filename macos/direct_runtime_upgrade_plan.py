@@ -1,8 +1,8 @@
 """One-machine, exact-predecessor delta plan for the installed Mac recovery.
 
 This planner has no installation, filesystem, service, signing or credential
-authority. It only accepts the public image currently installed on the owner
-Mac and the qualified build-119 image. The native controller independently
+authority. It only accepts the exact predecessor and signed target in each
+reviewed release. The native controller independently
 checks both complete manifests and every changed file before it moves anything.
 """
 
@@ -52,7 +52,10 @@ RELEASES = {"120": (BEFORE, AFTER, TARGET_SOURCE),
                     "dce945c3acbef05dd2fbb33df15d3fc294103f3e"),
             "136": ("0602047f0314bd9c608bc18c8dd5acb1d9c08ebe67eb59de321bb2b51ad435a3",
                     "6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5",
-                    "ce90f3203c6fd3329480493e42ffd3c5651da998")}
+                    "ce90f3203c6fd3329480493e42ffd3c5651da998"),
+            "137": ("6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5",
+                    "d21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64",
+                    "7d7e3536599708bc025753e5e7a3ac06c1461825")}
 ORIGINAL_RECEIPT_MANIFEST = image.ORIGINAL_MANIFEST
 MARKER = "account-access-exact-installed-runtime-delta-v1"
 SUPPORT = image.SUPPORT

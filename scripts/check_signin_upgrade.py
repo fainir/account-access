@@ -1,4 +1,4 @@
-"""Read-only checks for an installed 130 baseline and a restarted 136 update.
+"""Read-only checks for the exact predecessor and the restarted sign-in update.
 
 Run as an ordinary user, once before and once after the separate Installer
 test. The only input file is the notarized updater. Never run its scripts or
@@ -19,14 +19,15 @@ from uuid import UUID
 from account_access.package_manifest import _file
 from scripts import build_direct_runtime_upgrade_candidate as builder
 from scripts import mac_direct_runtime_installer_probe as probe
-from scripts.build_direct_runtime_upgrade_candidate import RELEASE136, checked, require
+from scripts.build_direct_runtime_upgrade_candidate import RELEASE136, RELEASE137, checked, require
 
 
-def package_manifest(package, after):
+def package_manifest(package, after, *, target='136'):
+    release = {'136': RELEASE136, '137': RELEASE137}[target]
     def command(_label, argv, *, timeout):
         return checked(argv, timeout=timeout)
 
-    digest = builder.verify_notarized_installer(command, package, RELEASE136)
+    digest = builder.verify_notarized_installer(command, package, release)
     with tempfile.TemporaryDirectory() as temp:
         expanded = Path(temp) / 'expanded'
         checked(['/usr/sbin/pkgutil', '--expand-full', package, expanded], timeout=600)
@@ -34,11 +35,11 @@ def package_manifest(package, after):
         scripts = expanded / 'Scripts'
         require(builder.expanded_script_resource_names(scripts) == builder.RESOURCE_NAMES,
                 'wrong_installer_resources')
-        require(builder.file_digest(scripts / 'RuntimeUpgradePlan.json') == RELEASE136.plan,
+        require(builder.file_digest(scripts / 'RuntimeUpgradePlan.json') == release.plan,
                 'wrong_update_plan')
         path = scripts / ('TargetManifest.json' if after else 'BaseManifest.json')
         raw = builder.read_owned_bytes(path, 16 * 1024 * 1024)
-        require(builder.digest(raw) == (RELEASE136.after if after else RELEASE136.before),
+        require(builder.digest(raw) == (release.after if after else release.before),
                 'wrong_public_manifest')
         return json.loads(raw)['roots']
 
@@ -100,16 +101,18 @@ def check_service(_label, argv):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('package', type=Path)
+    parser.add_argument('--target', choices=('136', '137'), default='136', help='Expected installer target build')
     parser.add_argument('--after', nargs=3, metavar=('BOOT_UUID', 'SUPPORT_INODE', 'APP_INODE'),
                         help='After reboot, supply the three values from the baseline check')
     args = parser.parse_args()
     require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_user_required')
     after = args.after is not None
-    roots = package_manifest(args.package.absolute(), after)
+    release = builder.RELEASES[args.target]
+    roots = package_manifest(args.package.absolute(), after, target=args.target)
     identities = check_files(probe.BASE, probe.APP, roots, 0)
     app = probe.BASE / 'owner.app'
     build = plistlib.loads((app / 'Contents/Info.plist').read_bytes())['CFBundleVersion']
-    require(build == ('136' if after else '130'), 'wrong_installed_build')
+    require(build == (release.number if after else str(release.predecessor_build)), 'wrong_installed_build')
     for target in (app, probe.BASE / 'bin/AccountAccess-broker'):
         checked(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', target])
     boot = UUID(checked(['/usr/sbin/sysctl', '-n', 'kern.bootsessionuuid']).decode().strip())

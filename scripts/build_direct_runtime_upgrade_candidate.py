@@ -127,11 +127,17 @@ RELEASE136 = Release('136', '737c6b30e158e448875dc5d1b73f881f4085a65b908d64f9a27
     'ce90f3203c6fd3329480493e42ffd3c5651da998', '04f23013cfab482f0cbea81718713b7ecd1233e4', RELEASE130.after,
     RELEASE131.base_identity, 'com.fainir.accountaccess.savedsignin136',
     'Account-Access-Saved-Sign-In-136', predecessor_build=130)
-SIGNIN_RELEASES = {'132', '136'}
+RELEASE137 = Release('137', '660dd4ea9312c8b306962fa419245937a07558f2a72ad9baf8346eb9270f3c8f',
+    RELEASE136.after, 'd21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64',
+    '7d7e3536599708bc025753e5e7a3ac06c1461825', '3c718d3041739bbb1b6234f430853b4f38d56c94', RELEASE136.after,
+    '6058b70245a450fb2388124397d8d91bf677bfda809778ac78011662f9f5445c',
+    'com.fainir.accountaccess.smsrecovery137', 'Account-Access-SMS-Recovery-137', predecessor_build=136)
+LOCAL_SIGNIN_RELEASES = {'136', '137'}
+SIGNIN_RELEASES = {'132'} | LOCAL_SIGNIN_RELEASES
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
             '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132,
-            '136': RELEASE136}
+            '136': RELEASE136, '137': RELEASE137}
 
 
 def require(value: bool, reason: str) -> None:
@@ -295,7 +301,7 @@ def verify_target_sources(release, files):
     """Compare installed module names to the reviewed source, including the bundled agent."""
     prefix = release.target_source + ':'
     mapped = {}
-    if release.number == '136':
+    if release.number in LOCAL_SIGNIN_RELEASES:
         # Only the sign-in script has a different Python path in the wheel.
         source = 'integrations/account-signin/scripts/signin.py'
         destination = 'account_access/skills/account-signin/scripts/signin.py'
@@ -563,7 +569,9 @@ def verify_target_qualification(report, release, plan):
             qualified = (qualified and report.get('opentelemetry_api_version') == OTEL_AFTER
                 and report.get('opentelemetry_wheel_sha256') == OTEL_PATCHED)
         if release.number in SIGNIN_RELEASES:
-            qualified = qualified and report.get('dependency_manifest_sha256') == RELEASE131.after
+            # The recovered 136 runtime still carries the native binaries from 131.
+            dependency = RELEASE136 if release.number == '137' else RELEASE131
+            qualified = qualified and report.get('dependency_manifest_sha256') == dependency.after
         if release.number == '131' or release.number in SIGNIN_RELEASES:
             from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
             qualified = (qualified and report.get('filelock_version') == FILELOCK_AFTER
@@ -574,7 +582,7 @@ def verify_target_qualification(report, release, plan):
 
 
 def verify_publisher_options(args, release):
-    if release.number == '136':
+    if release.number in LOCAL_SIGNIN_RELEASES:
         require((args.application_identity, args.installer_identity, args.notary_profile)
                 == (APPLICATION_IDENTITY, INSTALLER_IDENTITY, NOTARY_PROFILE),
                 'unreviewed_publisher_settings')
@@ -601,7 +609,7 @@ def verify_notarized_installer(command, package, release, *, published=False):
     for attempt in range(2):
         label = prefix + 'package-signature' + ('-recheck' if attempt else '')
         signature = command(label, ['/usr/sbin/pkgutil', '--check-signature', package], timeout=60)
-        if release.number == '136':
+        if release.number in LOCAL_SIGNIN_RELEASES:
             verify_installer_publisher(signature)
         require(b'Developer ID Installer' in signature, failure)
         lines = [line.strip() for line in signature.splitlines() if line.strip().startswith(b'Notarization:')]
@@ -619,8 +627,9 @@ def review_signin_installer(scripts, revision, *, release=RELEASE132):
 
     require(publisher_revision() == revision, 'publisher_revision_changed')
     tested = public_payload_inventory(scripts)
-    if release == RELEASE136:
-        approved = review_window(installer=True, build=136, installer_plan=scripts / 'RuntimeUpgradePlan.json')
+    if release in (RELEASE136, RELEASE137):
+        approved = review_window(installer=True, build=int(release.number),
+                                 installer_plan=scripts / 'RuntimeUpgradePlan.json')
     else:
         require(release == RELEASE132, 'unqualified_signin_installer')
         approved = review_window(installer=True)
@@ -752,7 +761,7 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
     signed = output / (release.package_stem + "-signed.pkg")
     command("sign-package", ["/usr/bin/productsign", "--sign", args.installer_identity, package, signed], timeout=300)
     package.unlink()
-    if release.number == '136':
+    if release.number in LOCAL_SIGNIN_RELEASES:
         verify_installer_publisher(command("preflight-signature",
             ["/usr/sbin/pkgutil", "--check-signature", signed], timeout=60))
         # Check all the resources before sending a byte to the notary service.
@@ -771,7 +780,7 @@ exec "$AC_PACKAGE_SCRIPTS/AccountAccess-runtimeupgrade"
     command("independent-expand", ["/usr/sbin/pkgutil", "--expand-full", signed, independent], timeout=600)
     require((independent / "PackageInfo").read_bytes() == info_path.read_bytes(), "signed_package_info_changed")
     independent_scripts = independent / "Scripts"
-    if release.number == '136':
+    if release.number in LOCAL_SIGNIN_RELEASES:
         require(public_payload_inventory(independent_scripts) == public_payload_inventory(preflight / "Scripts"),
                 "notarized_resources_changed")
     resource_names = expanded_script_resource_names(independent_scripts)
