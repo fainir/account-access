@@ -41,6 +41,7 @@ PREASSEMBLED_BUILD130_MANIFEST_SHA256 = "0602047f0314bd9c608bc18c8dd5acb1d9c08eb
 PREASSEMBLED_BUILD131_MANIFEST_SHA256 = "bcb4a03861f7c9ec0f8f9ca457e1c04bf0b9a65833e532234d9ef54df1d4a84a"
 PREASSEMBLED_BUILD132_MANIFEST_SHA256 = "f8bfd0bbfb9f69a00db2ef766234646f26efb244dfb3cba47ef5f13884e8ea08"
 PREASSEMBLED_BUILD136_MANIFEST_SHA256 = "6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5"
+PREASSEMBLED_BUILD137_MANIFEST_SHA256 = "d21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64"
 PREASSEMBLED_BUILD119_MANIFEST_SHA256 = "630e77605faac2dfdace9faaa5da55e671335c6b18e62114d7f0224a8574f24c"
 
 # Installer provides the target volume as argument 3. The verified coordinator
@@ -289,7 +290,8 @@ def preassembled_manifest(path, expected):
                                 PREASSEMBLED_BUILD125_MANIFEST_SHA256, PREASSEMBLED_BUILD126_MANIFEST_SHA256,
                                 PREASSEMBLED_BUILD127_MANIFEST_SHA256, PREASSEMBLED_BUILD128_MANIFEST_SHA256,
                                 PREASSEMBLED_BUILD130_MANIFEST_SHA256, PREASSEMBLED_BUILD131_MANIFEST_SHA256,
-                                PREASSEMBLED_BUILD132_MANIFEST_SHA256, PREASSEMBLED_BUILD136_MANIFEST_SHA256}):
+                                PREASSEMBLED_BUILD132_MANIFEST_SHA256, PREASSEMBLED_BUILD136_MANIFEST_SHA256,
+                                PREASSEMBLED_BUILD137_MANIFEST_SHA256}):
         raise ValueError("reviewed_preassembled_image_required")
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     try:
@@ -303,7 +305,8 @@ def preassembled_manifest(path, expected):
         def fields(value):
             return (value.st_dev, value.st_ino, value.st_mode, value.st_uid, value.st_gid,
                     value.st_nlink, value.st_size, value.st_mtime_ns, value.st_ctime_ns)
-        if (len(raw) != before.st_size or fields(before) != fields(os.fstat(descriptor))
+        if (len(raw) != before.st_size or hashlib.sha256(raw).hexdigest() != expected
+                or fields(before) != fields(os.fstat(descriptor))
                 or fields(before) != fields(Path(path).lstat())):
             raise ValueError("preassembled_manifest_changed")
         ImageManifest(raw, expected)
