@@ -9,26 +9,30 @@ Account Access is a local service that manages saved passwords, sessions and
 configured login codes for approved account operations. Ask your existing AI
 agent for the work in ordinary language. Its portable skill and CLI use Account
 Access automatically when relevant, without a slash command or an MCP server.
-Codex and Claude Code have been exercised; other local agents can load the same
+Codex and Claude Code have been exercised. Other local agents can load the same
 skill or use the CLI.
 
 **Already have the protected Mac app?** Open **Applications > Account Access**
-and [use your connected accounts](#connect-and-use). Avoid starting the older
-preview. It can replace the connection your agents use.
+and choose [Automatic sign-in](docs/gmail-authenticator-and-sms.md#one-setup-for-later-sign-ins).
+Import selected Chrome logins once. Connect just the email, SMS or authenticator
+methods those sites need. Ask Codex or Claude Code, “Which websites can you
+sign in to?” Then name a site from the list. [Use your connected accounts](#connect-and-use)
+without repeating setup. A required passkey still needs device confirmation.
+Avoid starting the older preview. It can replace the connection your agents use.
 
 **New to Account Access?** The [public download](https://github.com/fainir/account-access/releases/tag/v0.7.4)
 is the 0.7.4 preview. The protected 0.8.0 release for Apple silicon and macOS
-14 or later is still in testing. Apple accepted the [build 136 installer for new Macs](qa/first-install-136.md#signed-first-installer).
-It remains private pending a clean system installation and repair test.
+14 or later is still in testing. The [first installer for build 137](qa/first-install-137.md)
+is separate from the [update for existing installations](qa/phone-recovery-137.md#installed-build-137).
+The new installer is private pending release checks.
 Each website needs a reviewed connector.
 Importing an unsupported login does not enable it.
 
 After the [original Chrome import and private Betterloop sign-in](qa/betterloop-private-2026-11-02/acceptance.md),
-both [updated agent commands](qa/agent-update-2026-12-16.md) confirmed that
-session after the [signed upgrade to build 136 and restart](qa/release-136.md#installed-build-136).
-The service needed several minutes to start. Both agents then worked without
-repeating setup. Personal verification by
-email, SMS and authenticator remains open. The signed [Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
+both [updated agent commands](qa/agent-startup-137.md#installed-clients) confirmed the
+session after the [signed upgrade to build 137 and restart](qa/phone-recovery-137.md#after-restart).
+Personal verification by email, SMS and authenticator remains open.
+The signed [Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
 has been tested on an emulator.
 
 See [release checks](READINESS.md) and [how Account Access handles your data](docs/data-handling.md).

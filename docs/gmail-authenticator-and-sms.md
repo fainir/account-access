@@ -27,7 +27,8 @@ prevent access to another website.
    under **Authenticator app**. Select only the entries you want to link.
 5. Ask Codex or Claude Code, “Which websites can you sign in to?” Then ask
    it to sign in to one of those sites by name. A successful sign-in gives
-   the agent only the access you approved. Passwords and codes stay local.
+   the agent only the access you approved. The agent never sees your
+   passwords or login codes.
 
 The service reuses an active session first. When it expires, supported sites
 can sign in again with the approved sources. If a site requires a passkey,

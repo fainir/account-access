@@ -1,4 +1,4 @@
-"""Run the notarized build 136 payload on an empty disposable Mac target.
+"""Exercise the notarized 136 installer, or the reviewed or notarized 137 installer.
 
 Ordinary user only. No Installer transaction, system registration, owner data,
 or existing Mac permissions. Only the isolated test worker is ever stopped.
@@ -36,11 +36,12 @@ def verify_choices(raw):
             and paths[0].endswith('#payload.pkg'), 'wrong_component')
 
 
-def materialize(work, *, repair):
+def materialize(work, *, repair, build=136):
     from account_access import install_image as image
 
     uid = os.getuid()
     require(uid == os.geteuid() != 0, 'ordinary_user_only')
+    require(type(build) is int and build in (136, 137), 'unknown_install_image')
     scripts = work / 'expanded/payload.pkg/Scripts'
     source = scripts / 'PublicImage'
     dest = work / 'empty'
@@ -52,8 +53,10 @@ def materialize(work, *, repair):
         library.mkdir(parents=True)
         applications.mkdir()
         journal.mkdir(mode=0o700)
-    manifest = image.ImageManifest((scripts / 'RecoveryManifest.json').read_bytes(),
-                                   '6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5')
+    # The disposable interpreter has no dependencies on the packaging scripts.
+    expected = ('6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5' if build == 136 else
+                'd21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64')
+    manifest = image.ImageManifest((scripts / 'RecoveryManifest.json').read_bytes(), expected)
     with ExitStack() as stack:
         def folder(path):
             require(path.resolve(strict=True) == path and path.is_relative_to(work), 'unsafe_test_path')
@@ -111,7 +114,7 @@ def local_command(vault, command, python):
     raise ValueError('wrong_test_host')
 
 
-def installed_journey(work, dependencies):
+def installed_journey(work, dependencies, build=136):
     """Executed by the new copy, with its own home and four synthetic websites."""
     from account_access import install_image, verification_demo
     require(__debug__ and os.getuid() == os.geteuid() != 0, 'ordinary_user_only')
@@ -141,7 +144,7 @@ def installed_journey(work, dependencies):
             require(root == vault / 'service', 'wrong_test_store')
             saved = vault.lstat().st_ino
             protection.close()
-            materialize(work, repair=True)
+            materialize(work, repair=True, build=build)
             protection.enter_context(readonly_runtime(runtime))
             require(vault.lstat().st_ino == saved, 'vault_replaced')
         with original(root, mode) as pid:
@@ -186,36 +189,63 @@ def run_journey(args, home, env):
             raise ValueError('journey_failed:' + str(lines[-6:]))
 
 
-def run(work):
+def selected_package(mode):
+    from scripts import build_direct_runtime_upgrade_candidate as builder
+    from scripts import review_first_installer as review
+
+    def command(label, argv, *, timeout):
+        return builder.checked(argv, timeout=timeout)
+
+    if mode == '136':
+        package, digest, release = PACKAGE, DIGEST, builder.RELEASE136
+    else:
+        require(mode in ('--candidate-137', '--notarized-137'), 'unknown_install_image')
+        plan = review.candidate(137)
+        review.pinned(plan.source, plan.digest)
+        if mode == '--candidate-137':
+            # Only the local pinned archive is eligible. Its package scripts
+            # are never installed or executed by this exercise.
+            return plan.source, plan.digest, builder.RELEASE137
+        package = plan.work / 'Account-Access-arm64-notarized.pkg'
+        digest = review.verify_signed(package, plan.inventory(plan.source, plan.digest), build=137)
+        release = builder.RELEASE137
+    require(package.resolve(strict=True) == package and package.is_file()
+            and builder.file_digest(package) == digest, 'unexpected_release_package')
+    require(builder.verify_notarized_installer(command, package, release) == digest,
+            'wrong_signed_package')
+    return package, digest, release
+
+
+def run(work, mode='136'):
     import pytest
     from account_access import install_image, package_manifest
     from macos.system_package import native_manifest_preflight, preassembled_inventory
     from scripts import build_direct_runtime_upgrade_candidate as builder
     from scripts.check_signin_upgrade import check_files
 
-    def command(label, argv, *, timeout):
-        return builder.checked(argv, timeout=timeout)
-
-    require(PACKAGE.resolve(strict=True) == PACKAGE and PACKAGE.is_file()
-            and builder.file_digest(PACKAGE) == DIGEST, 'unexpected_release_package')
-    require(builder.verify_notarized_installer(command, PACKAGE, builder.RELEASE136) == DIGEST,
-            'wrong_signed_package')
-    verify_choices(builder.checked(['/usr/sbin/installer', '-showChoicesXML', '-pkg', PACKAGE, '-target', '/']))
-    builder.checked(['/usr/sbin/pkgutil', '--expand-full', PACKAGE, work / 'expanded'], timeout=600)
-    require(builder.file_digest(PACKAGE) == DIGEST, 'package_changed')
+    package, digest, release = selected_package(mode)
+    build = int(release.number)
+    verify_choices(builder.checked(['/usr/sbin/installer', '-showChoicesXML', '-pkg', package, '-target', '/']))
+    builder.checked(['/usr/sbin/pkgutil', '--expand-full', package, work / 'expanded'], timeout=600)
+    require(builder.file_digest(package) == digest, 'package_changed')
     scripts = work / 'expanded/payload.pkg/Scripts'
     manifest = scripts / 'RecoveryManifest.json'
     raw = manifest.read_bytes()
-    require(builder.digest(raw) == builder.RELEASE136.after, 'unexpected_image')
+    require(builder.digest(raw) == release.after, 'unexpected_image')
     preassembled_inventory(scripts / 'PublicImage', raw)
-    native_manifest_preflight(scripts / 'AccountAccess-installerverify', raw)
+    verifier = scripts / 'AccountAccess-installerverify'
+    require(verifier.is_file() and not verifier.is_symlink() and
+            verifier.read_bytes() == (scripts / 'PublicImage' / BASE / 'bin' / verifier.name).read_bytes(),
+            'unexpected_verifier')
+    native_manifest_preflight(verifier, raw)
     # Initial copy uses the byte-identical recovery modules from the repo.
     for module in (install_image, package_manifest):
         relative = 'runtime/lib/python3.12/site-packages/account_access'
         source = Path(module.__file__)
         require(source.read_bytes() == (scripts / 'PublicImage' / BASE / relative / source.name).read_bytes(),
                 'recovery_module_mismatch')
-    print('Notarized package, Installer selection and native manifest verified.', flush=True)
+    label = 'Unsigned first installer' if mode == '--candidate-137' else 'Notarized first installer'
+    print(label, build, 'verified Installer selection and native manifest.', flush=True)
     check = work / 'check'
     builder.checked(['/usr/bin/xcrun', 'swiftc', '-O', '-parse-as-library', '-warnings-as-errors',
                      '-framework', 'Foundation', '-framework', 'CryptoKit',
@@ -233,25 +263,27 @@ def run(work):
         require(got == dict(status='VERIFIED', **COUNTS), 'native_target_check_failed')
         return check_files(base, target / 'Applications/Account Access.app', json.loads(raw)['roots'], os.getuid())
 
-    materialize(work, repair=False)
+    materialize(work, repair=False, build=build)
     before = verify()
     print('New empty target passed native file checks. Starting the installed test worker.', flush=True)
     args = [base / 'runtime/bin/python', '-I', '-B', '-c',
             "import runpy, sys; from pathlib import Path; runpy.run_path(sys.argv[1])['installed_journey']"
-            "(Path(sys.argv[2]), sys.argv[3])", Path(__file__).resolve(), work, Path(pytest.__file__).resolve().parents[1]]
+            "(Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]))", Path(__file__).resolve(), work,
+            Path(pytest.__file__).resolve().parents[1], str(build)]
     run_journey(args, home, env)
     require(verify() == before, 'public_roots_changed')
-    require(builder.file_digest(PACKAGE) == DIGEST, 'package_changed')
+    require(builder.file_digest(package) == digest, 'package_changed')
     print('Verified one setup, 8 synthetic logins, 2 worker restarts, in-queue repair and revocation.')
     print('System Installer registration, production vault and live MFA were not exercised.')
 
 
 def main():
-    require(len(sys.argv) == 1 and sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0,
+    require(sys.argv[1:] in ([], ['--candidate-137'], ['--notarized-137'])
+            and sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0,
             'ordinary_mac_test_only')
     with tempfile.TemporaryDirectory(prefix='aa-', dir='/private/tmp') as folder:
         os.chown(folder, -1, os.getgid())
-        run(Path(folder))
+        run(Path(folder), sys.argv[1] if len(sys.argv) == 2 else '136')
 
 
 if __name__ == '__main__':

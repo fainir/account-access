@@ -75,6 +75,15 @@ case ["--fresh-136"]:
     """
     action = "Sign First Installer"
     response = "APPROVED_FRESH_INSTALLER_136"
+case ["--fresh-137"]:
+    review.messageText = "Sign build 137 for new Macs?"
+    review.informativeText = """
+    Sign the Account Access 0.8.0 build 137 first installer with your Developer ID for team WBULD6N4NQ and submit it to Apple for notarization.
+
+    This costs $0. Only program files go to Apple. Your installed app and accounts stay unchanged. This does not publish the installer.
+    """
+    action = "Sign First Installer"
+    response = "APPROVED_FRESH_INSTALLER_137"
 default:
     exit(1)
 }
