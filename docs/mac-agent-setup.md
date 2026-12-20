@@ -12,7 +12,7 @@ If the agent lists your approved connections, you can use them. A paused
 connection needs its own local review. Reimporting all passwords will not
 resolve a verification prompt.
 
-**For maintainers of builds 130 and 132.** Earlier signed builds already
+**For maintainers of builds 130, 132, 136 and 137.** Earlier signed builds already
 contain the Account Access launcher and interpreter. The offline update adds
 the website sign-in command to the connected host or hosts. It needs no
 administrator access, new Python installation, external drive or account
@@ -37,6 +37,23 @@ The installer checks both destinations before replacing any recognized command
 files. It adds website instructions beside a matching older block and preserves
 custom text. If a destination has unknown content, it stops. It leaves the
 native Account Access launchers and command permissions in place.
+
+On builds 136 and 137, maintainers can place the reviewed archive in a
+private, permanent location to enable the startup check. With an existing
+user-owned `~/.local/bin` directory and no earlier file at this path, run
+these two commands from the checkout instead of running the temporary copy.
+
+```sh
+python3 -I scripts/build_signin_companion.py "$HOME/.local/bin/account-access-agent.pyz"
+"/Library/Application Support/Account Access/runtime/bin/python" -I -B -S "$HOME/.local/bin/account-access-agent.pyz"
+```
+
+After a restart or outage, the updated agent instructions call the archive
+with `--wait-ready codex` or `--wait-ready claude`. This waits up to 15 minutes
+for the browser and recovery worker. It prints only a status and
+`verified_now: false`. It cannot start a login. Continue on `READY` by checking
+the approved sites. If an earlier task exists, follow that same task.
+Keep the archive in place while the agents reference it.
 
 Start a fresh agent session and ask for a specific approved website.
 The agent can use `signin --available` to list eligible real websites without

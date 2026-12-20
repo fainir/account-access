@@ -1,6 +1,7 @@
-# Connect Gmail, Google Authenticator and SMS codes
+# Set up automatic sign-in on your Mac
 
-These are three separate ways a website can verify a sign-in:
+Open **Automatic sign-in** in Account Access. Start with the accounts you want
+your agent to use. You can leave other accounts and methods unconnected.
 
 | Where you normally find the code | What Account Access uses |
 | --- | --- |
@@ -15,25 +16,35 @@ There is no need to import its unchanged password again. Only set up a method
 the website uses. Harel is optional. A pending challenge there does not
 prevent access to another website.
 
-The one-time-setup candidate adds **Automatic sign-in** in the Mac sidebar.
-Import passwords and review their permitted reads together, then connect the
-verification sources those websites need. Saved passwords, enrolled authenticator
-keys, the checked mailbox and paired SMS source are reused during later
-supported logins; the AI does not receive the password or changing code.
-Completed source setup is not repeated for every AI session. A changed password,
-removed source, new website permission or owner-presence check needs its own repair.
+1. Under **Passwords**, import a Chrome password export locally. Review each
+   selected username and what your agents can do before you save. Skip this
+   step for logins you already imported.
+2. Under **Gmail or email**, look for **Mailbox checked**. A checked mailbox
+   can be reused. Approve the login messages for the specific website once.
+3. For text messages, pair the phone under **SMS on Android** and approve
+   the sender for that website. Keep the phone connected.
+4. For Google Authenticator, choose **Import my authenticator accounts**
+   under **Authenticator app**. Select only the entries you want to link.
+5. Ask Codex or Claude Code, “Which websites can you sign in to?” Then ask
+   it to sign in to one of those sites by name. A successful sign-in gives
+   the agent only the access you approved. Passwords and codes stay local.
 
-The candidate's **Import my authenticator accounts** accepts one complete Google
+The service reuses an active session first. When it expires, supported sites
+can sign in again with the approved sources. If a site requires a passkey,
+confirm it on your device. A changed password, revoked permission or new
+challenge can also require your attention.
+
+**Import my authenticator accounts** accepts one complete Google
 Authenticator transfer export and lets you map several keys to configured
 website sources in one review. Every mapping starts at **Do not import**. Select
 each key at most once, check its website/account, then approve **Import selected
 authenticators**. All selected source definitions, account bindings and enrollment
-revisions must still match; otherwise none of the selected keys change. Successful
+revisions must still match for any selected key to change. Successful
 enrollment and consumption of the encrypted preview share one transaction.
 Unselected keys are discarded. This does not add websites, credentials or AI grants.
 The earlier per-website setup-key/QR path remains available under Verification.
 
-The [installed build 136](../qa/release-136.md#installed-build-136) includes password import,
+The [installed build 137](../qa/phone-recovery-137.md#installed-build-137) includes password import,
 Harel email and SMS setup, and Google Authenticator import.
 The public 0.7.4 preview has different controls. A saved source
 alone does not confirm that a website has accepted a new sign-in.

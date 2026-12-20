@@ -2,6 +2,8 @@ Evidence for READINESS.md rows. Layout: qa/<row-id>/<date>-<width>.png and qa/<r
 qa/ux/, qa/gates/, qa/perf/, qa/prod/ for reviews, gates, Lighthouse and production smoke tests.
 Keep it small: overwrite superseded screenshots. Never store secrets or real user data here.
 
+For [restart and setup](agent-startup-137.md), run `pytest -q tests/test_agent_readiness.py tests/test_agent_upgrade_guidance.py`. Check both installed clients using read-only discovery before any authorized site check. Startup readiness alone cannot confirm a website session.
+
 For [website sign-in](site-signin-2026-12-16.md), run `pytest -q tests/test_site_signin.py` with the local fixture browser. Only synthetic providers may clear their sessions. Confirm a permitted live read separately through the installed launcher.
 
 For the [offline agent update](agent-update-2026-12-16.md), use `uv run --locked pytest -q tests/test_signin_companion.py tests/test_signin_recovery.py tests/test_harel_agent_signin.py`. These tests inject a lost status reply. Confirm one submission, the original task ID, and no additional request after denial or revocation. The Harel transport, mailbox and phone are test fixtures. Never use personal setup data in this suite.
