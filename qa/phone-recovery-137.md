@@ -90,7 +90,11 @@ In a separate temporary test home, the **installed** runtime passed the offline 
 
 ## Local release checks
 
-The first full run of the 137 installer revision (`675ad17`) completed all 26 stages. All native and packaging stages passed. The Python stage reported 5,619 passed, five skipped, one failure and one setup error. SQLite reported disk I/O on a disposable fixture. The package inspection correctly refused the checkout while installation notes were uncommitted. The eight identity checks and all 28 packaging cases passed separately. All 243 targeted checks passed together on the clean pushed checkout. The full rerun must finish on a clean checkout before merge. Keep subsequent notes out of the worktree until the packaging checks complete.
+The first full run of the 137 installer revision (`675ad17`) completed all 26 stages. All native and packaging stages passed. The Python stage reported 5,619 passed, five skipped, one failure and one setup error. SQLite reported disk I/O on a disposable fixture. The package inspection correctly refused the checkout while installation notes were uncommitted. The eight identity checks and all 28 packaging cases passed separately. All 243 targeted checks passed together on the clean pushed checkout.
+
+On the clean checkout at `a41341f` all 25 non-Python stages passed. Python reported 5,620 passed, five skipped and one failure. The two earlier failures cleared. The [scripted email case](../tests/test_identity_login.py) stopped at the one-second username transition with `login_identity_not_completed`, before the password or email step. All eight username-first combinations then passed unchanged. The same case passed again with all 273 focused checks covering setup, authorization, session reuse, SMS recovery, installation and packaging. The cause of the timeout was not established.
+
+For the current full result use the latest `local-ci` status on [the draft pull request](https://github.com/fainir/account-access/pull/3) for the exact pushed commit. The local log is `~/.agents/ci-logs/account-access-<first seven commit characters>.log`. Keep the checkout clean until that run exits. A focused pass alone does not qualify a release.
 
 ## After restart
 
