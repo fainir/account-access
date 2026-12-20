@@ -7,8 +7,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Diagnosis: Build 136 is installed. The service recovered automatically after a slow boot and both agents confirmed an existing approved session. No enrolled live site is ready for automatic MFA.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
-- Feasible because: The 130 files and signed 136 package match. All 20 changes in the update plan were rehearsed on the clone. No additional macOS installation or external drive is needed.
-- Next objective: Verify the [SMS recovery fix](qa/phone-recovery-137.md) on build 137 from the installed 136 baseline. Keep the [signed update](qa/release-136.md#installed-build-136), [first installer](qa/first-install-136.md#signed-first-installer) and every account grant intact. Routine login tests use existing permissions or controlled accounts.
+- Feasible because: All 27,562 public entries recovered from the installed program matched the pinned 136 manifest. Use that program as the sole dependency image for 137 recovery. No additional macOS installation or external drive is needed.
+- Next objective: Deliver the [SMS recovery fix](qa/phone-recovery-137.md) from the installed 136 baseline. Preserve the signed installation and every grant. Earlier local installer copies were lost to cleanup. Keep verified public programs outside the transient checkout.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -36,9 +36,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/first-install-136.md#after-initial-setup) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-17 | ok |
-| P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-16 | ok |
-| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/release-136.md#notarized-installer) | Use a clean commit and the fixture browser. Require exact program files in the wheel and Mac app. Run both clients against a replacement worker. Require a full local run through the shared wrapper before merging. Keep GitHub Actions off. | 2026-12-17 | ok |
+| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/first-install-136.md#after-initial-setup) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-20 | ok |
+| P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-20 | ok |
+| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-20 | retry |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [Installed build and agent access](qa/release-136.md#installed-build-136) | matching signed update, later kernel boot, preserved identities, native launch and both agent checks pass | 2026-12-17 | ok |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-15 | ok |
 
@@ -50,11 +50,13 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Harel email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Test with controlled accounts. Live email and SMS require existing permissions. |
 | Personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Keep the existing Lemon Squeezy challenge paused until the account has an approved verification method. |
 | Publication | F10/D37/D61/D64/D65/D66/D68/D69 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
-| Installed service reliability | product, D67/D70/D71/D72, P4 | session | Browser health, sign-in after setup, paired phone recovery and the 136 to 137 update | 1 | New release or observed service regression |
+| Installed service reliability | product, D67/D70/D71/D72/D73, P4 | session | Browser health, sign-in after setup, paired phone recovery and the 136 to 137 update | 1 | New release or observed service regression |
 
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Build 136 passed D36 and D37. The temporary restart check is closed. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-20 - P3 - The Google Messages extension needs the full Chromium test browser. The packaged headless shell alone cannot run that test. Keep both in an isolated fixture folder and retain only the sealed headless browser in the product.
 
 - 2026-12-17 - P4 - [Verify the signed package](qa/release-136.md#notarized-installer) with the stapled ticket and an uncached Gatekeeper check before reading the notary line. A missing line allows one read-only recheck. Never repeat a completed signature or submission.
 - 2026-12-17 - P3 - After an interrupted first-package signing run, distinguish a signed file from a prepared Apple job. A [read-only comparison](qa/first-install-136.md#publisher-review) prevents another signing request for the same artifact.
@@ -73,4 +75,3 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 
 - 2026-11-16 - P4/P5 - Reopen installed acceptance on a real outage; use exact job/log/parent read-back and distinguish discovery from actual operation completion - evidence: socket-recovery-2026-11-16.md - read on 2026-11-18.
 - 2026-11-06 - Strategy review - Keep the ordered policy: real native Harel enrollment is still absent; existing retry restores the app while the service is healthy. Preserve the unchanged qualified runtime and leave action22 local; no personal polling or repeated build - evidence: installed128-acceptance.md - read on2026-11-07.
-- 2026-11-05 - P1 - Verify reuse after expiring site sessions and reopening fixture state in a separate worker PID; saved-session reads alone do not prove automatic sign-in - evidence: D30 regression and final31 changed-file cases - read on2026-11-06.

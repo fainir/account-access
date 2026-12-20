@@ -46,6 +46,14 @@ The guided identity setup failure reproduced separately. The demo delivers SMS d
 
 Both installed agents reported Betterloop available. Codex requested one live status check. Claude Code followed that same request to completion with authentication confirmed during the task. This proves access using the saved session, not a fresh private MFA challenge.
 
+## Replacement candidate
+
+The [corrected program](https://github.com/fainir/account-access/commit/7d7e3536599708bc025753e5e7a3ac06c1461825) passed 182 tests covering the SMS sender, identity login, Google Messages, Harel email and SMS, paired phone recovery, code handling, transfer and both agents. All 226 publisher and installer tests passed. The initial full run remains failed. The five skipped cases were Android SDK signing, file name collisions, a historical signed checker, a disposable Mac worker and an inert Installer volume test.
+
+The unchanged Mac sources passed the gateway and owner checks on both architectures, the native UI, all 87 gateway checks, desktop connection, browser bridge, email callback and reopen tests. The replacement 137 app and helper are universal. The embedded wheel matched the new program. With the verified 136 runtime, the packaged browser and controlled login tests passed in direct, restart and launcher modes. All 15 packaged SMS checks passed, including the original guided setup test and four transport separation tests.
+
+The publisher checks the same source, selected program, runtime, test count and clean revision before approval. The local command is `python -m scripts.build_signin_update_image --build 137 --reuse-baseline` with the project interpreter. Signing adds `--sign --review-window` only for a new review. First check for an existing decision or signed target. Do not use the initial unsigned copy. For the eventual 136 to 137 update, the dependency manifest is 136 and the unchanged native source is 131. A full green local CI run remains required before merging. Use the matching full Chromium and headless shell in `dist/qa-browser-137`.
+
 ## Limits
 
 The Mac can check its own listener. This cannot confirm carrier delivery, the Android notification permission or whether the phone is online. A permanent address change or certificate expiry needs [new phone trust](../android/README.md). Live email, SMS and authenticator runs require approved, enrolled accounts. The [existing personal challenges](../READINESS.md#next-run) were left alone.

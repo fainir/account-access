@@ -54,3 +54,19 @@ def test_qualification_names_the_runtime_actually_copied(tmp_path, monkeypatch, 
     assert report['base_manifest_sha256'] == builder.RELEASE136.after
     assert report['dependency_manifest_sha256'] == (builder.RELEASE136 if reuse else builder.RELEASE131).after
     assert report['native_source_commit'] == builder.RELEASE131.target_source
+
+
+@pytest.mark.parametrize('count', [10, 14, 15])
+def test_review_requires_guided_setup_and_transport_checks(tmp_path, monkeypatch, count):
+    def run(argv, **kwargs):
+        program = argv[argv.index('-c') + 1]
+        assert 'test_direct_sms_transport.py' in program
+        assert 'test_guided_browser_adds_identity_login_with_owner_selected_sms_scope' in program
+        return SimpleNamespace(stdout=f'{count} passed in 25.00s\n'.encode())
+
+    monkeypatch.setattr(builder, 'command', run)
+    if count == 15:
+        builder.check_recovery(tmp_path / 'payload', tmp_path)
+    else:
+        with pytest.raises(ValueError, match='incomplete_phone_recovery'):
+            builder.check_recovery(tmp_path / 'payload', tmp_path)

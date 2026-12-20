@@ -51,9 +51,9 @@ def candidate(build):
                          '3bd22030725cdc0d90caf68f2dd94b16bae53a99ad9855c31854bb0cfae9489d',
                          '4d3a4f0f0ce060afc5960b569993d7f422d6ecdc76a1f10f625c679388b7aacd')
     if build == 137:
-        return Candidate('9bce009f8f2ef4bc3821ba86e2ec5423bb31113c',
-                         '70a4ccee15b304e9d332c75cc2ebd8eacd7afbc31628272a73107a8ae1e2afb7',
-                         'd75c2cb542263974090be352196f9b6e1487451647f6166bf1a205ca68fbbb44')
+        return Candidate('7d7e3536599708bc025753e5e7a3ac06c1461825',
+                         '27d7fa4c6b17294aad09ed961b441e093759f22c0b596d8fa9542e6302afdde9',
+                         '411d9290624bab257fc9b37af217460ed517cc153f2ee40f098d7d1e969ae0c5')
     raise ValueError('unknown_signin_build')
 
 # Load the test decorator separately. No development package directory is on
@@ -171,7 +171,9 @@ assert __debug__ and Path(sys.executable).resolve().is_relative_to(runtime)
 sys.path.extend([str(deps), str(tests)])
 import pytest
 status = pytest.main(['-q', '-p', 'no:cacheprovider', '-c', '/dev/null', '--import-mode=importlib',
-                      str(tests / 'test_phone_recovery.py')])
+                      str(tests / 'test_phone_recovery.py'), str(tests / 'test_direct_sms_transport.py'),
+                      str(tests / 'test_identity_contact_login.py') +
+                      '::test_guided_browser_adds_identity_login_with_owner_selected_sms_scope'])
 for name, module in list(sys.modules.items()):
     if name.split('.')[0] in ('account_access', 'playwright') and getattr(module, '__file__', None):
         assert Path(module.__file__).resolve().is_relative_to(runtime)
@@ -182,9 +184,9 @@ sys.exit(status)
                      env={'HOME': str(home), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
                           'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
     summary = result.stdout.splitlines()
-    require(summary and re.fullmatch(rb'10 passed in [0-9.]+s(?: \([0-9:]+\))?', summary[-1]),
+    require(summary and re.fullmatch(rb'15 passed in [0-9.]+s(?: \([0-9:]+\))?', summary[-1]),
             'incomplete_phone_recovery')
-    print('Passed packaged SMS recovery with a simulated phone.', flush=True)
+    print('Passed all 15 packaged SMS recovery, isolation and guided setup checks.', flush=True)
 
 
 def dependency_image(build, reuse_baseline):
@@ -325,7 +327,8 @@ def main():
     sources = ['account_access', 'macos', 'tests/test_verification_journey.py']
     if args.build == 137:
         sources.extend(['tests/conftest.py', 'tests/test_phone_recovery.py', 'tests/test_harel_sms_setup.py',
-                        'tests/test_harel_setup.py', 'tests/test_harel_protocol.py'])
+                        'tests/test_harel_setup.py', 'tests/test_harel_protocol.py',
+                        'tests/test_direct_sms_transport.py', 'tests/test_identity_contact_login.py'])
     require(subprocess.run(['git', 'diff', '--quiet', expected.program, '--', *sources], cwd=ROOT).returncode == 0,
             'unexpected_program_changes')
     with tempfile.TemporaryDirectory(dir=output) as temporary:
