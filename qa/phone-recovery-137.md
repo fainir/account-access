@@ -38,6 +38,14 @@ The restored checkout reproduced the 137 app inventory and wheel hashes exactly.
 
 The [recovery option](../scripts/build_signin_update_image.py) uses this exact 136 image for both the predecessor and the runtime. The unchanged native binaries still come from 131. Each copy is checked against the pinned 136 digest. This option is specific to 137 and preserves the separate native approval for the app. All 223 publisher and installer checks passed, including the [source and qualification tests](../tests/test_signin_runtime_recovery.py). Independent source review passed. No initial import or grant was repeated.
 
+## Guided SMS setup
+
+On December 20 the full Python run on bccb696 reported 5,598 passed, five skipped and three failures. The Google Messages extension needed the full Chromium test browser. All 24 Google Messages cases passed on the matching Playwright browser in a separate test folder. The Harel cancellation check was still reading its test mailbox when the five-second test deadline elapsed. All four cancellation and authority changes passed on repeat, with no further fetch after cancellation.
+
+The guided identity setup failure reproduced separately. The demo delivers SMS directly but the new network check was waiting for a physical phone. The corrected [demo](../account_access/demo.py) registers its in-process sender only for its own local SMS endpoint. The [broker](../account_access/codes.py) ignores this option outside test mode. The original pairing, source, delivery and revocation checks still run. The unchanged guided setup and all three failing cases passed in the 19-case rerun. Four [separation checks](../tests/test_direct_sms_transport.py) passed, including the case that forbids consulting a demo sender outside test mode. Independent source review passed. The original unsigned candidate must not be signed.
+
+Both installed agents reported Betterloop available. Codex requested one live status check. Claude Code followed that same request to completion with authentication confirmed during the task. This proves access using the saved session, not a fresh private MFA challenge.
+
 ## Limits
 
 The Mac can check its own listener. This cannot confirm carrier delivery, the Android notification permission or whether the phone is online. A permanent address change or certificate expiry needs [new phone trust](../android/README.md). Live email, SMS and authenticator runs require approved, enrolled accounts. The [existing personal challenges](../READINESS.md#next-run) were left alone.

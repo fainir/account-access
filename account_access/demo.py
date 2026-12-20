@@ -277,6 +277,10 @@ def environment(root, *, install=False, public_sites=False):
             store.put("credential:internet-valid", {"username": "tomsmith", "password": "SuperSecretPassword!"})
         store.configure(config)
         broker = Broker(store)
+        # This provider alone can send its synthetic SMS in process. Match
+        # the exact ephemeral login endpoint, even in a mixed demo catalog.
+        broker.codes.direct_sms = lambda spec: (
+            callable(provider.delivery) and getattr(spec, "login_url", None) == provider.base + "/sms/login")
         connect_demo(broker)
         store.put("credential:demo-web", {"username": "demo@example.test", "password": DEMO_PASSWORD})
         store.put("credential:demo-mfa", {"username": "demo@example.test", "password": DEMO_PASSWORD})

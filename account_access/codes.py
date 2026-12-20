@@ -66,6 +66,7 @@ class Codes:
         self.oauth = oauth
         self.native_transport = None
         self.phone_ready = None
+        self.direct_sms = None
 
     @staticmethod
     def mailbox_account(source):
@@ -337,7 +338,11 @@ class Codes:
             pair = self.store.get("phone-pair:" + source_id) or {}
             if credentials.get("enabled") is not True or not pair.get("token"):
                 raise AccessError("NEEDS_USER", "phone_not_paired", "sms")
-            if self.phone_ready is not None:
+            # The local demonstration provider can deliver straight to the
+            # broker. Every real account still requires its paired listener.
+            direct = (config.test_mode and self.direct_sms is not None
+                      and self.direct_sms(config.accounts.get(account)))
+            if not direct and self.phone_ready is not None:
                 self.phone_ready()
         if source.kind == "twilio":
             window["gateway_baseline"] = [item["sid"] for item in self.gateway_messages(source, credentials, started)]
