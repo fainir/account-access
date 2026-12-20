@@ -72,6 +72,26 @@ The final run restricted file creation only in the cloned program directories. A
 
 The earlier full run on bccb696 finished with 25 of 26 stages passing. Python was the only failed stage. The three failures passed on focused reruns. The source release still requires a clean full run before merge.
 
+## Installed build 137
+
+December 20, 2026. Apple accepted the single installer submission. The publisher and an independent reviewer checked the attached ticket, uncached Gatekeeper assessment, expected installer identity and both copies of the 6,236,352-byte package. The 131 expanded files matched. The [136 to 137 plan](../macos/direct_runtime_upgrade_plan.py) and signed arm64 helper passed. Installer selected one component and reported `RequireRestart`.
+
+The [baseline check](../scripts/check_signin_upgrade.py) matched the installed 136 image, original support directory, application link and broker. The first authorization command stopped before a PackageKit install was recorded. The byte-identical copy in the project directory reached Installer. The package script reported `UPDATED_GUI_UNVERIFIED` at checkpoint `complete` at 15:37:50 local time. PackageKit recorded the installation in system history, ended at 15:37:51 and the Installer command exited successfully. This is a scripts-only update with no separate payload receipt.
+
+After installation all 27,562 public entries matched the target manifest expanded from the notarized package. The support directory and application link kept their original identities. The owner app, helper and broker passed strict signature and publisher checks. The system application link reported build 137. The protected app opened and displayed one native Account Access window. The broker process stayed stable. The browser initially reported unavailable. It reached ready without intervention by 15:41:21. The service reported zero consecutive background failures.
+
+## Live account access
+
+Codex started one live Betterloop status task on build 137. Claude Code followed the same task to completion. The service confirmed authentication during that task. This establishes saved-session reuse only.
+
+Both launchers listed Betterloop as the only eligible live site. Neither had a Harel email or SMS grant before or after installation. The checked mailbox remains available for first setup. Reading the existing Lemon Squeezy task returned the original pending challenge and zero completed steps. No new sign-in, code request or grant was submitted for these accounts. Namecheap stayed paused.
+
+In a separate temporary test home, the **installed** runtime passed the offline browser check and [password import, email, SMS and authenticator sign-ins](../tests/test_verification_journey.py) directly, after worker restart and through both agent launchers. All 15 SMS recovery, setup and isolation cases passed. These checks used synthetic accounts. Physical delivery and real MFA are unverified.
+
+## After restart
+
+The installer finished during the same boot as the 136 baseline check. Keep the original baseline private. The package `Account-Access-0.8.0-build-137-update-from-136.pkg` and `install-baseline` are together in `dist/agent-signin-release137` and the project folder under `release-137/program-7d7e353`. Do not reinstall. After the Mac restarts, pass the package path and three saved fields as separate arguments to `.venv/bin/python -B -E -s -m scripts.check_signin_upgrade "$PKG" --target 137 --after "$BOOT" "$SUPPORT" "$ALIAS"`. Verify a different boot, stable service, browser readiness and installed agent access. Never force a private logout to test an MFA method.
+
 ## Limits
 
 The Mac can check its own listener. This cannot confirm carrier delivery, the Android notification permission or whether the phone is online. A permanent address change or certificate expiry needs [new phone trust](../android/README.md). Live email, SMS and authenticator runs require approved, enrolled accounts. The [existing personal challenges](../READINESS.md#next-run) were left alone.
