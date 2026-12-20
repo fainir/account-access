@@ -1,4 +1,4 @@
-"""Check a pinned sign-in release against its predecessor using 131's sealed dependencies.
+"""Check a pinned sign-in release using a sealed dependency image.
 
 By default run only offline acceptance on a private disposable copy. A publisher
 can opt in at a local terminal to sign just the changed owner app. This step
@@ -187,11 +187,22 @@ sys.exit(status)
     print('Passed packaged SMS recovery with a simulated phone.', flush=True)
 
 
+def dependency_image(build, reuse_baseline):
+    if reuse_baseline:
+        require(build == 137, 'unexpected_runtime_baseline')
+        return ROOT / 'dist/agent-signin-release136/publisher/target-image', RELEASE136
+    return ROOT / 'dist/harel-sms-release131/target-image', RELEASE131
+
+
 def prepare(scratch, donor, source_app, build=132):
     expected = candidate(build)
+    source, release = dependency_image(build, False)
+    if donor != source:
+        source, release = dependency_image(build, True)
+        require(donor == source, 'unexpected_dependency_image')
     image = scratch / 'image'
     command(['/bin/cp', '-cRp', donor, image], timeout=360)
-    checked_image(image, donor.parent / 'target-manifest.json', RELEASE131.after)
+    checked_image(image, donor.parent / 'target-manifest.json', release.after)
     payload = image / SUPPORT
     for role in ('broker', 'bootstrap', 'installerverify'):
         peer = signature(payload / 'bin' / ('AccountAccess-' + role), IDENTIFIER + '.' + role)
@@ -243,8 +254,9 @@ def native_decision(options, expected):
     return True
 
 
-def sign_image(image, revision, build=132):
+def sign_image(image, revision, build=132, *, reuse_baseline=False):
     expected = candidate(build)
+    _, dependency = dependency_image(build, reuse_baseline)
     payload = image / SUPPORT
     app = payload / 'owner.app'
     checked_app(app, build)
@@ -264,7 +276,7 @@ def sign_image(image, revision, build=132):
     raw = manifest(image, '0.8.0', 'arm64')
     baseline = RELEASE136 if build == 137 else RELEASE130
     report = dict(status='TARGET_IMAGE_QUALIFIED', owner_app_build=build, source_image_build=int(baseline.number),
-                  base_manifest_sha256=baseline.after, dependency_manifest_sha256=RELEASE131.after,
+                  base_manifest_sha256=baseline.after, dependency_manifest_sha256=dependency.after,
                   manifest_sha256=hashlib.sha256(raw).hexdigest(), builder_commit=revision,
                   target_source_commit=expected.program, owner_source_commit=expected.program,
                   native_source_commit=RELEASE131.target_source, project_wheel_sha256=expected.wheel,
@@ -280,7 +292,11 @@ def main():
     parser.add_argument('--build', type=int, choices=(132, 136, 137), default=132)
     parser.add_argument('--sign', action='store_true', help='publisher only, requires local confirmation')
     parser.add_argument('--review-window', action='store_true', help='show the publisher a native approval dialog')
+    parser.add_argument('--reuse-baseline', action='store_true',
+                        help='use the verified build 136 program image for build 137 dependencies')
     args = parser.parse_args()
+    if args.reuse_baseline and args.build != 137:
+        parser.error('--reuse-baseline requires build 137')
     if args.review_window and not args.sign:
         parser.error('--review-window requires --sign')
     if args.build in {136, 137} and args.sign and not args.review_window:
@@ -302,9 +318,10 @@ def main():
         checked_image(installed / 'target-image', installed / 'target-manifest.json', RELEASE136.after)
     else:
         checked_image(previous / 'base-image', previous / 'base-manifest.json', RELEASE130.after)
-    donor = previous / 'target-image'
-    checked_image(donor, previous / 'target-manifest.json', RELEASE131.after)
-    print('Verified the predecessor and build 131 dependency image.', flush=True)
+    donor, dependency = dependency_image(args.build, args.reuse_baseline)
+    if not args.reuse_baseline:
+        checked_image(donor, donor.parent / 'target-manifest.json', dependency.after)
+    print(f'Verified the predecessor and build {dependency.number} dependency image.', flush=True)
     sources = ['account_access', 'macos', 'tests/test_verification_journey.py']
     if args.build == 137:
         sources.extend(['tests/conftest.py', 'tests/test_phone_recovery.py', 'tests/test_harel_sms_setup.py',
@@ -337,7 +354,7 @@ def main():
         require(approved, 'publisher_cancelled')
         preassembled_inventory(target, tested)
         require(publisher_revision() == revision, 'publisher_revision_changed')
-        raw, report = sign_image(target, revision, args.build)
+        raw, report = sign_image(target, revision, args.build, reuse_baseline=args.reuse_baseline)
         result = scratch / 'verified'
         result.mkdir(mode=0o700)
         target.rename(result / 'target-image')

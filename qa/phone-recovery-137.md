@@ -24,6 +24,20 @@ Ten phone recovery tests passed from the packaged runtime. The release check pin
 
 The previous update and its saved baseline matched after restart. The installed build 136 public files and signatures passed again and the expected broker was running. No program was installed by these checks.
 
+## Existing setup across versions
+
+On December 17 two staged program copies completed a controlled upgrade rehearsal. Build 136 paired a simulated Android phone. Build 137 started offline, then reused the recorded address, port, certificate pin and source generation. The original sender delivered once. A replay was refused.
+
+A second exercise used the [restart fixture](../tests/test_signin_restart.py) and an isolated service home. One initial password import, email and SMS setup and a separate simulated authenticator transfer supported eight fresh logins. The first four ran on 136. With the service stopped and the next four requests queued, the test changed the program to 137. The new worker finished all four original task IDs. The fixture verified unchanged grants, exactly two uses per factor and refusal after revocation. This tested program compatibility, not the system Installer.
+
+## Recovery on December 20
+
+The scheduled worktree cleanup removed the untracked release folder on December 19. The remote had the complete source, including the SMS fix. The previous full CI status on 95fa630 was failure after 1,937 seconds. Its detailed log was gone.
+
+The restored checkout reproduced the 137 app inventory and wheel hashes exactly. A private copy of only the installed build 136 program files matched the entire pinned manifest of 27,562 entries. The installed app and broker passed strict signature verification. The browser was ready and background recovery was running. Neither Harel method had a grant. Lemon Squeezy still required its original challenge.
+
+The [recovery option](../scripts/build_signin_update_image.py) uses this exact 136 image for both the predecessor and the runtime. The unchanged native binaries still come from 131. Each copy is checked against the pinned 136 digest. This option is specific to 137 and preserves the separate native approval for the app. All 223 publisher and installer checks passed, including the [source and qualification tests](../tests/test_signin_runtime_recovery.py). Independent source review passed. No initial import or grant was repeated.
+
 ## Limits
 
 The Mac can check its own listener. This cannot confirm carrier delivery, the Android notification permission or whether the phone is online. A permanent address change or certificate expiry needs [new phone trust](../android/README.md). Live email, SMS and authenticator runs require approved, enrolled accounts. The [existing personal challenges](../READINESS.md#next-run) were left alone.
