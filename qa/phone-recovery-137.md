@@ -88,6 +88,10 @@ Both launchers listed Betterloop as the only eligible live site. Neither had a H
 
 In a separate temporary test home, the **installed** runtime passed the offline browser check and [password import, email, SMS and authenticator sign-ins](../tests/test_verification_journey.py) directly, after worker restart and through both agent launchers. All 15 SMS recovery, setup and isolation cases passed. These checks used synthetic accounts. Physical delivery and real MFA are unverified.
 
+## Local release checks
+
+The first full run of the 137 installer revision (`675ad17`) completed all 26 stages. All native and packaging stages passed. The Python stage reported 5,619 passed, five skipped, one failure and one setup error. SQLite reported disk I/O on a disposable fixture. The package inspection correctly refused the checkout while installation notes were uncommitted. The eight identity checks and all 28 packaging cases passed separately. All 243 targeted checks passed together on the clean pushed checkout. The full rerun must finish on a clean checkout before merge. Keep subsequent notes out of the worktree until the packaging checks complete.
+
 ## After restart
 
 The installer finished during the same boot as the 136 baseline check. Keep the original baseline private. The package `Account-Access-0.8.0-build-137-update-from-136.pkg` and `install-baseline` are together in `dist/agent-signin-release137` and the project folder under `release-137/program-7d7e353`. Do not reinstall. After the Mac restarts, pass the package path and three saved fields as separate arguments to `.venv/bin/python -B -E -s -m scripts.check_signin_upgrade "$PKG" --target 137 --after "$BOOT" "$SUPPORT" "$ALIAS"`. Verify a different boot, stable service, browser readiness and installed agent access. Never force a private logout to test an MFA method.
