@@ -1,6 +1,8 @@
 """Add website sign-in to an earlier Account Access installation."""
 
+import hashlib
 import os
+import shlex
 import stat
 import sys
 from contextlib import ExitStack
@@ -13,10 +15,35 @@ from account_access import integration, site_skill
 from account_access.errors import AccessError
 
 MAX_GUIDANCE = 65536  # Older native setup checks each file with this bound.
+MAC = Path("/Library/Application Support/Account Access")
+# The public wheels reviewed in build_signin_update_image.candidate. Earlier
+# clients require the old paragraph, even with a current website command.
+COMBINED_GUIDANCE = {
+    "3bd22030725cdc0d90caf68f2dd94b16bae53a99ad9855c31854bb0cfae9489d",
+    "27d7fa4c6b17294aad09ed961b441e093759f22c0b596d8fa9542e6302afdde9",
+}
+
+
+def current_mac_client(skill):
+    """Match the host's launcher and the public Mac program without opening client configuration."""
+    launcher = skill / "scripts/access"
+    python = MAC / "runtime/bin/python"
+    command = f"#!/bin/sh\nexec {shlex.quote(str(python))} -B -I {shlex.quote(str(launcher) + '.py')} \"$@\"\n"
+    if (not site_skill.owned(launcher) or launcher.stat().st_size != len(command.encode())
+            or launcher.read_bytes() != command.encode()):
+        return False
+    wheel = MAC / "owner.app/Contents/Resources/account_access.whl"
+    if not wheel.exists() or wheel.resolve(strict=True) != wheel:
+        return False
+    info = wheel.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022
+            or info.st_size > 2_000_000):
+        return False
+    return hashlib.sha256(wheel.read_bytes()).hexdigest() in COMBINED_GUIDANCE
 
 
 def guide(file, skill, rollback):
-    """Keep the older signed app's required block byte-for-byte intact."""
+    """Update only exact product instructions, retaining each app's expected version."""
     if not os.path.lexists(file):
         return
     if not site_skill.owned(file.parent, directory=True) or not site_skill.owned(file):
@@ -31,15 +58,23 @@ def guide(file, skill, rollback):
     if (text.count(integration.START) != 1 or text.count(integration.END) != 1
             or text.index(integration.START) > text.index(integration.END)):
         return
-    if integration.session_guidance(skill, legacy=True) not in text:
+    legacy = integration.session_guidance(skill, legacy=True)
+    if legacy not in text:
         return
     extra = integration.legacy_supplement(skill)
-    if integration.SITE_START in text or integration.SITE_END in text:
+    supplemented = integration.SITE_START in text or integration.SITE_END in text
+    if supplemented:
         if (text.count(integration.SITE_START) != 1 or text.count(integration.SITE_END) != 1
                 or extra not in text):
             raise ValueError("Existing website instructions left unchanged")
+    if current_mac_client(skill):
+        # Keep any separate site instructions. The Mac checks the main
+        # paragraph when reopening, independently of the server permission.
+        updated = text.replace(legacy, integration.session_guidance(skill), 1).encode()
+    elif supplemented:
         return
-    updated = text.replace(integration.END, integration.END + "\n\n" + extra, 1).encode()
+    else:
+        updated = text.replace(integration.END, integration.END + "\n\n" + extra, 1).encode()
     if len(updated) > MAX_GUIDANCE:
         raise ValueError("Session instructions too large")
     mode = stat.S_IMODE(before.st_mode)

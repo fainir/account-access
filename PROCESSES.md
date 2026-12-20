@@ -21,6 +21,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - For D58, [Playwright's session guidance](https://playwright.dev/python/docs/auth) calls for keeping saved browser state private. Test with isolated local accounts, expire their sessions at the provider and check fresh login counts after replacing the service process.
 - For D59, [Python wheel contents](https://packaging.python.org/en/latest/specifications/binary-distribution-format/) include the program and command metadata. Check both against this checkout before and after Mac compilation. Two packages labelled 0.8.0 carried different agent commands during this run.
 
+- For D74, use the [existing updater](scripts/install_site_signin.py) and [agent validation](account_access/agent_setup.py). Preserve a valid client during an upgrade and leave custom instructions intact.
+- For D75 and D76, [HTTP retry guidance](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) supports retrying a read before submission. [WebAuthn](https://www.w3.org/TR/webauthn-3/#user-presence) preserves device presence. Use one isolated import and stop on a required passkey.
+
 - For D54, follow [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) and [bounded retries](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/). Repeat only the read of an accepted task. Never repeat a login request after an uncertain submission.
 - For D55, use the installed Mac interpreter and the [standard Python application archive](https://docs.python.org/3/library/zipapp.html). Limit the update to the public agent files. Test it independently of the privileged Installer and retain the existing release checks for that Installer.
 
