@@ -28,6 +28,20 @@ After the 03:19 restart, the [installed file check](../scripts/check_signin_upgr
 
 All 18 cases ran with the **installed interpreter, modules and browser** on a temporary home. They passed with one warning. The [import journey](../tests/test_verification_journey.py) exercised direct requests, a worker restart and both agent commands. [Harel](../tests/test_harel_agent_signin.py) used a checked test mailbox, then a paired SMS fixture, after session expiry. [Phone recovery](../tests/test_phone_recovery.py) covered interruption and cancellation. The [authenticator transfer](../tests/test_signin_authenticator_transfer.py) retained the pending task. The [Gmail and presence checks](../tests/test_multifactor.py) verified session reuse and stopping for a required confirmation. No personal factors were used.
 
+## SMS and authenticator after one setup
+
+December 21, 2026. Both Mac bundles reported build 137 and the installed service returned READY. Both agents listed only Betterloop as available for routine sign-in. Neither listed Harel and Lemon Squeezy still needed attention. No private login was submitted.
+
+The installed interpreter, service modules and browser ran in temporary homes. The [Harel SMS test](../tests/test_harel_agent_signin.py) counted exactly one new simulated delivery after session expiry with the original paired source. The [signed Android 11 test](android-upgrade-137.md#signed-android-11-test) separately verified the Messaging notification and HTTPS relay through a browser sign-in.
+
+The [Lemon Squeezy test](../tests/test_signin_authenticator_transfer.py) used a fictional Google Authenticator export. A replacement worker finished the original paused request, then a new request after expiry completed another password and authenticator sign-in. The original permission and enrollment stayed unchanged. Revocation blocked a further attempt. Both [combined sign-ins](../tests/test_multifactor.py) completed password, email, SMS and authenticator verification in the same browser session.
+
+A separate timed check used the [restart fixture](../tests/test_signin_restart.py) with only two status permissions. One synthetic Chrome import excluded authenticator data. One SMS enrollment and one separate Google Authenticator transfer connected the two test accounts. Codex signed in to both. The test stopped the worker and cleared the site's sessions. A different worker started 108 seconds after the first authenticator sign-in, beyond the original acceptance window. Claude Code then signed in to both. The test left the clocks and retry timers unchanged.
+
+The provider counted four successful logins, two SMS verifications and two authenticator verifications. The four tasks had distinct IDs. Enrollment versions and permissions stayed unchanged. SMS delivery in this timed run used a synthetic Messages database. Personal Google Authenticator setup and carrier delivery remain unverified.
+
+All 27 supporting checks passed on the installed runtime, including [near-expiry handling](../tests/test_codes.py), [incomplete authenticator exports](../tests/test_authenticator_import.py), [unrelated or ambiguous messages](../tests/test_phone_connection_test.py) and [SMS recovery](../tests/test_harel_sms_setup.py).
+
 ## Slow browser recovery
 
 Before the change, 553 controlled cases covering import, account selection, Gmail, Harel, SMS, authenticator and recovery passed. They did not cover the delay observed on this boot. After the fix, all 80 focused checks passed, including [first setup](../tests/test_signin_first_run.py), [both clients](../tests/test_signin_companion.py), [offline browser recovery](../tests/test_browser_health.py), the new delay cases and required passkey presence.
