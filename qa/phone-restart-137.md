@@ -30,6 +30,12 @@ The independent read-only check at 12:31 local time verified the notarized first
 
 The installed interpreter, broker, phone module and browser passed 18 isolated checks covering import, repeated agent use, Harel email and SMS, Gmail HTML, authenticator transfer, recovery and the required user presence stop. The fixtures used a temporary home. Both installed agents listed only Betterloop as available. The [earlier live session check](agent-startup-137.md#installed-agents-after-the-update) remains distinct from this run. No new live request or private challenge was submitted.
 
+## Regression checks
+
+The local release test initially rejected the edited Android sources because the builder compares every input with the current Git commit. On commit `4d2f1fe`, all 240 targeted tests passed in 81.57 seconds. The [SDK fixture](../tests/test_android_release.py) signed versions 2 and 3 with a disposable identity, verified the predecessor, and refused a different signer and a downgrade. No signing guard changed. Local CI input checks, process validation and lint passed.
+
+The [earlier full run](agent-startup-137.md#full-local-release-checks) applies to the unchanged Mac application and service. The new phone work received targeted regression and emulator testing. Run full local CI on the final candidate before a merge.
+
 ## Release limits
 
-This run did not test positive Android 15 Bluetooth association, carrier delivery, a clean Mac system installation or personal MFA. The [October publisher APK](gates/android-publisher-acceptance-2026-10-31.md) was version code 2 and predates these changes. It was absent from the recorded release directory and no matching copy was located. A publisher update needs the original signed APK for the predecessor check and separate signing authorization. Keep the existing publisher identity.
+This run did not test positive Android 15 Bluetooth association, carrier delivery, a clean Mac system installation or personal MFA. The [October publisher APK](gates/android-publisher-acceptance-2026-10-31.md) was version code 2 and predates these changes. No copy was found in the recorded release directory, local project locations or the connected Drive by exact name. An empty private folder is ready under `release-137/android-publisher-2` outside the checkout. A publisher update needs the original signed APK for the predecessor check and separate signing authorization. Keep the existing publisher identity.
