@@ -140,7 +140,7 @@ No action is pending for routine sign-ins. Use the accounts and verification met
 
 22. Optional website-specific enrollment is separate under **Add account**. No website identity number or new email setup is needed to pair a phone or transfer an authenticator.
 
-31. [The Pixel is paired for the connection test](qa/automatic-setup-138.md#pixel-connection). Keep the pairing. When the selected sender is ready, click **Start message test** and have that sender send the exact test SMS within two minutes. Each new pairing replaces the previous filter. Live SMS sign-in requires an approved sender for a supported login.
+31. [The Pixel is paired for the connection test](qa/automatic-setup-138.md#pixel-connection). Keep the pairing. When the selected sender is ready, click **Start message test** and have that sender send the [exact test SMS, including its final period](docs/gmail-authenticator-and-sms.md#android-connection-test), within two minutes after the Mac starts waiting. Each new pairing replaces the previous filter. Live SMS sign-in requires an approved sender for a supported login.
 
 32. [Google Authenticator](docs/gmail-authenticator-and-sms.md#google-authenticator-on-your-phone) requires a one-time local transfer for selected accounts. Keep codes and QR images in the app. No transfer is required to use other approved websites.
 
@@ -233,7 +233,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-21 - [Build 138 recovered after restart](qa/automatic-setup-138.md#installed-build-138). Both agents confirmed saved access. [The Pixel connected](qa/automatic-setup-138.md#pixel-connection). The test SMS remains unconfirmed.
+- 2026-12-21 - [Build 138 recovered after restart](qa/automatic-setup-138.md#installed-build-138). Both agents confirmed saved access. [The Pixel connected](qa/automatic-setup-138.md#pixel-connection). The [installed test](qa/automatic-setup-138.md#pixel-connection) confirmed that omitting the final period leaves the app waiting. Physical SMS delivery remains unconfirmed.
 - 2026-12-21 - [SMS and authenticator reuse](qa/agent-startup-137.md#sms-and-authenticator-after-one-setup) passed on build 137. Two agents, four fresh test sign-ins, one setup. No private challenge was retried.
 - 2026-12-21 - [Android update signed](qa/android-upgrade-137.md#signed-update). Both release files passed the independent publisher and content checks. An agent completed a browser sign-in through Android Messaging on the signed emulator build. No further signing action is needed.
 - 2026-12-21 - [Phone upgrade](qa/android-upgrade-137.md) verified with saved source and one pairing. No old APK is needed from the owner. Both agents confirmed one live Betterloop task. [Sixteen fixture sign-ins](qa/android-upgrade-137.md#live-mac-check) and the [signing rehearsal](qa/android-upgrade-137.md#signing-preparation) passed.

@@ -63,6 +63,23 @@ required owner confirmation. [Apple's passkey contract](https://developer.apple.
 and [WebAuthn](https://www.w3.org/TR/webauthn/) describe those presence and
 verification requirements; copying an authenticator key does not replace them.
 
+## Android connection test
+
+If your Mac shows **Pairing prepared**, keep the current pairing. **Saved test sender**
+must match the name or number shown at the top of an incoming SMS notification
+on your Android phone. Wait until that sender is ready, then click **Start message
+test** and approve the Mac prompt if it appears.
+
+Once the Mac shows **Waiting for your test message**, the sender has two minutes
+to text this public test message to the paired phone. Include the final period.
+
+`Account Access connection test: 123456.`
+
+Keep the conversation closed so Android can show a notification. If the
+period was missed and the timer is still running, the sender can send the
+corrected message once. After a timeout choose **Review Android setup**.
+**Android test message received** confirms the test delivery only.
+
 ## Harel with a checked mailbox
 
 1. Open **Add account → Connect Harel with email**. Use the checked

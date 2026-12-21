@@ -41,6 +41,20 @@ def test_fresh_setup_preserves_accounts_grants_credentials_and_expiry(env):
     assert test_phone.view(broker.store)['pairing_prepared'] is True
 
 
+def test_visible_test_sms_requires_final_period_and_can_be_corrected_in_same_window(env):
+    _, broker, _ = env
+    paired(broker)
+    test_phone.start(broker)
+    # Use the public example independently of the relay's template.
+    sms = 'Account Access connection test: 123456.'
+    with pytest.raises(AccessError, match='phone_message_mismatch'):
+        deliver(broker.store, test_phone.SOURCE, message(body=sms[:-1]), pair_token='fixture-pair-token')
+    assert test_phone.check(broker) == {'status': 'WAITING'}
+    assert deliver(broker.store, test_phone.SOURCE, message(id='corrected', body=sms),
+                   pair_token='fixture-pair-token') == {'status': 'RECEIVED'}
+    assert test_phone.check(broker) == {'status': 'COMPLETED'}
+
+
 def test_one_fresh_message_completes_without_returning_its_value_and_double_start_reuses_window(env):
     _, broker, _ = env
     paired(broker)
