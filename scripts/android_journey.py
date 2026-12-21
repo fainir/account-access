@@ -1,5 +1,6 @@
 """Run the real phone companion on an emulator against the real HTTPS login-code ingress."""
 
+import argparse
 import json
 import os
 import re
@@ -45,6 +46,39 @@ PHONE_DELIVERY_REFUSALS = frozenset({
 def safe_phone_refusal(reason):
     """Return only a fixed server refusal category for synthetic Android QA."""
     return reason if isinstance(reason, str) and reason in PHONE_DELIVERY_REFUSALS else "delivery_refused"
+
+
+def instrumentation_result(output, exit_code, timed_out):
+    """Accept one complete Android result only after adb and instrumentation both exited successfully."""
+    if exit_code != 0 or timed_out:
+        return "FAILED"
+    lines = [line for line in output.splitlines() if line.strip()]
+    if len(lines) < 2 or lines[-1] != "INSTRUMENTATION_CODE: -1":
+        return "FAILED"
+    if any(line != "INSTRUMENTATION_STATUS_CODE: 1" and not re.fullmatch(
+            r"INSTRUMENTATION_STATUS: phase=[A-Z_]+", line) for line in lines[:-2]):
+        return "FAILED"
+    result = re.fullmatch(r"INSTRUMENTATION_RESULT: result=(PASS|PASS_MANUAL|PASS_BLOCKED): .+", lines[-2])
+    return result[1] if result else "FAILED"
+
+
+def wait_for_fixture_time(command):
+    """Do not post a synthetic SMS before the guest clock reaches its generation time."""
+    issued = time.time_ns() // 1_000_000
+    deadline = time.monotonic() + 5
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            stamp = command("shell", "date", "+%s%3N", timeout=remaining).stdout.strip()
+        except subprocess.TimeoutExpired:
+            break
+        if time.monotonic() >= deadline:
+            break
+        if not re.fullmatch(r"[0-9]{13}", stamp) or int(stamp) > time.time_ns() // 1_000_000 + 5000:
+            break
+        if int(stamp) >= issued:
+            return
+        time.sleep(max(0, min(.1, deadline - time.monotonic())))
+    raise ValueError("android_emulator_clock_unavailable")
 
 
 def emulator_target(adb):
@@ -123,7 +157,8 @@ def repeat_from_agent(root, broker):
             request = subprocess.run([access, "task", *args], cwd=root, capture_output=True,
                                      timeout=150, stdin=subprocess.DEVNULL)
             result = json.loads(request.stdout)
-            assert request.returncode == 0 and DEMO_PASSWORD not in json.dumps(result)
+            assert DEMO_PASSWORD not in json.dumps(result)
+            assert request.returncode == 0, "test launcher did not complete " + args[0]
             return result
 
         submitted = task("submit", "--key", "android-restart", "--steps", "example-sms:summary")
@@ -138,14 +173,26 @@ def repeat_from_agent(root, broker):
         assert not thread.is_alive(), "test service still running"
 
 
-def main():
+def main(*, upgrade=False):
     if not __debug__:
         raise ValueError("android_journey_requires_assertions")
     sdk = Path(os.environ.get("ANDROID_SDK_ROOT", os.environ.get("ANDROID_HOME", str(Path.home() / "Library/Android/sdk"))))
     adb, android_api = emulator_target(sdk / "platform-tools/adb")
-    build = Path("dist/android")
-    def command(*args):
-        return subprocess.run([*adb, *args], capture_output=True, text=True, timeout=60, check=True)
+    if upgrade:
+        from scripts.android_emulator_update import build_pair
+        if android_api != 30 or os.environ.get("GITHUB_ACTIONS"):
+            raise ValueError("android_emulator_update_refused")
+        with tempfile.TemporaryDirectory(prefix="aa-upgrade-test-") as directory:
+            old, new = build_pair(Path(directory).resolve(), sdk)
+            if emulator_target(sdk / "platform-tools/adb") != (adb, android_api):
+                raise ValueError("android_journey_target_refused")
+            return journey(adb, android_api, old, new)
+    return journey(adb, android_api, Path("dist/android"))
+
+
+def journey(adb, android_api, build, replacement=None):
+    def command(*args, timeout=60):
+        return subprocess.run([*adb, *args], capture_output=True, text=True, timeout=timeout, check=True)
     for name in ["Account-Access-Phone-preview.apk", "Account-Access-Phone-tests.apk"]:
         command("install", str(build / name))
     if android_api >= 33:
@@ -192,6 +239,7 @@ def main():
 
                 def post_notification(kind, code):
                     assert kind == "sms"
+                    wait_for_fixture_time(command)
                     broadcast = command("shell", shlex.join([
                         # Only the emulator's shell-permission-protected test APK.
                         "am", "broadcast", "--include-stopped-packages", "--receiver-foreground", "-n", fixture,
@@ -225,15 +273,22 @@ def main():
                                     post_notification(kind, code)
                                 if "phase=UNRELATED_NOTIFICATION_POSTED" in line:
                                     delivery_diagnostics.append({"unrelated_notification_posted": True})
-                            assert process.wait(timeout=30) == 0
-                            assert not timed_out.is_set(), "Android instrumentation exceeded 90 seconds"
+                            exit_code = process.wait(timeout=30)
                         finally:
                             deadline.cancel()
+                            deadline.join()
                             if process.poll() is None:
                                 process.kill()
                             process.wait(timeout=5)
-                            results.append("".join(output))
-                    worker = threading.Thread(target=instrument)
+                        return instrumentation_result("".join(output), exit_code, timed_out.is_set())
+
+                    def collect():
+                        try:
+                            results.append(instrument())
+                        except Exception:
+                            # Do not print subprocess arguments or device output from this thread.
+                            results.append("FAILED")
+                    worker = threading.Thread(target=collect)
                     workers.append(worker)
                     worker.start()
                 provider.delivery = deliver
@@ -241,18 +296,20 @@ def main():
                 for worker in workers:
                     worker.join(timeout=100)
                     assert not worker.is_alive(), "Android instrumentation did not stop"
-                diagnostics = [[line for line in output.splitlines() if "INSTRUMENTATION_RESULT: result=" in line] for output in results]
                 if android_api >= 35:
-                    assert completed["status"] == "NEEDS_USER" and completed["reason"] == "login_code_not_received", {"result": completed, "instrumentation": diagnostics}
-                    assert results and "PASS_BLOCKED:" in results[0], results
+                    assert completed["status"] == "NEEDS_USER" and completed["reason"] == "login_code_not_received", results
+                    assert results == ["PASS_BLOCKED"], results
                 else:
-                    assert completed["status"] == "COMPLETED", {"result": completed, "instrumentation": diagnostics,
+                    assert completed["status"] == "COMPLETED", {"instrumentation": results,
                                                                  "fixture_delivery": delivery_diagnostics,
                                                                  "phone_delivery_refusals": phone_refusals}
-                    assert results and "PASS:" in results[0], results
+                    assert results == ["PASS"], results
                     # Instrumentation exits after the first login. Relaunch the normal app
                     # without any test arguments, then run the next login in the background.
                     assert provider.sms_count == 1 and len(phone_pids) == 1 and phone_pids[0].isdigit()
+                    if replacement is not None:
+                        from scripts.android_emulator_update import update
+                        update(command, build, replacement)
                     command("shell", "am", "start", "-W", "-n",
                             "com.fainir.accountaccess.phone/com.fainir.accountaccess.MainActivity")
                     current = command("shell", "pidof", "com.fainir.accountaccess.phone").stdout.strip()
@@ -267,7 +324,11 @@ def main():
                     provider.sessions.clear()
                     broker.store.put("login-attempt:example-sms", 0)  # Synthetic provider's cooldown.
                     provider.delivery = post_notification
-                    repeat_from_agent(root, broker)
+                    try:
+                        repeat_from_agent(root, broker)
+                    except AssertionError as exc:
+                        raise AssertionError({"instrumentation": results, "fixture_delivery": delivery_diagnostics,
+                                              "phone_delivery_refusals": phone_refusals}) from exc
                     assert provider.sms_count == 2 and len(workers) == 1
                     provider.delivery = deliver
                     delivery_mode["value"] = "manual"
@@ -279,9 +340,8 @@ def main():
                     for worker in workers[first_manual_worker:]:
                         worker.join(timeout=100)
                         assert not worker.is_alive(), "Manual-code instrumentation did not stop"
-                    diagnostics = [[line for line in output.splitlines() if "INSTRUMENTATION_RESULT: result=" in line] for output in results]
-                    assert completed["status"] == "COMPLETED", {"result": completed, "instrumentation": diagnostics}
-                    assert len(results) == 2 and "PASS_MANUAL:" in results[1], results
+                    assert completed["status"] == "COMPLETED", results
+                    assert results == ["PASS", "PASS_MANUAL"], results
                     delivery_diagnostics.append({"manual_code_phone_ui_to_browser_login": True})
                 assert delivery_diagnostics and any(d.get("fixture_notification_posted") is True for d in delivery_diagnostics)
                 assert all(all(v is True for v in d.values()) for d in delivery_diagnostics)
@@ -313,9 +373,15 @@ def main():
                                       "Certificate-pinned HTTPS ingress",
                                       "Browser code submission", "No demo password in agent result"]),
                           "limits": "Synthetic emulator checks only. Android 15 positive Bluetooth pairing and all physical-phone delivery remain unqualified."}
-                output = Path("artifacts/android-journey.json")
-                output.parent.mkdir(exist_ok=True)
-                output.write_text(json.dumps(report, indent=2) + "\n")
+                if replacement is not None:
+                    report["upgrade_versions"] = [2, 3, 3]
+                    report["signing_identity"] = "disposable development preview"
+                    report["publisher_key_used"] = False
+                    report["checks"].append("Installed app bytes and UID verified across update and reapplication")
+                else:
+                    output = Path("artifacts/android-journey.json")
+                    output.parent.mkdir(exist_ok=True)
+                    output.write_text(json.dumps(report, indent=2) + "\n")
                 print(json.dumps(report))
             finally:
                 command("shell", "am", "broadcast", "-n", fixture, "--ez", "cancel", "true")
@@ -328,4 +394,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upgrade-from-2", action="store_true",
+                        help="Test the October build and the current commit on a fresh local API 30 emulator")
+    main(upgrade=parser.parse_args().upgrade_from_2)

@@ -38,4 +38,4 @@ The [earlier full run](agent-startup-137.md#full-local-release-checks) applies t
 
 ## Release limits
 
-This run did not test positive Android 15 Bluetooth association, carrier delivery, a clean Mac system installation or personal MFA. The [October publisher APK](gates/android-publisher-acceptance-2026-10-31.md) was version code 2 and predates these changes. No copy was found in the recorded release directory, local project locations or the connected Drive by exact name. An empty private folder is ready under `release-137/android-publisher-2` outside the checkout. A publisher update needs the original signed APK for the predecessor check and separate signing authorization. Keep the existing publisher identity.
+This run did not test positive Android 15 Bluetooth association, carrier delivery, a clean Mac system installation or personal MFA. The [October publisher APK](gates/android-publisher-acceptance-2026-10-31.md) was version code 2 and predates these changes. A later [upgrade exercise](android-upgrade-137.md) used its archived source. No file recovery by the owner is needed.
