@@ -115,7 +115,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D85 | Separate phone and authenticator setup from individual website enrollment | Mac Automatic sign-in and Android | verified | [AppKit checks and test delivery](qa/automatic-setup-138.md). The optional Android test and account pairing have separate states. Serves F4/F12. | |
 | D86 | Keep authenticator approval bound to the login reviewed during setup | Owner transfer | verified | [Review and transfer](qa/automatic-setup-138.md) abort on a changed or forgotten login, including batch updates. Serves F5/F12. | |
 | D87 | Use an approved standard website from a password import without a custom connector | Mac setup and both agents | verified | [Owner HTTP import and agent journeys](qa/automatic-setup-138.md) exercised the fixed forms, restart, expiry, session reuse, missing setup, revocation and an anonymous account page. Serves F12. | |
-| D88 | Deliver the revised Mac setup | Mac 137 to 138 | building | [Universal app and 84 release tests](qa/automatic-setup-138.md#delivery) passed. Run the packaged journeys before native approval. Preserve the signed 137 installation, existing grants and paused challenges. Serves F4/F5/F12. | |
+| D88 | Deliver the revised Mac setup | Mac 137 to 138 | building | [Signed target, installer and launcher tests](qa/automatic-setup-138.md#agent-update-and-installer-checks) passed. Both installed agents report READY on 137 with the new archive. Confirm the notarized package, then compare installed files, recovery and launcher status. Serves F4/F5/F12. | |
 
 ## Gates
 
@@ -197,7 +197,9 @@ First Android identity approval received on 31 October: the owner selected “Fi
 
 ## Release testing
 
-41. After the packaged checks pass, the publisher can choose **Sign Build 138** in the separate Mac review for the app and helper. This local signature costs $0 and does not upload, publish or install. Installer approval remains separate.
+41. Done December 21. The publisher approved **Sign Build 138** after the packaged checks. [The signed app and helper passed verification](qa/automatic-setup-138.md#delivery).
+
+42. The 137 to 138 installer requires a separate **Sign and Submit to Apple** decision in the native publisher review. This sends the installer with program files to Apple at $0. It does not install or publish it.
 
 40. Done December 21. The owner approved **Sign Phone Update**. Both signatures and the [signed files](qa/android-upgrade-137.md#signed-update) passed independent checks. No upload, fee, new identity, physical installation or personal setup. This closes the signing request and supersedes the withdrawn file request (39).
 38. Done on December 21. The publisher approved the [first installer for new Macs](qa/first-install-137.md#publisher). Apple accepted the single existing submission. No further signing, submission, publication or installation on the current Mac.
@@ -238,7 +240,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-21 - [General setup](qa/automatic-setup-138.md) passed controlled SMS, authenticator and both agent checks. [Signed phone app](qa/android-upgrade-137.md#physical-phone-installation) runs on the Pixel. Physical enrollment, personal MFA and signed Mac delivery remain open.
+- 2026-12-21 - [Build 138](qa/automatic-setup-138.md) passed controlled SMS, authenticator and both agent checks. The signed image passed. Both agents use the updated archive on 137. Android notification access was off when the Pixel was last connected. Personal MFA is still open.
 
 - 2026-12-21 - [SMS and authenticator reuse](qa/agent-startup-137.md#sms-and-authenticator-after-one-setup) passed on build 137. Two agents, four fresh test sign-ins, one setup. No private challenge was retried.
 

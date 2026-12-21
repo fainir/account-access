@@ -34,4 +34,12 @@ The Mac app and helper were built from [the reviewed source](https://github.com/
 
 The [publisher](../scripts/build_signin_update_image.py) checks the exact 137 dependency image and requires the packaged browser, restart, phone recovery and standard website journeys before showing a native review. It cannot approve an installer with that decision.
 
-The signed 137 installation is unchanged. A publisher signature, notarized update and installation are still required to deliver the revised Mac screens.
+After the packaged browser, restart, phone and website checks passed, the publisher approved **Sign Build 138**. The signed image passed verification against the 137 dependencies. No private account data was used. The [installer checks](../tests/test_verification_setup_installer.py) accept only the exact approved plan for this predecessor and reject a signature approval for the app, a previous installer or changed files.
+
+## Agent update and installer checks
+
+The old startup archive recognized only builds 136 and 137. I compared it with the saved public release, verified that only the startup entry changed in the ten-file archive and replaced the recognized copy atomically. The original copy remains in the previous delivery. Both clients returned READY from the new archive before and after replacement on 137. Their installed sign-in commands found the same live website. This check starts no sign-in and changes no website approval.
+
+133 release and launcher tests passed. Independent review confirmed the predecessor identity, target manifests, update plan and wheel. Local CI collected its tests before the last changes. It logged 5,801 passes, six skips and three timeouts. The same three Bitwarden, saved-session and mailbox tests passed individually and together on retry without a code change.
+
+The update covers 20 program files in 12 operations. The direct native check passed eight refusal cases, nine recovery checks and two projection checks. The shared installer passed 54 source, 49 recovery and 88 transaction assertions. The runtime passed all 72 checks and refused execution outside Installer. The builder matched the native reports to the updater source and all 78 packaged Python files to the reviewed program. The Mac still runs build 137. Apple submission, installation, carrier SMS and private authenticator use have separate acceptance checks.

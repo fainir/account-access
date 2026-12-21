@@ -38,7 +38,7 @@ files. It adds website instructions beside a matching older block and preserves
 custom text. If a destination has unknown content, it stops. It leaves the
 native Account Access launchers and command permissions in place.
 
-On builds 136 and 137, maintainers can place the reviewed archive in a
+On builds 136, 137 and 138, maintainers can place the matching reviewed archive in a
 private, permanent location to enable the startup check. With an existing
 user-owned `~/.local/bin` directory and no earlier file at this path, run
 these two commands from the checkout instead of running the temporary copy.
@@ -46,6 +46,19 @@ these two commands from the checkout instead of running the temporary copy.
 ```sh
 python3 -I scripts/build_signin_companion.py "$HOME/.local/bin/account-access-agent.pyz"
 "/Library/Application Support/Account Access/runtime/bin/python" -I -B -S "$HOME/.local/bin/account-access-agent.pyz"
+```
+
+Before updating an existing Mac from 137 to 138, update the startup archive
+first. The 137 archive cannot recognize the new program. Confirm that the
+installed archive matches the saved release copy, keep that copy, and replace
+only the matching user-owned file with the reviewed 138 archive in the same
+private location. Keep its mode at 0600. Leave custom files and the agents'
+permissions alone. Check both clients on 137 and again on 138.
+
+```sh
+for client in codex claude; do
+  "/Library/Application Support/Account Access/runtime/bin/python" -I -B -S "$HOME/.local/bin/account-access-agent.pyz" --wait-ready "$client"
+done
 ```
 
 After a restart or outage, the updated agent instructions call the archive

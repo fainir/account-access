@@ -29,6 +29,9 @@ COMBINED_GUIDANCE = {
     "3bd22030725cdc0d90caf68f2dd94b16bae53a99ad9855c31854bb0cfae9489d",
     "27d7fa4c6b17294aad09ed961b441e093759f22c0b596d8fa9542e6302afdde9",
 }
+# The standalone companion cannot import the publisher. Pin the qualified
+# automatic-setup wheel separately from the original 136/137 guidance pair.
+AUTOMATIC_SETUP_WHEEL = "df52c2525ca303378631fedb6cafaa0fe5d796df89d2a58d471c8a2f80a4f7e2"
 
 
 def reviewed_program():
@@ -41,7 +44,8 @@ def reviewed_program():
         return None
     with wheel.open("rb") as stream:
         data = stream.read(2_000_001)
-    return data if hashlib.sha256(data).hexdigest() in COMBINED_GUIDANCE else None
+    digest = hashlib.sha256(data).hexdigest()
+    return data if digest in COMBINED_GUIDANCE or digest == AUTOMATIC_SETUP_WHEEL else None
 
 
 def current_mac_client(skill):

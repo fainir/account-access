@@ -160,10 +160,12 @@ import Darwin
             let agentSignIn = source.planSHA256 == FullImageFileOperation.agentSignInPlanSHA256
             let savedSignIn = source.planSHA256 == FullImageFileOperation.savedSignInPlanSHA256
             let smsRecovery = source.planSHA256 == FullImageFileOperation.smsRecoveryPlanSHA256
+            let verificationSetup = source.planSHA256 == FullImageFileOperation.verificationSetupPlanSHA256
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if smsRecovery {
-                try require(selected.namespace.name == "Account Access SMS Recovery")
+            if smsRecovery || verificationSetup {
+                let namespace = verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
+                try require(selected.namespace.name == namespace)
                 try require(treeCount == 2 && fixedCount == 4)
                 try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
                     if case .tree(let tree, _, _) = unit { return tree }
@@ -191,6 +193,7 @@ import Darwin
             try require(directCount == unitRows.filter { $0["kind"] as? String == "direct_file" }.count)
             if harelEmail { try require(count == 15 && source.changed.count == 24 && directCount == 9) }
             if smsRecovery { try require(count == 12 && source.changed.count == 17 && directCount == 6) }
+            if verificationSetup { try require(count == 12 && source.changed.count == 20 && directCount == 6) }
             if opentelemetrySecurity || brokerStartupSecurity {
                 try require(count == 20 && source.changed.count == 35 && directCount == 11)
             }
