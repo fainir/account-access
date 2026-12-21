@@ -87,11 +87,11 @@ case ["--installer-136-to-137"]:
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_136_TO_137"
 case ["--installer-137-to-138"]:
-    review.messageText = "Sign and notarize the update from build 137 to 138?"
+    review.messageText = "Sign the corrected installer for build 138?"
     review.informativeText = """
-    Sign the Account Access updater and installer with your Developer ID for team WBULD6N4NQ and submit the package to Apple for notarization.
+    The first installer stopped when the Mac's program folder changed. This updater verifies all earlier installation records and the signed files before accepting that change. The app itself is unchanged.
 
-    Only program files go to Apple. This costs $0. Your installed app and accounts stay unchanged. This does not publish the update.
+    Sign the 137 to 138 updater and installer for team WBULD6N4NQ and submit only the program files to Apple for notarization. This costs $0 and does not install or publish the update.
     """
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_137_TO_138"

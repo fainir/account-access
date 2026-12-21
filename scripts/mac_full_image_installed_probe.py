@@ -53,7 +53,7 @@ EXACT_INPUTS = {
     'macos/BrokerRepairMain.swift': '94cc06f81f6c3bb32592e98658efe96fe911dc7e9d9e5b7d84877ca703239f37',
     'macos/BrokerRepairRoutes.swift': 'b49184efd4298198b16628a526b14253b5a3202a1370018b2a0c3f5b17d1b8aa',
     'macos/BrokerRepairSource.swift': '4202b1f7e9b2d08c2797037351d745798c0ab9bfcbdf4d0ee4970779c8db3fc0',
-    'macos/ComponentUpdate.swift': '5ac645aef8806e4677ceb20e606b59e0d5acae506840b5bab3e9118c108c7f29',
+    'macos/ComponentUpdate.swift': '08ceea84db47c5d6b2b8fb5c62c2d64bc03c8e86542af1a4702c0ca87d028742',
     'macos/ComponentUpdateIdentity.swift': 'cb0776bad82a97906ac01f336efeebf8ab1f6d1374394d9f5b2240d0a618902d',
     'macos/ComponentUpdatePolicies.swift': '7aca759f4b9fad195851ce12d81550ec08a0753c43515574c23fc74d247060ab',
     'macos/DirectRuntimeUpgradeSource.swift': '8969498aa50f90d23c93a5975c37c0227e2284b8bb4ac3931a70004a0d672085',
@@ -66,7 +66,7 @@ EXACT_INPUTS = {
     'macos/FullImageTreeStorage.swift': '43a2a8daf5e206a1296db7d1c7132ee087466d7fe4e7520ab8af13d030ebdb17',
     'macos/FullImageUpdateMain.swift': '80e8dff1dfd9aa04396cfc149087763365ebce801b3af42a6ff1bc7741d9ab5d',
     'macos/FullImageUpdatePolicies.swift': '5e7979aa6bbec9fb6d3bee200abcea482aaad753a8f2011042a9f0d62355b0d9',
-    'macos/InstallationRootBinding.swift': 'a398cfb8c4b342c71bc69419940a60b749e8797ac2f5ef1f18affd679380eb07',
+    'macos/InstallationRootBinding.swift': '362ada4dd68fc9ab472b5a35d1a8fb7a0d18a6edb3002d7656c038ffcc53accb',
     'macos/InstallerPayload.swift': 'f00ba30f3192b556364995745d5dd0527b844a58da9d52a92fb60a6f33fb2df2',
     'macos/RootStoreVolumeBinding.swift': '850cae7fd1653e873c3d851953219ceae83b2a96a7c44d2861c4982b63cf0d6a',
     'macos/RootStoreVolumePublication.swift': '523fcd2507ec5f956178cc1951e55b0882ea385db373f17ea32b4f308c510c15',
@@ -84,11 +84,11 @@ EXACT_INPUTS = {
     'macos/Tests/FullImageNamespaceChecks.swift': '86a7cdc1063f8bcb497b0decc5dcc3025f8639f3f2c9d0de5e72945fdca7be92',
     'macos/Tests/FullImagePredecessorAuthorityChecks.swift': '34e940e3d6acc9878c57a1f96ed8cf2f805966db857dbea03e8c8c41b0fb75b4',
     'macos/source-fragments/BrokerRepairInstalledAdapter.swift.inc': '78bf44ef76b136733f2b21b53879872915582d463d1a12a1ef6a5fe2c8402dca',
-    'macos/source-fragments/CompletedComponentPredecessor.swift.inc': 'bda8f8138e64f4f1bad0a05e35f63a4d05922ff19d12a1e0d8371ac8cb886be7',
+    'macos/source-fragments/CompletedComponentPredecessor.swift.inc': '2e97d615fdc64d38996134d1d6ea05e6e2679b002fabbe3ff10f68ca5f471fd4',
     'macos/source-fragments/FullImageInstalledAdapter.swift.inc': '0b66200d82a8239a41bdeadb6b1be336f6644c32032aa45bbdf8d45257a732ab',
-    'macos/source-fragments/RuntimeUpgradeInstalledAdapter.swift.inc': '1dbca663c17beb059166155c8c57d2745ae704d8e443fb7140596641a3afe657',
+    'macos/source-fragments/RuntimeUpgradeInstalledAdapter.swift.inc': 'b65659fa12df61a12ac032785aed73f8f4ea3102b79c84dfc64842fca67b968a',
 }
-COMPOSED_SHA256 = '4de6c9a2480178ddca8a94d233a7660dd563741dbac8dd039697dce073f2a691'
+COMPOSED_SHA256 = 'a8312278afa0ee477a167e56ca110fc665af1ac09442c11d14c4a0ed148d4486'
 GUARD_ENV = "ACCOUNT_ACCESS_FULL_IMAGE_PROBE_GUARD"
 DISPATCHER = b'''import Foundation
 import Darwin

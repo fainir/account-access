@@ -94,6 +94,19 @@ links, requires the original application alias and volume, and refuses either
 earlier support inode. Both earlier files stay in place. It does not renew a
 completed v3 receipt.
 
+The corrected 137 to 138 updater can append a v4 receipt after another
+support directory replacement. The installer verifies the three original
+files in order, compares the v3 digest and refuses every earlier support
+inode. The volume and the application link must remain unchanged. Only the
+reviewed plan and program source may issue this receipt. All public files,
+signatures, service and policy checks still run before publication.
+
+The v4 receipt keeps the digest of the adjacent v3 file. Keeping the earlier
+files in place avoids another embedded copy and preserves the 8 KiB limit.
+Readers validate the full chain again after publication and on restart.
+If the Mac loses power before publication, the same updater can resume
+only a matching pending file. Keep all four records in place.
+
 Publication uses a fixed pending file, an exclusive rename and filesystem
 synchronization. A retry can finish an interrupted pending file only when its
 protected metadata and every existing byte match the newly verified expected

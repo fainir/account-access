@@ -53,3 +53,9 @@ The private `release-138` delivery folder holds the package, verified agent arch
 ## Installation recovery
 
 At 17:38 PackageKit recorded `component_owner_app_close_required` at the context check. The owner app was open. Installer stopped before replacing the original build. After a normal quit, the original broker was still running. The full public file, signature, service, boot and root checks matched the saved baseline byte for byte. The pre-install check now detects either public executable path without reading arguments and refuses before authorization. [Regression tests](../tests/test_automatic_setup_upgrade_check.py) cover both executable paths, a missing process listing and the broker on its own. The signed installer is unchanged.
+
+At 17:48 Installer stopped at the predecessor checkpoint with `component_base_not_verified`. Build 137 remained installed. The public support directory inode changed between the successful 137 update and the 138 preflight. The application link retained its inode. The existing updater could read a completed v3 recovery record but could not verify a subsequent support directory replacement. The protected records remain local to the signed updater.
+
+## Corrected installer
+
+The [recovery rules](../docs/installation-root-revalidation.md#what-it-saves) now bind a compact fourth record to the approved 137 to 138 plan. The [native fixture](../macos/Tests/DirectRuntimeUpgradeSourceChecks.swift) verified the exact 12-operation plan and the full synthetic four-record chain. It rejected all three previous directory identities, a different disk or link, changes to prior records and an unrelated plan or source. The existing general recovery path still rejects a fourth record. Independent source review and 614 regression tests passed. The signed app, helper and Android app are unchanged.

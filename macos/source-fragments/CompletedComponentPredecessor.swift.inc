@@ -481,8 +481,7 @@ extension ComponentController {
             var supplementData: Data? = nil
             if try InstallationRootBinding.hasSupplementNamespace() {
                 let directory = try InstallationRootBinding.receiptDirectory(create: false); defer { Darwin.close(directory) }
-                let proof = try InstallationRootBinding.readSupplement(directory)
-                try InstallationRootBinding.validateSupplement(proof, legacy: legacy, current: current)
+                let proof = try InstallationRootBinding.validatedSupplement(directory, legacy: legacy, current: current)
                 supplementHash = ComponentFiles.digest(proof)
                 supplementData = proof
             } else { guard try InstallationRootBinding.exactLegacy(legacy, current: current) else { throw ComponentUpdateFailure.base } }

@@ -15,6 +15,12 @@ enum InstallationRootBinding {
     static let pendingRecoveryName = "pending-recovered-v2.json"
     static let renewedName = "recovered-v3.json"
     static let pendingRenewedName = "pending-recovered-v3.json"
+    static let verificationName = "recovered-v4.json"
+    static let pendingVerificationName = "pending-recovered-v4.json"
+    static let renewedNames: Set<String> = [receiptName, recoveryName, renewedName]
+    static let verificationNames = renewedNames.union([verificationName])
+    private static let verificationPlan = "6f3d049ca06dc857b67dcd80b6b2bc48857a550506704472567f5274e6d12d12"
+    private static let verificationSource = "ddc6b21392bc4ce9bb1e86eb75a06d4459df4c8a"
     static let marker = "account-access-installation-root-revalidation-v1"
     static let recoveryMarker = "account-access-installation-root-recovery-v2"
     private static let renewedMarker = "account-access-installation-root-recovery-v3"
@@ -226,20 +232,63 @@ enum InstallationRootBinding {
         if schema == 1 {
             return (2, recoveryMarker, try supplementRoots(previous, legacy: legacy))
         }
-        guard schema == 2, let roots = value["roots"] as? [String: [String: Any]],
+        guard schema == 2 else { throw ComponentUpdateFailure.base }
+        let original = try embeddedPrevious(value)
+        let originalRoots = try supplementRoots(original, legacy: legacy)
+        let recorded = try recordedRoots(value, legacy: legacy)
+        try validateRecoverySupplement(previous, previous: original, legacy: legacy, current: recorded,
+            base: (2, recoveryMarker, originalRoots))
+        return (3, renewedMarker, recorded)
+    }
+    private static func recordedRoots(_ value: [String: Any], legacy: Legacy) throws -> [String: CurrentRoot] {
+        guard let roots = value["roots"] as? [String: [String: Any]],
               Set(roots.keys) == Set(paths), let device = legacy.roots[InstallerPayloadManifest.support]?.device else {
             throw ComponentUpdateFailure.base
         }
-        let original = try embeddedPrevious(value)
-        let originalRoots = try supplementRoots(original, legacy: legacy)
-        let recorded = try roots.mapValues { root -> CurrentRoot in
+        return try roots.mapValues { root -> CurrentRoot in
             guard let uuid = root["volume_uuid"] as? String else { throw ComponentUpdateFailure.base }
             let inode = try InstallerPayloadManifest.integer(root["inode"], maximum: Int64.max)
             return CurrentRoot(device: device, inode: UInt64(inode), volumeUUID: uuid)
         }
-        try validateRecoverySupplement(previous, previous: original, legacy: legacy, current: recorded,
-            base: (2, recoveryMarker, originalRoots))
-        return (3, renewedMarker, recorded)
+    }
+
+    // Only the reviewed 137 -> 138 installer can add this link. Retain all
+    // three existing files and bind the exact v3 bytes without nesting a
+    // fourth base64 copy or increasing the 8 KiB per-receipt limit.
+    static func verificationSupplement(legacy: Legacy, previous: Data, current: [String: CurrentRoot],
+            planSHA256: String, sourceCommit: String, policyHashes: [String: String]) throws -> Data {
+        guard planSHA256 == verificationPlan, sourceCommit == verificationSource,
+              Set(policyHashes.keys) == policyNames, policyHashes.values.allSatisfy({ hex($0, count: 64) }) else {
+            throw ComponentUpdateFailure.base
+        }
+        let value = try object(previous)
+        let second = try embeddedPrevious(value)
+        let base = try recoveryBase(second, legacy: legacy)
+        let third = try recordedRoots(value, legacy: legacy)
+        guard base.schema == 3 else { throw ComponentUpdateFailure.base }
+        try validateRecoverySupplement(previous, previous: second, legacy: legacy, current: third, base: base)
+        try replacementRoots(previous: third, current: current)
+        let support = InstallerPayloadManifest.support
+        guard current[support]?.inode != legacy.roots[support]?.inode,
+              current[support]?.inode != base.roots[support]?.inode else { throw ComponentUpdateFailure.base }
+        let roots = current.mapValues { ["inode": NSNumber(value: $0.inode), "volume_uuid": $0.volumeUUID] as [String: Any] }
+        let record: [String: Any] = [
+            "schema": 4, "managed_by": "account-access-installation-root-recovery-v4",
+            "base_manifest_sha256": legacy.manifestSHA256, "owner_uid": legacy.ownerUID,
+            "original_receipt_sha256": legacy.hashes, "previous_supplement_sha256": ComponentFiles.digest(previous),
+            "publisher_team": "WBULD6N4NQ", "publisher_identifier": "com.fainir.accountaccess.componentupdate",
+            "authorizing_plan_sha256": planSHA256, "authorizing_source_commit": sourceCommit,
+            "policy_sha256": policyHashes, "roots": roots]
+        let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys, .withoutEscapingSlashes])
+        guard data.count <= 8192 else { throw ComponentUpdateFailure.base }
+        return data
+    }
+    static func validateVerificationSupplement(_ data: Data, previous: Data, legacy: Legacy,
+            current: [String: CurrentRoot]) throws {
+        guard let hashes = try object(data)["policy_sha256"] as? [String: String],
+              try verificationSupplement(legacy: legacy, previous: previous, current: current,
+                    planSHA256: verificationPlan, sourceCommit: verificationSource, policyHashes: hashes) == data
+        else { throw ComponentUpdateFailure.base }
     }
     static func recoverySupplement(legacy: Legacy, previous: Data, current: [String: CurrentRoot],
                                    planSHA256: String, sourceCommit: String,
@@ -411,17 +460,35 @@ enum InstallationRootBinding {
     static func readSupplement(_ directory: Int32) throws -> Data {
         let names = try InstallerPayloadIO.contents(directory)
         if names == [receiptName] { return try readOriginalSupplement(directory) }
-        if names == [receiptName, recoveryName, renewedName] {
-            let latest = try readReceipt(directory, name: renewedName, schema: 3)
-            let previous = try readRecoverySupplement(directory)
-            guard try embeddedPrevious(object(latest)) == previous else { throw ComponentUpdateFailure.base }
-            return latest
-        }
+        if names == renewedNames { return try readRenewedSupplement(directory) }
         guard names == [receiptName, recoveryName] else { throw ComponentUpdateFailure.base }
         return try readRecoverySupplement(directory)
     }
     static func readOriginalSupplement(_ directory: Int32) throws -> Data {
         try readReceipt(directory, name: receiptName, schema: 1)
+    }
+    static func readRenewedSupplement(_ directory: Int32) throws -> Data {
+        let latest = try readReceipt(directory, name: renewedName, schema: 3)
+        guard try embeddedPrevious(object(latest)) == readRecoverySupplement(directory) else {
+            throw ComponentUpdateFailure.base
+        }
+        return latest
+    }
+    static func validatedSupplement(_ directory: Int32, legacy: Legacy, current: [String: CurrentRoot]) throws -> Data {
+        if try InstallerPayloadIO.contents(directory) == verificationNames {
+            let previous = try readRenewedSupplement(directory)
+            let data = try readReceipt(directory, name: verificationName, schema: 4)
+            try validateVerificationSupplement(data, previous: previous, legacy: legacy, current: current)
+            guard try InstallerPayloadIO.contents(directory) == verificationNames,
+                  try readRenewedSupplement(directory) == previous,
+                  try readReceipt(directory, name: verificationName, schema: 4) == data else {
+                throw ComponentUpdateFailure.base
+            }
+            return data
+        }
+        let data = try readSupplement(directory)
+        try validateSupplement(data, legacy: legacy, current: current)
+        return data
     }
     static func readRecoverySupplement(_ directory: Int32) throws -> Data {
         let data = try readReceipt(directory, name: recoveryName, schema: 2)
@@ -473,9 +540,17 @@ enum InstallationRootBinding {
               InstallerPayloadIO.same(final, current) else { throw ComponentUpdateFailure.base }
     }
     static func prepareRecoverySupplement(_ directory: Int32, data: Data, renewing: Bool = false) throws {
-        let names = try InstallerPayloadIO.contents(directory)
         let required: Set<String> = renewing ? [receiptName, recoveryName] : [receiptName]
         let pending = renewing ? pendingRenewedName : pendingRecoveryName
+        try prepareRecoveryFile(directory, data: data, required: required, pending: pending)
+    }
+    static func prepareVerificationSupplement(_ directory: Int32, data: Data, legacy: Legacy,
+            current: [String: CurrentRoot]) throws {
+        try validateVerificationSupplement(data, previous: readRenewedSupplement(directory), legacy: legacy, current: current)
+        try prepareRecoveryFile(directory, data: data, required: renewedNames, pending: pendingVerificationName)
+    }
+    private static func prepareRecoveryFile(_ directory: Int32, data: Data, required: Set<String>, pending: String) throws {
+        let names = try InstallerPayloadIO.contents(directory)
         guard !data.isEmpty, data.count <= 8192, required.isSubset(of: names),
               names.isSubset(of: required.union([pending])) else { throw ComponentUpdateFailure.base }
         var fd = openat(directory, pending, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK, 0o600)
@@ -512,10 +587,9 @@ enum InstallationRootBinding {
         let current = try capture(withVolumeUUID: true)
         let directory = try receiptDirectory(create: false)
         defer { Darwin.close(directory) }
-        let proof = try readSupplement(directory)
-        try validateSupplement(proof, legacy: legacy, current: current)
+        let proof = try validatedSupplement(directory, legacy: legacy, current: current)
         guard try readLegacy(journal, ownerUID: ownerUID, manifestSHA256: manifestSHA256) == legacy,
               try capture(withVolumeUUID: true) == current,
-              try readSupplement(directory) == proof else { throw ComponentUpdateFailure.base }
+              try validatedSupplement(directory, legacy: legacy, current: current) == proof else { throw ComponentUpdateFailure.base }
     }
 }

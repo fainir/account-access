@@ -1164,10 +1164,9 @@ enum ComponentController {
                     existingProof = previousProof
                     recoveryNeeded = true
                 }
-            } else if names == recovered || names == renewed {
+            } else if names == recovered || names == renewed || names == InstallationRootBinding.verificationNames {
                 previousProof = try InstallationRootBinding.readOriginalSupplement(existing)
-                existingProof = try InstallationRootBinding.readSupplement(existing)
-                try InstallationRootBinding.validateSupplement(existingProof!, legacy: legacy, current: current)
+                existingProof = try InstallationRootBinding.validatedSupplement(existing, legacy: legacy, current: current)
             } else {
                 guard names.isSubset(of: [InstallationRootBinding.pendingName]) else { throw ComponentUpdateFailure.journal }
             }
@@ -1229,10 +1228,9 @@ enum ComponentController {
         let bindingDirectory = try InstallationRootBinding.receiptDirectory(create: true)
         defer { Darwin.close(bindingDirectory) }
         let names = try InstallerPayloadIO.contents(bindingDirectory)
-        if names == recovered || names == renewed {
-            let proof = try InstallationRootBinding.readSupplement(bindingDirectory)
+        if names == recovered || names == renewed || names == InstallationRootBinding.verificationNames {
+            let proof = try InstallationRootBinding.validatedSupplement(bindingDirectory, legacy: legacy, current: current)
             guard proof == existingProof else { throw ComponentUpdateFailure.base }
-            try InstallationRootBinding.validateSupplement(proof, legacy: legacy, current: current)
             try verifyCurrent()
             return "ALREADY_REVALIDATED"
         }

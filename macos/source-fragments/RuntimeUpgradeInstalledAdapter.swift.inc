@@ -266,7 +266,7 @@ extension ComponentController {
     private static func recoverDirectRootBindingIfRequired(source: RuntimeUpgradeSource, original: Int32,
             ownerUID: uid_t, ownerGroup: gid_t, brokerUID: uid_t,
             installData: Data, hostData: Data, profileData: Data,
-            worker: (Data, ComponentObject), servicePlist: ComponentObject, allowRenewal: Bool) throws {
+            worker: (Data, ComponentObject), servicePlist: ComponentObject, namespaceKind: PublicImageNamespace) throws {
         let legacy = try InstallationRootBinding.readLegacy(original, ownerUID: ownerUID,
             manifestSHA256: DirectRuntimeUpgradeSource.originalReceipt)
         guard try InstallationRootBinding.hasSupplementNamespace() else {
@@ -281,26 +281,33 @@ extension ComponentController {
         defer { Darwin.close(binding) }
         let names = try InstallerPayloadIO.contents(binding)
         let recovered: Set<String> = [InstallationRootBinding.receiptName, InstallationRootBinding.recoveryName]
-        if names == recovered.union([InstallationRootBinding.renewedName]) || names == recovered && !allowRenewal {
+        let verification = namespaceKind == .verificationSetup && names.contains(InstallationRootBinding.renewedName)
+        let allowRenewal = namespaceKind == .brokerStartupSecurity || namespaceKind == .verificationSetup
+        if names == InstallationRootBinding.verificationNames
+            || names == InstallationRootBinding.renewedNames && !verification
+            || names == recovered && !allowRenewal {
             try originalReceipt(original, ownerUID: ownerUID)
             return
         }
         let renewing = names.contains(InstallationRootBinding.recoveryName)
-        let required: Set<String> = renewing ? recovered : [InstallationRootBinding.receiptName]
-        let pending = renewing ? InstallationRootBinding.pendingRenewedName : InstallationRootBinding.pendingRecoveryName
-        let published = renewing ? InstallationRootBinding.renewedName : InstallationRootBinding.recoveryName
+        let required: Set<String> = verification ? InstallationRootBinding.renewedNames
+            : renewing ? recovered : [InstallationRootBinding.receiptName]
+        let pending = verification ? InstallationRootBinding.pendingVerificationName
+            : renewing ? InstallationRootBinding.pendingRenewedName : InstallationRootBinding.pendingRecoveryName
+        let published = verification ? InstallationRootBinding.verificationName
+            : renewing ? InstallationRootBinding.renewedName : InstallationRootBinding.recoveryName
         guard (!renewing || allowRenewal), names == required || names == required.union([pending]) else {
             throw ComponentUpdateFailure.journal
         }
-        let readPrevious: (Int32) throws -> Data = renewing
-            ? InstallationRootBinding.readRecoverySupplement : InstallationRootBinding.readOriginalSupplement
+        let readPrevious: (Int32) throws -> Data = verification ? InstallationRootBinding.readRenewedSupplement
+            : renewing ? InstallationRootBinding.readRecoverySupplement : InstallationRootBinding.readOriginalSupplement
         let previous = try readPrevious(binding)
         let current = try InstallationRootBinding.capture(withVolumeUUID: true)
-        do {
-            try InstallationRootBinding.validateSupplement(previous, legacy: legacy, current: current)
+        if (try? InstallationRootBinding.validateSupplement(previous, legacy: legacy, current: current)) != nil {
             try originalReceipt(original, ownerUID: ownerUID)
             return
-        } catch {
+        }
+        if !verification {
             try InstallationRootBinding.requireRecoveryReplacement(previous: previous, legacy: legacy, current: current)
         }
 
@@ -342,14 +349,23 @@ extension ComponentController {
             try service.verify()
         }
         try verifyCurrent()
-        let data = try InstallationRootBinding.recoverySupplement(legacy: legacy, previous: previous,
-            current: current, planSHA256: source.planSHA256, sourceCommit: source.targetSourceCommit,
-            policyHashes: hashes)
-        try InstallationRootBinding.prepareRecoverySupplement(binding, data: data, renewing: renewing)
+        let data: Data
+        if verification {
+            data = try InstallationRootBinding.verificationSupplement(legacy: legacy, previous: previous,
+                current: current, planSHA256: source.planSHA256, sourceCommit: source.targetSourceCommit,
+                policyHashes: hashes)
+            try InstallationRootBinding.prepareVerificationSupplement(binding, data: data, legacy: legacy, current: current)
+        } else {
+            data = try InstallationRootBinding.recoverySupplement(legacy: legacy, previous: previous,
+                current: current, planSHA256: source.planSHA256, sourceCommit: source.targetSourceCommit,
+                policyHashes: hashes)
+            try InstallationRootBinding.prepareRecoverySupplement(binding, data: data, renewing: renewing)
+        }
         try verifyCurrent()
         try ComponentFiles.rename(binding, pending, binding, published, swap: false)
-        try InstallationRootBinding.validateSupplement(InstallationRootBinding.readSupplement(binding),
-                                                        legacy: legacy, current: current)
+        guard try InstallationRootBinding.validatedSupplement(binding, legacy: legacy, current: current) == data else {
+            throw ComponentUpdateFailure.base
+        }
         try verifyCurrent()
     }
 
@@ -496,7 +512,7 @@ extension ComponentController {
                 ownerGroup: ownerGroup, brokerUID: authority.brokerUID,
                 installData: directOriginals.install, hostData: directOriginals.host,
                 profileData: directOriginals.profile, worker: worker, servicePlist: plist,
-                allowRenewal: namespaceKind == .brokerStartupSecurity)
+                namespaceKind: namespaceKind)
             try originalReceipt(original, ownerUID: ownerUID)
         }
         checkpoint(.preparation)

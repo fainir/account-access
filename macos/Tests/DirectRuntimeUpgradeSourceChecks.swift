@@ -23,6 +23,77 @@ import Darwin
     private static func object(_ node: InstallerPayloadNode?, inode: UInt64) -> ComponentObject? {
         node.map { .init(device: 7, inode: inode, mode: UInt16($0.mode!), bytes: $0.size!, sha256: $0.sha256!) }
     }
+    private static func verificationRecoveryChecks(_ source: DirectRuntimeUpgradeSource) throws {
+        typealias Binding = InstallationRootBinding
+        typealias Roots = [String: Binding.CurrentRoot]
+        let support = InstallerPayloadManifest.support, alias = InstallerPayloadManifest.application
+        let volume = "11111111-2222-4333-8444-55555555555a"
+        func roots(_ inode: UInt64, link: UInt64 = 101, uuid: String = volume, device: Int32 = 8) -> Roots {
+            [support: .init(device: device, inode: inode, volumeUUID: uuid),
+             alias: .init(device: device, inode: link, volumeUUID: uuid)]
+        }
+        func hashes(_ names: [String]) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: names.map { ($0, FullImageJSON.hash(Data($0.utf8))) })
+        }
+        func refuses(line: UInt = #line, _ operation: () throws -> Void) throws {
+            do { try operation() } catch { return }
+            try require(false, line: line)
+        }
+        let legacy = Binding.Legacy(hashes: hashes(Binding.receiptNames), roots: [
+            support: .init(device: 7, inode: 11), alias: .init(device: 7, inode: 101)],
+            ownerUID: 501, manifestSHA256: String(repeating: "a", count: 64))
+        let policies = hashes(["install", "host", "owner", "worker", "service"])
+        let oldPlan = FullImageFileOperation.smsRecoveryPlanSHA256
+        let oldSource = "7d7e3536599708bc025753e5e7a3ac06c1461825"
+        let first = try Binding.supplement(legacy: legacy, current: roots(11),
+            planSHA256: oldPlan, sourceCommit: oldSource, policyHashes: policies)
+        let second = try Binding.recoverySupplement(legacy: legacy, previous: first, current: roots(12),
+            planSHA256: oldPlan, sourceCommit: oldSource, policyHashes: policies)
+        let third = try Binding.recoverySupplement(legacy: legacy, previous: second, current: roots(13),
+            planSHA256: oldPlan, sourceCommit: oldSource, policyHashes: policies)
+        func create(_ current: Roots, previous: Data = third, plan: String = source.planSHA256,
+                    revision: String = source.targetSourceCommit) throws -> Data {
+            try Binding.verificationSupplement(legacy: legacy, previous: previous, current: current,
+                planSHA256: plan, sourceCommit: revision, policyHashes: policies)
+        }
+        let fourth = try create(roots(14))
+        let receipt = try Binding.object(fourth)
+        try require((receipt["schema"] as? Int) == 4 && receipt["previous_supplement"] == nil
+            && receipt["previous_supplement_sha256"] as? String == FullImageJSON.hash(third)
+            && receipt["authorizing_plan_sha256"] as? String == source.planSHA256
+            && receipt["authorizing_source_commit"] as? String == source.targetSourceCommit)
+        try Binding.validateVerificationSupplement(fourth, previous: third, legacy: legacy,
+            current: roots(14, device: 9))
+        try refuses { _ = try create(roots(14), plan: oldPlan) }
+        try refuses { _ = try create(roots(14), revision: oldSource) }
+        for invalid in [roots(11), roots(12), roots(13), roots(14, link: 102),
+                        roots(14, uuid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")] {
+            try refuses { _ = try create(invalid) }
+            try refuses { try Binding.validateVerificationSupplement(fourth, previous: third,
+                legacy: legacy, current: invalid) }
+        }
+        for (key, value) in [("authorizing_plan_sha256", oldPlan), ("authorizing_source_commit", oldSource),
+                             ("previous_supplement_sha256", FullImageJSON.hash(second)),
+                             ("previous_supplement", third.base64EncodedString())] {
+            var changed = receipt
+            changed[key] = value
+            let invalid = try FullImageJSON.encode(changed)
+            try refuses { try Binding.validateVerificationSupplement(invalid, previous: third,
+                legacy: legacy, current: roots(14)) }
+        }
+        // Recompute the outer digest so validation must also check the embedded v2 history.
+        var prior = try Binding.object(third)
+        prior["previous_supplement_sha256"] = FullImageJSON.hash(first)
+        let broken = try FullImageJSON.encode(prior)
+        for previous in [first, second, broken] {
+            try refuses { _ = try create(roots(14), previous: previous) }
+            var changed = receipt
+            changed["previous_supplement_sha256"] = FullImageJSON.hash(previous)
+            let invalid = try FullImageJSON.encode(changed)
+            try refuses { try Binding.validateVerificationSupplement(invalid, previous: previous,
+                legacy: legacy, current: roots(14)) }
+        }
+    }
     private static func retainedPreparationChecks() throws -> Int {
         let rootPath = NSTemporaryDirectory() + "account-access-retained-" + UUID().uuidString.lowercased()
         guard mkdir(rootPath, 0o700) == 0 else { throw FullImageFailure.object }
@@ -161,6 +232,7 @@ import Darwin
             let savedSignIn = source.planSHA256 == FullImageFileOperation.savedSignInPlanSHA256
             let smsRecovery = source.planSHA256 == FullImageFileOperation.smsRecoveryPlanSHA256
             let verificationSetup = source.planSHA256 == FullImageFileOperation.verificationSetupPlanSHA256
+            if case .verificationSetup = selected.namespace { try verificationRecoveryChecks(source) }
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
             if smsRecovery || verificationSetup {
