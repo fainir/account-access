@@ -26,8 +26,27 @@ The [local signer](../scripts/android_update_publisher.py) can recreate the priv
 
 The preparation check passed on this Mac using the public certificate and saved revisions. The review window passed Swift type checking with warnings as errors. [The isolated SDK test](../tests/test_android_update_publisher.py) used an unrelated disposable identity and a simulated approval. All 31 publisher tests passed in 168.99 seconds, including certificate mismatch, cancellation, changed source and a second run against existing output. Independent review approved both the source and certificate checks.
 
-Only **Sign Phone Update** in Account Access Publisher can authorize the real signatures. Inspect both release files in the private delivery directory after completion. Verify the version codes, publisher, signed bytes and prior package link. Treat any partial output as incomplete. Do not repeat the first identity setup.
+## Signed update
+
+The owner approved **Sign Phone Update** on December 21. The Mac signed both private packages with the original publisher identity. A separate check used Android's `apksigner` and `aapt2` on both files in `release-137/android-phone-3`. The package name, certificate, version, byte count and file digest matched the two release reports.
+
+| File | Version | Bytes | Verified relationship |
+|---|---|---|---|
+| Reconstructed reference | 0.8.0 (2) | 303,601 | Built from the recorded October source |
+| Update | 0.8.1 (3) | 307,697 | Records the verified reference digest and version |
+
+All package entries outside the signature metadata matched the corresponding tested development build after decompression. No new key was created and neither file was published. Keep the signed update for the next release comparison. Do not repeat signing or ask for the October file.
+
+The release verification run passed 279 tests. Two opt-in SDK checks were skipped in that run and passed when enabled separately.
+
+## Signed Android 11 test
+
+On an empty Android 11 emulator, the package manager reported the signed 0.8.0 reference as version code 2. A simulated keyboard timed out and later entered only 294 of 336 characters. Neither attempt saved a pairing. A test helper then entered a complete synthetic pairing in the visible password field in one action. The app confirmed the pairing through **Use pasted pairing**. The helper was removed before the update and no other third-party app remained.
+
+Android accepted the signed 0.8.1 update in place. Installed APK bytes, version code 3 and the absence of debug or test-only flags were checked against the release. The app kept the same Android UID. [Its screen](phone-restart-137/30-signed-081.png) showed **Notifications connected**, the original synthetic sender and the Android Messaging app without a new pairing.
+
+Reapplying the same signed update preserved the pairing and notification access again. With the phone app in the background, a new agent task on the Mac opened a controlled website in the installed browser. The website issued one synthetic login SMS through the emulator modem. The Android Messaging notification reached the signed phone app. The Mac's HTTPS relay accepted it once, the website counted one completed SMS verification and the agent returned its permitted summary. This run used the installed Mac 137 runtime and service code with a temporary test home. No carrier, personal account or manual code entry was involved.
 
 ## Limits
 
-This exercise used no publisher key, real phone, carrier or private login messages. The [Android 15 refusal](phone-restart-137.md#android-15) and the gap while Android reconnects remain relevant. Public distribution, physical delivery, personal MFA and clean Mac system installation remain unverified.
+The [Android 15 refusal](phone-restart-137.md#android-15) and the gap while Android reconnects remain relevant. No personal messages or phone were used. Real Harel email and SMS do not have approved routes. Lemon Squeezy has no linked authenticator and Namecheap is paused at a device challenge. Carrier delivery, personal MFA, system installation and repair on a clean Mac, and public distribution remain unverified.

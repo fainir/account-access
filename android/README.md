@@ -93,6 +93,8 @@ Keep the preview and instrumentation builds local. They use a disposable test id
 
 ## Recover the private October reference
 
+The [private 0.8.1 update](../qa/android-upgrade-137.md#signed-update) and its reconstructed reference have already been signed and checked. Keep the update for the next version comparison. The steps below document how these files were made. Do not run them again for this release.
+
 The October phone build was tested locally. The [update rehearsal](../qa/android-upgrade-137.md) uses its saved source. No phone user needs to find an installer, repeat a password import or create a signing identity.
 
 For the publisher on this Mac, use the [existing identity update](../scripts/android_update_publisher.py) in a clean checkout. Run `python -m scripts.android_update_publisher "$release/android-phone-3"` from the project's virtual environment with `release` set to the existing private delivery directory outside the checkout. This checks the two source revisions and the public certificate. It cannot sign anything in this mode.

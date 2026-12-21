@@ -32,8 +32,9 @@ After the [original Chrome import and private Betterloop sign-in](qa/betterloop-
 both [updated agent commands](qa/agent-startup-137.md#installed-clients) confirmed the
 session after the [signed upgrade to build 137 and restart](qa/phone-recovery-137.md#after-restart).
 Personal verification by email, SMS and authenticator remains open.
-The signed [Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
-has been tested on an emulator.
+The [original Android app](qa/gates/android-publisher-acceptance-2026-10-31.md)
+was tested on an emulator. The [signed Android 0.8.1 update](qa/android-upgrade-137.md#signed-update)
+kept its pairing and completed an agent sign-in using an emulated SMS. It is still private.
 
 See [release checks](READINESS.md) and [how Account Access handles your data](docs/data-handling.md).
 
