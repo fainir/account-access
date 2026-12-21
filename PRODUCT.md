@@ -12,6 +12,8 @@ Complete a reviewed sign-in step locally, using only the credentials and verific
 
 The owner clarified on 3 November: import passwords once, connect the existing authenticator, SMS and Gmail sources once, then let local agents complete later supported logins automatically. Do not replace this with repeated website-by-website password entry. Password changes, new account grants and owner-presence challenges are separate. Passkeys must keep their platform-required presence/verification and cannot be advertised as unattended.
 
+Phone pairing and authenticator setup are independent of any particular website. Example sites and insurance enrollment stay out of the general setup. Defer passkeys. After setup the agent should sign in by website name without another credential prompt on supported flows.
+
 ## Flows
 
 After one setup, ask for a website by name. Each approved account works independently. When a session expires, the service can try the saved login and linked verification methods. Only a confirmed result proves access. Opening the app with a saved login should show Accounts even when no session is active.
@@ -33,7 +35,7 @@ Never ask the user to add a private account, resend a code or repeat an import f
 
 ## Non-goals
 
-- Arbitrary websites are not automatically supported. Each site needs a reviewed, narrow connector.
+- Owners can register a compatible website using a reviewed standard form before import. The export alone cannot add destinations. Agent requests are limited to approved domains and operations. Sites with other flows still need a dedicated connector.
 - Phoenix sign-in automation is excluded from v1. Harel was reopened on 4 November for email verification first, then SMS. Harel remains unavailable until its fixed provider protocol, local setup and real status-only acceptance pass; the generic engine must continue to refuse its unsafe native GET form.
 - The agent cannot make payments, change policy details, approve account recovery or bypass a site's own owner challenge.
 - Cloud agents cannot reach the local service unless a separately reviewed secure relay is added.

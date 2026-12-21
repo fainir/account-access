@@ -11,6 +11,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Next objective: Preserve the [notarized first installer and matching source](qa/first-install-137.md#verification-from-the-delivery-folder). When a clean Mac is available, verify system registration and repair there. Preserve the [working agents](qa/agent-startup-137.md#installed-agents-after-the-update) and existing grants on this Mac.
 - Review by: 2026-12-23
 
+- Keep Android pairing, saved authenticator setup and agent use independent of example websites. [Android association](https://developer.android.com/about/versions/15/behavior-changes-all#otp-redaction) requires device approval. Confirm a matching delivery before labelling a phone test successful.
+- The [HTML password field](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/password) distinguishes a current password from a new one. Let the owner approve an exact HTTPS site with a fixed form and status check before import. Keep unrecognized pages, cross-site submissions and unreviewed destinations closed.
+
 - For F4, [Android checks the package ID, signer and version](https://developer.android.com/google/play/app-updates). The October version ran only in a test emulator. Its [source revision](qa/gates/android-publisher-acceptance-2026-10-31.md) is still available.
 - Test an upgrade from that source in a fresh emulator with one disposable signer and [adb install -r](https://developer.android.com/studio/command-line/adb). Require the same app UID, pairing and sign-in access after the update. Keep the publisher check separate.
 - For F4, [Android's emulator guide](https://developer.android.com/studio/run/emulator-commandline) recommends selecting the device explicitly. Run the development apps only on an isolated, named emulator and check that pairing survives a second login.

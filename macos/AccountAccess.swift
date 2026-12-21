@@ -183,6 +183,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var agents = ["claude"]
     var principals: [String] = []
     var sources: [[String: Any]] = []
+    var standardSiteAvailable = false
+    var standardSiteForm: StandardSiteForm?
     var mailboxes: [[String: Any]] = []
     var harelEmailSetup: [String: Any] = [:]
     var harelSmsSetup: [String: Any] = [:]
@@ -460,6 +462,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
 
     func page(_ title: String, _ subtitle: String, preservingDeviceEmailReview: Bool = false,
               preservingHarelSetup: Bool = false, preservingHarelSmsSetup: Bool = false) {
+        standardSiteForm = nil
         phonePairingAdvertiser?.stop()
         phonePairingAdvertiser = nil
         phonePairingPayload = nil
@@ -1019,6 +1022,10 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             throw Failure.message("Bitwarden did not accept this connection. Check the personal API key, region and master password, or reconnect if access was revoked.")
         }
         let reasons = [
+            "standard_site_in_use": "This website is already configured. Review its saved connection or import its login.",
+            "standard_source_in_use": "A verification method already uses this connection. Review Verification before adding a website.",
+            "unsupported_standard_site": "This domain cannot use the standard sign-in form. Check the domain or use an existing supported connection.",
+            "invalid_login_message": "Enter the exact SMS sender and login message with {code} in place of the digits. Recovery, reset and payment messages are excluded.",
             "browser_driver_unavailable": "The local browser could not start. Use Repair installation in the Account Access menu, then check this account again.",
             "owner_setup_authorization_required": "Approve this setup action on your Mac to continue.",
             "owner_channel_unavailable": "The protected app reconnected. Check setup progress before trying this action again.",
@@ -1271,10 +1278,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         bitwardenConnections = state["bitwarden_connections"] as? [[String: Any]] ?? []
         bitwardenAvailable = state["bitwarden_available"] as? Bool ?? false
         catalog = state["catalog"] as? [[String: Any]] ?? []
+        standardSiteAvailable = state["standard_site_available"] as? Bool == true
         accounts = state["accounts"] as? [[String: Any]] ?? []
         sources = (state["code_sources"] as? [[String: Any]] ?? []).filter {
             $0["message_purpose"] as? String != "pypi-device-confirmation"
                 && $0["id"] as? String != "android-connection-test"
+                && hasRequiredStandardLogin($0)
         }
         mailboxes = state["mailboxes"] as? [[String: Any]] ?? []
         harelEmailSetup = state["harel_email_setup"] as? [String: Any] ?? [:]
@@ -1448,12 +1457,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     }
 
     func showAccountHome() {
-        // Saved logins, including paused ones, belong on Accounts. Only a
-        // genuinely new setup should open a new connection form automatically.
+        // Keep saved or paused logins on Accounts. New installations start
+        // with the shared setup steps, without selecting a website for them.
         if accounts.contains(where: { $0["connected"] as? Bool == true || $0["saved_login_available"] as? Bool == true }) {
             ready()
         } else {
-            connections()
+            showAutomaticSetup()
         }
     }
 
@@ -1467,7 +1476,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
         action("Connect Harel with SMS", #selector(showHarelSmsSetup))
         let available = catalog.filter { entry in
-            entry["id"] as? String == selectedAccount || !connected.contains { $0["account"] as? String == entry["id"] as? String }
+            !Self.isStandardSite(entry) && (entry["id"] as? String == selectedAccount
+                || !connected.contains { $0["account"] as? String == entry["id"] as? String })
         }
         if available.isEmpty {
             card("All supported accounts are connected", "Your approved accounts are ready to use. Additional websites need a supported connection before Account Access can sign in.")
@@ -2028,6 +2038,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     }
 
     func controlTextDidChange(_ notification: Notification) {
+        if standardSiteForm != nil { standardSiteInputChanged(); return }
         connectionInputChanged()
         harelInputChanged()
         harelSmsInputChanged()
@@ -2042,7 +2053,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
 
     @objc func connect() {
         guard permission.state == .on, !username.stringValue.isEmpty, !password.stringValue.isEmpty,
-              let entry = services.selectedItem?.representedObject as? [String: Any],
+              let entry = services.selectedItem?.representedObject as? [String: Any], !Self.isStandardSite(entry),
               let service = entry["id"] as? String else { return }
         let credential = Self.loginCredential(entry: entry, identity: username.stringValue, secret: password.stringValue)
         var body: [String: Any] = credential
@@ -2253,10 +2264,13 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         action("Back to my accounts", #selector(showReady))
     }
 
-    @objc func showAutomaticSetup() {
+    @objc func showAutomaticSetup() { renderAutomaticSetup() }
+
+    func renderAutomaticSetup(notice: String? = nil) {
         guard !busy else { return }
         section = "automatic-setup"
-        page("Set up automatic sign-in", "Your AI can already use accounts you’ve approved. Add only the websites and verification methods you need.")
+        page("Set up automatic sign-in", "Import your logins, then connect the verification methods you use. Your AI can sign in to supported accounts you approve.")
+        if let notice { label(notice, 15, Self.successText) }
         func buttons(in panel: NSStackView, _ actions: [(String, Selector)]) {
             let row = NSStackView()
             row.orientation = .horizontal
@@ -2266,7 +2280,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             panel.addArrangedSubview(row)
         }
         let personal = accounts.filter { Self.isLive($0, fallback: serviceEnvironment) }
-        let attention = personal.filter { !Self.canRequest($0) }.count
+        let awaitingImport = Set(removableStandardSites.compactMap { $0["id"] as? String })
+        let attention = personal.filter { !Self.canRequest($0) && !awaitingImport.contains($0["account"] as? String ?? "") }.count
         if attention > 0 {
             action(attention == 1 ? "Review 1 account that needs attention" : "Review \(attention) accounts that need attention", #selector(showReady))
         }
@@ -2275,6 +2290,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                              ? "Account Access reuses your saved passwords. Import again to add accounts or update a changed password."
                              : "Choose a password export from Chrome or another password manager, then select the accounts and permissions to allow.",
                              status: saved > 0 ? "\(saved) saved" : nil)
+        if standardSiteAvailable {
+            buttons(in: passwords, [("Add a website", #selector(showStandardSite))])
+        }
         buttons(in: passwords, [(saved > 0 ? "Import more passwords" : "Import my passwords", #selector(importPasswords)),
                                 ("Keep passwords current", #selector(showPasswordSync))])
 
@@ -2289,52 +2307,242 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                          ? "Approved websites reuse your checked mailbox. Choose it when adding another website."
                          : "Connect and check your mailbox once so supported websites can use fresh sign-in emails.",
                          status: checked ? "Mailbox checked" : nil)
-        var emailActions = [("Review my email connection", #selector(showFactors))]
-        if harelEmailSetup["available"] as? Bool == true { emailActions.append(("Connect Harel with email", #selector(showHarelEmailSetup))) }
-        buttons(in: email, emailActions)
+        if mailboxes.isEmpty && !mailboxOAuth.contains(where: { $0["connected"] as? Bool == true }) {
+            buttons(in: email, [("Connect Gmail or email", #selector(showEmailSetup))])
+        } else {
+            buttons(in: email, [("Review my email connection", #selector(showFactors))])
+        }
 
         let linked = sources.filter {
             $0["enrolled"] as? Bool == true && !($0["accounts"] as? [String] ?? []).isEmpty
                 && Self.verificationEnvironment($0, accounts: accounts, fallback: serviceEnvironment) == "live"
         }
-        let smsSaved = linked.contains { ["phone_relay", "google_messages"].contains($0["kind"] as? String ?? "") }
-        let sms = card("SMS on Android", smsSaved
-                       ? "Keep your phone connected for fresh sign-in texts. Each website needs its own approved message filter."
-                       : "Only for websites that send login texts. Pair your phone and allow notifications, then keep it connected.",
-                       status: smsSaved ? "SMS source saved" : nil)
-        var smsActions = [(String, Selector)]()
-        if !smsSaved && androidConnectionTest["available"] as? Bool == true {
-            smsActions.append(("Connect my Android phone", #selector(showAndroidTest)))
+        let smsSources = linked.filter { ["phone_relay", "google_messages"].contains($0["kind"] as? String ?? "") }
+        let smsSaved = !smsSources.isEmpty
+        let smsVerified = smsSaved && smsSources.allSatisfy { $0["delivery_verified"] as? Bool == true }
+        let canPair = !approvedPhoneSources.isEmpty
+        let smsDetail = smsSaved && !smsVerified
+            ? "Finish pairing on Android. SMS delivery will be checked when your AI requests a sign-in. A saved connection alone does not confirm delivery."
+            : smsSaved || canPair
+                ? "Only matching sign-in texts for approved accounts can be used. Keep the paired Android phone available."
+                : "Pair Account Access Phone and check delivery with a test text. Only approved accounts with a matching SMS filter can use login texts."
+        let sms = card("SMS on Android", smsDetail,
+                       status: smsVerified ? "SMS delivery verified" : smsSaved ? "SMS source saved" : canPair ? nil : androidTestStatus,
+                       good: smsSaved ? smsVerified : androidTestVerified)
+        if canPair {
+            buttons(in: sms, [("Connect my Android phone", #selector(showApprovedPhoneSources))])
+        } else if !smsSaved && androidConnectionTest["available"] as? Bool == true {
+            let title = androidTestVerified ? "Review Android test" : androidTestPrepared ? "Continue Android setup" : "Connect my Android phone"
+            buttons(in: sms, [(title, #selector(showAndroidTest))])
         } else {
-            smsActions.append(("Review SMS verification", #selector(showFactors)))
+            buttons(in: sms, [("Review SMS verification", #selector(showFactors))])
         }
-        if harelSmsSetup["connected"] as? Bool != true {
-            smsActions.append(("Connect Harel with SMS", #selector(showHarelSmsSetup)))
-        }
-        buttons(in: sms, smsActions)
 
         let authenticators = linked.filter { $0["kind"] as? String == "totp" }.count
-        let auth = card("Authenticator app", "Account Access generates codes for linked accounts. To add one, open Google Authenticator on your phone, choose Transfer codes → Export codes, then select all QR images from that export here. Keep them private.",
+        let auth = card("Authenticator app", "In Google Authenticator, choose Transfer codes → Export codes. Import the QR images once to generate codes locally for linked accounts.",
                         status: authenticators > 0 ? "\(authenticators) linked" : nil)
-        buttons(in: auth, [("Import my authenticator accounts", #selector(readAuthenticatorBatchQR)),
+        buttons(in: auth, [("Import my authenticator accounts", #selector(showAuthenticatorImport)),
                            ("Review saved authenticators", #selector(showFactors))])
 
-        let sessions = availableBrowserSessions
-        let eligible = personal.filter { account in
-            guard let id = account["account"] as? String else { return false }
-            return sessions.contains { $0["account"] as? String == id }
+        let agent = card("Sign in with your AI", "Check your AI connection in Accounts. In Codex or Claude Code, ask “Which websites can you sign in to?” Then ask to sign in by name. Passwords and verification codes stay out of chat.")
+        buttons(in: agent, [("Use my connected accounts", #selector(showReady))])
+    }
+
+    static func isStandardSite(_ item: [String: Any]) -> Bool {
+        item["standard_site"] as? Bool == true || (item["id"] as? String)?.hasPrefix("standard-") == true
+    }
+
+    func hasRequiredStandardLogin(_ target: [String: Any]) -> Bool {
+        let linked = target["accounts"] as? [String] ?? []
+        if linked.isEmpty { return !Self.isStandardSite(target) }
+        return linked.allSatisfy { id in
+            guard id.hasPrefix("standard-") || catalog.contains(where: { $0["id"] as? String == id && Self.isStandardSite($0) }) else { return true }
+            return accounts.contains { $0["account"] as? String == id && $0["saved_login_available"] as? Bool == true }
         }
-        var detail = "Approve a passkey with Touch ID, your PIN or a security key when the website asks. Account Access cannot import passkeys from a password file."
-        if !eligible.isEmpty { detail += " After signing in to GitHub in Chrome, connect that session for approved reads." }
-        let passkeys = card("Passkeys on this Mac", detail, status: "Owner confirmation", good: false)
-        for account in eligible {
-            guard let id = account["account"] as? String else { continue }
-            let title = eligible.count == 1 ? "Use signed-in Chrome" : "Use signed-in Chrome · " + (account["label"] as? String ?? id)
-            let chrome = NSButton(title: title, target: self, action: #selector(showBrowserSession))
-            chrome.identifier = NSUserInterfaceItemIdentifier(id)
-            passkeys.addArrangedSubview(chrome)
+    }
+
+    var removableStandardSites: [[String: Any]] {
+        guard standardSiteAvailable else { return [] }
+        return catalog.filter { item in
+            guard Self.isStandardSite(item), item["standard_site_removable"] as? Bool == true,
+                  let id = item["id"] as? String, let label = item["label"] as? String, !label.isEmpty else { return false }
+            return !accounts.contains {
+                $0["account"] as? String == id && ($0["saved_login_available"] as? Bool == true
+                    || $0["portable_ready"] as? Bool == true || $0["connected"] as? Bool == true)
+            }
         }
-        primary("Use my connected accounts", #selector(showReady))
+    }
+
+    struct StandardSiteForm {
+        let domain: NSTextField
+        let method: NSPopUpButton
+        let sender: NSTextField
+        let template: NSTextField
+        let smsViews: [NSView]
+        let consent: NSButton
+        let hint: NSTextField
+        let submit: NSButton
+
+        var selected: String { method.selectedItem?.representedObject as? String ?? "" }
+        var host: String { domain.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var error: String? {
+            let labels = host.components(separatedBy: ".")
+            guard host.utf8.count <= 100, labels.count >= 2,
+                  labels.last?.range(of: "^[a-z]{2,63}$", options: .regularExpression) != nil,
+                  labels.allSatisfy({ !$0.hasPrefix("xn--") && $0.range(
+                      of: "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", options: .regularExpression) != nil }) else {
+                return "Enter the lowercase domain only, such as app.company.com. Leave out https://, ports and paths."
+            }
+            guard ["password", "totp", "sms"].contains(selected) else { return "Choose a sign-in method." }
+            guard selected == "sms" else { return nil }
+            let name = sender.stringValue
+            let text = template.stringValue
+            func printable(_ value: String) -> Bool {
+                value == value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    && value.range(of: #"(?! )[\p{C}\p{Z}]"#, options: .regularExpression) == nil
+            }
+            guard (1...100).contains(name.unicodeScalars.count), printable(name) else {
+                return "Enter the exact sender shown on your Android phone, without extra spaces."
+            }
+            let pieces = text.components(separatedBy: "{code}")
+            let excluded = #"reset|recover|transfer|payment|purchase|withdraw|approve|authori[sz]|transaction|sign[- ]?up|register|change|verify your (?:phone|email)|תשלום|העברה|איפוס|שחזור"#
+            guard (10...500).contains(text.unicodeScalars.count), printable(text), pieces.count == 2,
+                  pieces.joined().range(of: #"[{}]|\d{4}"#, options: .regularExpression) == nil,
+                  text.range(of: #"\b(?:sign[- ]?in|log[- ]?in)\b|כניסה"#, options: [.caseInsensitive, .regularExpression]) != nil,
+                  text.range(of: excluded, options: [.caseInsensitive, .regularExpression]) == nil else {
+                return "Enter a sign-in message with one {code} placeholder. Leave out actual codes, purchase, reset and recovery messages."
+            }
+            return nil
+        }
+    }
+
+    @objc func showStandardSite() {
+        guard standardSiteAvailable, !busy else { return }
+        section = "automatic-setup"
+        page("Add a website", "Optional for sites outside the list. Save a sign-in pattern first, then import and approve the matching login. This step visits no website and gives your AI no access.")
+        card("Check compatibility", "The same HTTPS domain must use standard forms at /login, optionally /login/sms or /login/totp, then /account with an Account link and a visible Log out button in its navigation. No custom scripts or redirects to other websites.")
+        func field(_ placeholder: String) -> NSTextField {
+            let control = NSTextField()
+            control.placeholderString = placeholder
+            control.delegate = self
+            stack.addArrangedSubview(control)
+            control.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            control.heightAnchor.constraint(equalToConstant: 36).isActive = true
+            return control
+        }
+        label("Exact domain", 15)
+        let domain = field("app.company.com")
+        let method = NSPopUpButton()
+        for (name, value) in [("Password", "password"), ("Password + authenticator", "totp"), ("Password + SMS", "sms")] {
+            method.addItem(withTitle: name)
+            method.lastItem?.representedObject = value
+        }
+        method.setAccessibilityLabel("Sign-in method")
+        method.target = self
+        method.action = #selector(standardSiteInputChanged)
+        stack.addArrangedSubview(method)
+        let senderTitle = label("Exact SMS sender on Android", 15)
+        let sender = field("Sender name or number")
+        let templateTitle = label("Exact login message with {code} in place of the six digits. Never enter a real code.", 15)
+        let template = field("Example sign-in: {code}")
+        let pairing = label("Pair Account Access Phone after import. It supports one active pairing. Pairing this website replaces the previous pairing on the phone.", 14, .secondaryLabelColor)
+        let hint = label("", 14)
+        let consent = NSButton(checkboxWithTitle: "I trust this domain and approve saving this sign-in pattern", target: self, action: #selector(standardSiteConsentChanged))
+        stack.addArrangedSubview(consent)
+        let submit = primary("Save website for import", #selector(saveStandardSite(_:)))
+        standardSiteForm = StandardSiteForm(domain: domain, method: method, sender: sender, template: template,
+                                            smsViews: [senderTitle, sender, templateTitle, template, pairing],
+                                            consent: consent, hint: hint, submit: submit)
+        standardSiteInputChanged()
+        action("Back to automatic sign-in", #selector(showAutomaticSetup))
+        let removable = removableStandardSites
+        if !removable.isEmpty {
+            let panel = card("Websites waiting for import", "To correct a mistake before importing passwords, remove the website here and add it again.")
+            for site in removable {
+                guard let id = site["id"] as? String, let name = site["label"] as? String else { continue }
+                let button = NSButton(title: "Remove " + name, target: self, action: #selector(reviewStandardSiteRemoval(_:)))
+                button.identifier = NSUserInterfaceItemIdentifier(id)
+                button.cell?.lineBreakMode = .byTruncatingMiddle
+                panel.addArrangedSubview(button)
+                button.widthAnchor.constraint(lessThanOrEqualTo: panel.widthAnchor).isActive = true
+            }
+        }
+    }
+
+    @objc func standardSiteInputChanged() {
+        guard let form = standardSiteForm else { return }
+        let sms = form.selected == "sms"
+        for view in form.smsViews { view.isHidden = !sms }
+        if !sms { form.sender.stringValue = ""; form.template.stringValue = "" }
+        form.consent.state = .off
+        form.consent.isEnabled = form.error == nil
+        form.submit.isEnabled = false
+        let step = form.selected == "password" ? "" : " → /login/" + form.selected
+        form.hint.stringValue = form.error ?? "Review https://" + form.host + "/login" + step + " → /account"
+    }
+
+    @objc func standardSiteConsentChanged() {
+        guard let form = standardSiteForm else { return }
+        form.submit.isEnabled = !busy && form.consent.state == .on && form.error == nil
+    }
+
+    @objc func saveStandardSite(_ button: NSButton) {
+        guard !busy, standardSiteAvailable, let form = standardSiteForm, form.submit === button,
+              form.consent.state == .on, form.error == nil else { return }
+        var body: [String: Any] = ["website": "https://" + form.host, "method": form.selected, "consent": true]
+        if form.selected == "sms" {
+            body["sender"] = form.sender.stringValue
+            body["template"] = form.template.stringValue
+        }
+        changeStandardSite(body)
+    }
+
+    @objc func reviewStandardSiteRemoval(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack), let id = sender.identifier?.rawValue,
+              let site = removableStandardSites.first(where: { $0["id"] as? String == id }),
+              let name = site["label"] as? String else { return }
+        page("Remove this website?", "Remove the unused sign-in pattern for " + name + " from the import list. You can add it again with corrected details.")
+        action("Cancel", #selector(showStandardSite))
+        let confirm = primary("Remove website", #selector(removeStandardSite(_:)))
+        confirm.identifier = NSUserInterfaceItemIdentifier(id)
+    }
+
+    @objc func removeStandardSite(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack), sender.action == #selector(removeStandardSite(_:)),
+              let id = sender.identifier?.rawValue, removableStandardSites.contains(where: { $0["id"] as? String == id }) else { return }
+        changeStandardSite(["account": id, "consent": true])
+    }
+
+    private func changeStandardSite(_ reviewed: [String: Any]) {
+        let removal = reviewed["account"] as? String
+        busy = true
+        page(removal == nil ? "Saving website" : "Removing website", "Updating your local import list.")
+        progress()
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let result = try self.request(removal == nil ? "owner/standard-site" : "owner/standard-site/remove", body: reviewed)
+                let state = try self.request("owner/state")
+                guard let catalog = state["catalog"] as? [[String: Any]] else {
+                    throw Failure.message("The import list could not be checked. Review your accounts before trying again.")
+                }
+                if let removal {
+                    guard result["status"] as? String == "REMOVED", !catalog.contains(where: { $0["id"] as? String == removal }) else {
+                        throw Failure.message("Website removal was not confirmed. Review your import list before trying again.")
+                    }
+                } else {
+                    guard result["status"] as? String == "ADDED", let id = result["account"] as? String,
+                          catalog.contains(where: { $0["id"] as? String == id && Self.isStandardSite($0) }) else {
+                        throw Failure.message("The new website was not confirmed in the import list. Check your accounts before trying again.")
+                    }
+                }
+                DispatchQueue.main.async {
+                    self.busy = false
+                    self.accept(state)
+                    if removal != nil { self.showStandardSite() }
+                    else { self.renderAutomaticSetup(notice: "Website saved. Import its password and review the access to allow.") }
+                }
+            } catch { self.fail(error, retry: #selector(self.showAutomaticSetup), retryTitle: "Back to automatic sign-in") }
+        }
     }
 
     @objc func choosePasswordFile() {
@@ -2461,6 +2669,15 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
+    func addMissingVerificationActions(_ account: String, to panel: NSStackView) {
+        if approvedPhoneSources.contains(where: { ($0["accounts"] as? [String])?.contains(account) == true }) {
+            panel.addArrangedSubview(NSButton(title: "Connect my Android phone", target: self, action: #selector(showApprovedPhoneSources)))
+        }
+        if approvedUnlinkedSources("totp").contains(where: { ($0["accounts"] as? [String])?.contains(account) == true }) {
+            panel.addArrangedSubview(NSButton(title: "Import my authenticator accounts", target: self, action: #selector(showAuthenticatorImport)))
+        }
+    }
+
     func showImportSummary(_ imported: [String], issues: [(String, String)], verification: Bool = false) {
         section = verification ? "verification" : "import"
         page(verification ? "Verification saved" : "Passwords imported", "Your selected " + (verification ? "verification method is" : "logins are") + " encrypted locally. Review the sign-in checks below.")
@@ -2472,17 +2689,24 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             let onRequest = issue == nil && Self.signsInOnRequest(saved)
             let example = Self.isExample(saved, fallback: serviceEnvironment)
             let live = Self.isLive(saved, fallback: serviceEnvironment)
+            let awaitingMethod = saved["connection_state"] as? String == "needs_setup" && saved["saved_login_available"] as? Bool == true
+                && saved["portable_ready"] as? Bool == true && sources.contains {
+                    ["totp", "phone_relay"].contains($0["kind"] as? String ?? "") && $0["enrolled"] as? Bool == false
+                        && ($0["accounts"] as? [String])?.contains(account) == true
+                }
             let explanation = ready ? (example ? "Example sign-in verified. These results do not validate a personal account."
                 : live ? "Sign-in verified. This approved account is ready for your AI."
                 : "The sign-in result is saved, but its source could not be verified. It does not establish personal-account access.")
                 : onRequest ? (example ? "Your AI can try this example login on request. It does not verify a personal account."
                     : "Your AI can use this saved login when you ask. No further import is needed.")
+                : awaitingMethod ? "Your password is saved. Connect the missing verification method here. Your AI can then request sign-in."
                 : "Your login is saved. Review the sign-in status before using this connection."
             let body = card(name, issue ?? explanation,
                             status: ready ? (example ? "Example connected" : live ? "Connected" : "Source unverified")
-                                : onRequest ? "Sign in on request" : "Saved · Sign-in needs attention",
+                                : onRequest ? "Sign in on request" : awaitingMethod ? "Saved · Finish verification" : "Saved · Sign-in needs attention",
                             good: (ready || onRequest) && (example || live))
             if !ready && !onRequest {
+                addMissingVerificationActions(account, to: body)
                 let inspect = NSButton(title: "Review sign-in help", target: self, action: #selector(inspectSavedSignIn))
                 inspect.identifier = NSUserInterfaceItemIdentifier(account)
                 body.addArrangedSubview(inspect)
@@ -3008,10 +3232,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         section = "verification"
         page("Verification", "Connect email, SMS or an authenticator once. Login codes stay out of your AI chat.")
         action("Set up automatic sign-in", #selector(showAutomaticSetup))
-        if harelEmailSetup["available"] as? Bool == true { action("Connect Harel with email", #selector(showHarelEmailSetup)) }
-        action("Connect Harel with SMS", #selector(showHarelSmsSetup))
         if sources.contains(where: { $0["kind"] as? String == "totp" }) {
-            action("Import authenticator accounts together", #selector(readAuthenticatorBatchQR))
+            action("Import authenticator accounts together", #selector(showAuthenticatorImport))
         }
         showGmailOAuthCards()
         for mailbox in mailboxes {
@@ -3036,10 +3258,18 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             }
         }
         action("Connect Gmail or email", #selector(showEmailSetup))
-        if androidConnectionTest["available"] as? Bool == true {
-            let panel = card("Android phone", "Pair the companion and check one matching test message before connecting a website. This test does not sign in to a private account.", status: "Connection test", good: false)
-            panel.addArrangedSubview(NSButton(title: "Set up Android phone", target: self, action: #selector(showAndroidTest)))
+        let canPair = !approvedPhoneSources.isEmpty
+        if canPair || androidConnectionTest["available"] as? Bool == true {
+            let panel = card("Android phone", "Pair directly for an approved SMS connection, or check a single test message without opening a website.",
+                             status: androidTestStatus, good: androidTestVerified)
+            if canPair {
+                panel.addArrangedSubview(NSButton(title: "Pair for approved SMS", target: self, action: #selector(showApprovedPhoneSources)))
+            }
+            if androidConnectionTest["available"] as? Bool == true {
+                panel.addArrangedSubview(NSButton(title: canPair ? "Optional message test" : "Set up Android phone", target: self, action: #selector(showAndroidTest)))
+            }
         }
+        card("Passkeys on this Mac", "Approve a passkey with Touch ID, your PIN or a security key when the website asks. Account Access cannot import passkeys from a password file.", status: "Owner confirmation", good: false)
         showDeviceEmailCards()
         if sources.isEmpty && smsSetups.isEmpty && deviceEmailSetups.isEmpty {
             card("Connect a website", "You can save your mailbox now. Website verification methods appear after you connect a supported account.", status: "One-time setup", good: false)
@@ -3833,8 +4063,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             label("Your iPhone must forward SMS to Messages on this Mac. Add Account Access to Full Disk Access in macOS privacy settings. macOS grants broad file access; this app’s reader checks only fresh incoming messages from this account’s configured sender and returns matching login codes to the service.", 15, .secondaryLabelColor)
             action("Open Mac privacy settings", #selector(openMessagePrivacy))
         } else if kind == "phone_relay" {
-            label("Pair the Android companion on the same private Wi-Fi. It forwards matching login notifications through a certificate-pinned encrypted connection.", 15, .secondaryLabelColor)
-            action("Pair Android phone", #selector(pairPhone))
+            label("Pair Account Access Phone on the same private Wi-Fi. Creating a new QR replaces the pairing for this connection. Check delivery during the next sign-in.", 15, .secondaryLabelColor)
+            primary("Pair Android phone", #selector(pairPhone))
+            if source["enrolled"] as? Bool == true { action("Disable this verification method", #selector(disableFactor)) }
+            action("Back", #selector(showAutomaticSetup))
+            return
         } else if kind == "gmail" {
             label("Choose a connected, checked Gmail mailbox to avoid signing in again. Only this website's configured login messages are used. If no mailbox is offered, connect and check the configured Google account above first.", 15, .secondaryLabelColor)
         }
@@ -3856,11 +4089,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
-    func chooseAuthenticatorQRTexts() -> [String]? {
+    func chooseAuthenticatorQRTexts(transfer: Bool = false) -> [String]? {
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.png, .jpeg]
         picker.allowsMultipleSelection = true
-        picker.message = "Select the website setup QR, or all images from one Google Authenticator export."
+        picker.message = transfer
+            ? "Choose all PNG or JPEG images from one Google Authenticator export. Hold Command to select multiple images."
+            : "Select the website setup QR, or all images from one Google Authenticator export."
+        picker.prompt = "Review QR images"
         guard picker.runModal() == .OK else { return nil }
         let urls = picker.urls
         var messages: [String] = []
@@ -3878,7 +4114,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         guard valid, let texts = Self.authenticatorQRTexts(messages) else {
             let alert = NSAlert()
             alert.messageText = "Choose authenticator QR images"
-            alert.informativeText = "Choose one website setup QR, or all QR images from one Google Authenticator export (up to 16). Every image must contain an authenticator QR. No account was changed."
+            alert.informativeText = transfer
+                ? "Choose all QR images from one Google Authenticator export (up to 16). Each file must be a PNG or JPEG with a readable QR code. No account was changed."
+                : "Choose one website setup QR, or all QR images from one Google Authenticator export (up to 16). Every image must contain an authenticator QR. No account was changed."
             alert.runModal()
             return nil
         }
@@ -3900,16 +4138,28 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
-    @objc func readAuthenticatorBatchQR() {
+    @objc func showAuthenticatorImport() {
         guard !busy else { return }
         guard sources.contains(where: { $0["kind"] as? String == "totp" && !($0["accounts"] as? [String] ?? []).isEmpty }) else {
             section = "automatic-setup"
             page("Import your website logins first", "Authenticator keys must be linked to supported websites you have configured. No authenticator or account permission has changed.")
             primary("Import my passwords", #selector(importPasswords))
             action("Review supported websites", #selector(backToConnections))
+            action("Back to automatic sign-in", #selector(showAutomaticSetup))
             return
         }
-        guard let texts = chooseAuthenticatorQRTexts() else { return }
+        section = "automatic-setup"
+        page("Connect Google Authenticator", "Your phone keeps generating codes. This copies the selected keys to encrypted storage on this Mac for automatic sign-in.")
+        card("1  On your phone", "In Google Authenticator, choose Transfer codes → Export codes. Unlock the app and select only the accounts you want to connect.")
+        card("2  On this Mac", "Choose all QR images from the same export together (PNG or JPEG). Keep the images private. Anyone with a copy can generate your codes. Never paste them in chat.")
+        card("3  Review before saving", "Match each account to its saved login. Only the matches you approve are linked. Remove the QR image files after importing.")
+        primary("Choose QR images", #selector(readAuthenticatorBatchQR))
+        action("Use a website setup key instead", #selector(showFactors))
+        action("Back to automatic sign-in", #selector(showAutomaticSetup))
+    }
+
+    @objc func readAuthenticatorBatchQR() {
+        guard !busy, let texts = chooseAuthenticatorQRTexts(transfer: true) else { return }
         guard texts.allSatisfy({ $0.hasPrefix("otpauth-migration://offline?") }) else {
             fail(Failure.message("Choose a complete Google Authenticator transfer export to connect several accounts together. For a website's original setup QR, choose its authenticator in Verification instead."), retry: #selector(showFactors))
             return
@@ -3968,8 +4218,16 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         guard let ident = preview["id"] as? String,
               ident.range(of: "^[a-f0-9]{48}$", options: .regularExpression) != nil,
               let entries = preview["accounts"] as? [[String: Any]], (1...100).contains(entries.count),
-              let targets = preview["sources"] as? [[String: Any]], (1...100).contains(targets.count) else {
+              let offered = preview["sources"] as? [[String: Any]], (1...100).contains(offered.count) else {
             fail(Failure.message("This authenticator review is unavailable. Choose the complete export again."), retry: #selector(showFactors))
+            return
+        }
+        let targets = offered.filter(hasRequiredStandardLogin)
+        guard !targets.isEmpty else {
+            discardAuthenticatorBatchID(ident)
+            page("Import your website logins first", "Import the matching passwords before linking your authenticator.")
+            primary("Import my passwords", #selector(importPasswords))
+            action("Back to automatic sign-in", #selector(showAutomaticSetup))
             return
         }
         section = "automatic-setup"
@@ -4012,8 +4270,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
         guard !selections.isEmpty else { return }
         let selected = Set(selections.compactMap { $0["source"] as? String })
-        let linked = Array(Set(authenticatorBatchTargets.filter { selected.contains($0["id"] as? String ?? "") }
-            .flatMap { $0["accounts"] as? [String] ?? [] })).sorted()
+        let targets = authenticatorBatchTargets.filter { selected.contains($0["id"] as? String ?? "") }
+        guard targets.count == selected.count, targets.allSatisfy(hasRequiredStandardLogin) else {
+            cancelAuthenticatorBatch()
+            return
+        }
+        let linked = Array(Set(targets.flatMap { $0["accounts"] as? [String] ?? [] })).sorted()
         authenticatorBatchPreviewID = nil // The apply consumes it; navigation must not discard it first.
         busy = true
         page("Connecting your authenticators", "Existing account permissions stay unchanged.")
@@ -4138,6 +4400,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     func verifyLinkedAccounts(_ linked: [String]) -> [(String, String)] {
         var issues: [(String, String)] = []
         for account in linked {
+            // A transfer for a new website only completes local setup. Its
+            // first network request belongs to the agent's approved task.
+            if catalog.contains(where: { $0["id"] as? String == account && Self.isStandardSite($0) }) {
+                continue
+            }
             if let explanation = verificationRetryBlock(account) {
                 issues.append((account, explanation))
                 continue
@@ -4190,7 +4457,45 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
+    var approvedPhoneSources: [[String: Any]] { approvedUnlinkedSources("phone_relay") }
+
+    func approvedUnlinkedSources(_ kind: String) -> [[String: Any]] {
+        sources.filter { source in
+            guard source["kind"] as? String == kind, source["enrolled"] as? Bool == false,
+                  let id = source["id"] as? String, !id.isEmpty,
+                  let linked = source["accounts"] as? [String], !linked.isEmpty,
+                  Self.verificationEnvironment(source, accounts: accounts, fallback: serviceEnvironment) == "live" else { return false }
+            return linked.allSatisfy { id in
+                accounts.first { $0["account"] as? String == id }?["portable_ready"] as? Bool == true
+            }
+        }
+    }
+
+    @objc func showApprovedPhoneSources() {
+        guard !busy else { return }
+        let available = approvedPhoneSources
+        guard !available.isEmpty else { showAutomaticSetup(); return }
+        section = "automatic-setup"
+        page("Connect your Android phone", "Open Account Access Phone on the same private Wi-Fi. Scan the QR for your approved connection and allow notifications. Your phone keeps one active pairing. A new pairing replaces the previous one.")
+        for source in available {
+            guard let id = source["id"] as? String, let linked = source["accounts"] as? [String] else { continue }
+            let names = linked.map { key in accounts.first { $0["account"] as? String == key }?["label"] as? String ?? key }
+            let panel = card(names.joined(separator: ", "), "Only matching SMS notifications during an approved sign-in can be used. You can pair directly without a separate test message.")
+            let pair = NSButton(title: "Pair Android phone", target: self, action: #selector(pairApprovedPhone(_:)))
+            pair.identifier = NSUserInterfaceItemIdentifier(id)
+            panel.addArrangedSubview(pair)
+        }
+        action("Back to automatic sign-in", #selector(showAutomaticSetup))
+    }
+
+    @objc func pairApprovedPhone(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack), let id = sender.identifier?.rawValue,
+              approvedPhoneSources.contains(where: { $0["id"] as? String == id }) else { return }
+        pairPhoneSource(id)
+    }
+
     @objc func pairPhone() {
+        guard !busy else { return }
         guard let source = factorMenu.selectedItem?.representedObject as? [String: Any], let id = source["id"] as? String else { return }
         pairPhoneSource(id)
     }
@@ -4210,6 +4515,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 var result = try self.request("owner/phone/pair", body: ["source": id])
                 let discovery = UUID()
                 result["bluetooth_service_uuid"] = discovery.uuidString.lowercased()
+                let prepared = result["status"] as? String == "PAIRING" && result["source"] as? String == id
                 let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
                 DispatchQueue.main.async {
                     if harelSms && (self.harelSmsEpoch != smsEpoch || self.harelSmsJobID != smsID) { return }
@@ -4218,7 +4524,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                         self.harelSmsPending = false
                         self.harelSmsOwnsBusy = false
                     }
-                    if connectionTest { self.androidConnectionTest["pairing_prepared"] = true }
+                    if connectionTest {
+                        self.androidConnectionTest["pairing_prepared"] = true
+                        self.androidConnectionTest["delivery_verified"] = false
+                    } else if !harelSms, prepared,
+                              let index = self.sources.firstIndex(where: { $0["id"] as? String == id }) {
+                        self.sources[index]["enrolled"] = true
+                        self.sources[index]["delivery_verified"] = false
+                    }
                     self.page("Pair your Android phone", "Scan this QR with the Account Access companion. Keep both devices on the same private Wi-Fi. Android 15 or newer also needs Bluetooth discovery and Android's device confirmation; keep this screen open while connecting.", preservingHarelSmsSetup: harelSms)
                     self.phonePairingPayload = String(data: data, encoding: .utf8)
                     let discoveryStatus = self.makeLabel("Preparing Bluetooth discovery…", 14, .secondaryLabelColor)
@@ -4247,7 +4560,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     if harelSms {
                         self.action("Continue to Harel SMS test", #selector(self.reviewHarelSmsPairing))
                     } else {
-                        self.action(connectionTest ? "Continue to connection test" : "Back", connectionTest ? #selector(self.showAndroidTest) : #selector(self.backToConnections))
+                        self.action(connectionTest ? "Continue to connection test" : "Review accounts", connectionTest ? #selector(self.showAndroidTest) : #selector(self.showReady))
                     }
                 }
             } catch {
@@ -4266,29 +4579,56 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
-    @objc func showAndroidTest() {
+    var androidTestPrepared: Bool {
+        androidConnectionTest["available"] as? Bool == true && androidConnectionTest["pairing_prepared"] as? Bool == true
+    }
+
+    var androidTestVerified: Bool {
+        androidTestPrepared && androidConnectionTest["delivery_verified"] as? Bool == true
+    }
+
+    var androidTestStatus: String? {
+        androidTestVerified ? "Test message received" : androidTestPrepared ? "Pairing prepared" : nil
+    }
+
+    @objc func showAndroidTest() { renderAndroidTest(replacePairing: false) }
+    @objc func replaceAndroidTestPairing() { renderAndroidTest(replacePairing: true) }
+
+    func renderAndroidTest(replacePairing: Bool) {
+        guard !busy else { return }
         section = "verification"
-        page("Android connection test", "Check the companion with a test message. This opens no website and grants no account access.")
-        label("Sender exactly as shown in your Android notification", 15)
+        page("Android connection test", "Use Account Access Phone on the same private Wi-Fi. This checks SMS delivery without opening a website or granting access to any account.")
+        let useExisting = androidTestPrepared && !replacePairing
+        if useExisting {
+            card("Android phone", androidTestVerified
+                 ? "This pairing delivered the matching test text. A successful test alone does not verify a website sign-in."
+                 : "Scan the QR with Account Access Phone and allow notification access. Once the phone is paired, start the message test to check delivery.",
+                 status: androidTestStatus, good: androidTestVerified)
+        }
+        label(useExisting ? "Saved test sender" : "Sender exactly as shown in your Android notification", 15)
         let field = NSTextField()
         field.placeholderString = "Phone number or contact name"
         field.stringValue = androidConnectionTest["sender"] as? String ?? ""
+        field.isEditable = !useExisting
         field.heightAnchor.constraint(equalToConstant: 40).isActive = true
         stack.addArrangedSubview(field)
         field.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
         androidTestSender = field
-        label("Choose someone who can send a test SMS. Only this sender and the exact connection-test message are accepted. Other notifications are ignored.", 14, .secondaryLabelColor)
-        primary("Save sender and pair Android", #selector(prepareAndroidTest))
-        if androidConnectionTest["pairing_prepared"] as? Bool == true {
-            label("Pairing is prepared. Scan the QR and finish Android's permissions before starting the test. Pairing alone does not confirm message delivery.", 14, .secondaryLabelColor)
-            action("Start message test", #selector(startAndroidTest))
+        if useExisting {
+            primary("Start message test", #selector(startAndroidTest))
+            action("Change sender or pair again", #selector(replaceAndroidTestPairing))
             action("Disconnect test phone", #selector(disconnectAndroidTest))
+        } else {
+            label("Choose someone who can send a test SMS. Only this sender and the exact test message are accepted. Pairing the test phone replaces its previous active pairing.", 14, .secondaryLabelColor)
+            primary(androidTestPrepared ? "Replace pairing and show new QR" : "Save sender and pair Android", #selector(prepareAndroidTest))
+            if androidTestPrepared { action("Keep current pairing", #selector(showAndroidTest)) }
         }
+        action("Back to automatic sign-in", #selector(showAutomaticSetup))
         action("Back to Verification", #selector(showFactors))
     }
 
     @objc func prepareAndroidTest() {
-        guard !busy else { return }
+        guard !busy, androidTestSender?.isEditable == true, androidTestSender?.isDescendant(of: stack) == true else { return }
         let sender = androidTestSender?.stringValue ?? ""
         guard !sender.isEmpty, sender == sender.trimmingCharacters(in: .whitespacesAndNewlines), sender.count <= 200 else {
             let alert = NSAlert()
@@ -4312,13 +4652,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     }
 
     @objc func startAndroidTest() {
-        guard !busy else { return }
+        guard !busy, androidTestPrepared, androidTestSender?.isEditable == false, androidTestSender?.isDescendant(of: stack) == true else { return }
         busy = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 _ = try self.request("owner/phone/test/start", body: [:])
                 DispatchQueue.main.async {
                     self.busy = false
+                    self.androidConnectionTest["delivery_verified"] = false
                     self.page("Waiting for your test message", "Within two minutes, have your chosen sender send this exact SMS to your paired Android phone: Account Access connection test: 123456. Keep the companion connected and notification access enabled. The test value stays local and is discarded after checking.")
                     self.progress()
                     self.action("Cancel test", #selector(self.cancelAndroidTest)).isEnabled = true
@@ -4333,13 +4674,15 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let result = try self.request("owner/phone/test/check", body: [:])
+                let refreshed = result["status"] as? String == "WAITING" ? nil : try? self.request("owner/state")
                 DispatchQueue.main.async {
                     guard self.stack === screen else { return }
                     if result["status"] as? String == "WAITING" {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.pollAndroidTest(screen) }
                         return
                     }
-                    let completed = result["status"] as? String == "COMPLETED"
+                    if let refreshed { self.accept(refreshed) }
+                    let completed = result["status"] as? String == "COMPLETED" && self.androidTestVerified
                     self.page(completed ? "Android test message received" : "Test message was not confirmed", completed
                         ? "The paired companion delivered one fresh matching test message. No code or message body was sent to your AI. Private website sign-in still requires its own supported connection."
                         : "Check the sender, exact test message, notification access and Wi-Fi, then try again. No private account was accessed.")
@@ -4548,6 +4891,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 body.addArrangedSubview(details)
             }
             if !onRequest && (!allowed || !active || pending) {
+                if let id = account["account"] as? String { addMissingVerificationActions(id, to: body) }
                 if smsSetups.contains(where: { $0["account"] as? String == account["account"] as? String }) {
                     let sms = NSButton(title: "Connect iPhone SMS", target: self, action: #selector(startSMSSetup))
                     sms.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
@@ -4581,7 +4925,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         label("Passwords are encrypted locally and stay out of AI chat. Only approved accounts and reads are available. Login codes are bound to the pending sign-in.", 13, .secondaryLabelColor)
     }
 
-    @objc func reviewAccount(_ sender: NSButton) { selectedAccount = sender.identifier?.rawValue; connections() }
+    @objc func reviewAccount(_ sender: NSButton) {
+        selectedAccount = sender.identifier?.rawValue
+        if catalog.contains(where: { $0["id"] as? String == selectedAccount && Self.isStandardSite($0) }) {
+            importPasswords()
+        } else {
+            connections()
+        }
+    }
 
     @objc func exportSavedLogin(_ sender: NSButton) {
         guard !busy, let account = sender.identifier?.rawValue,

@@ -60,7 +60,12 @@ def deliver(store, source_id, data, *, pair_token):
             raise AccessError("DENIED", "phone_message_limit")
         seen.append(data["id"])
         window["incoming"].append({"code": code})
-        store.put("code-window:" + source_id, window)
+        with store.db() as db:
+            store.put("code-window:" + source_id, window, db=db)
+            if generation:
+                # Pairing merely prepared the QR. Only a current matching
+                # message proves delivery on this generation of the phone.
+                store.put("phone-delivery:" + source_id, generation, db=db)
     return {"status": "RECEIVED"}
 
 

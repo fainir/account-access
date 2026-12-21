@@ -57,6 +57,41 @@ def test_one_fresh_message_completes_without_returning_its_value_and_double_star
         deliver(broker.store, test_phone.SOURCE, message(id='late'), pair_token='fixture-pair-token')
 
 
+@pytest.mark.parametrize('change', ['replace', 'disable', 'sender', 'cancel'])
+def test_delivery_is_bound_to_one_active_pairing(env, change):
+    _, broker, _ = env
+    store = broker.store
+    paired(broker)
+    enroll(store, test_phone.SOURCE, {})
+    before = test_phone.view(store)
+    assert before['pairing_prepared'] and not before['delivery_verified']
+    test_phone.start(broker)
+    assert not test_phone.view(store)['delivery_verified']
+    deliver(store, test_phone.SOURCE, message(), pair_token='fixture-pair-token')
+    assert test_phone.check(broker) == {'status': 'COMPLETED'}
+    assert test_phone.view(store) == {**before, 'delivery_verified': True}
+    assert 'fixture-pair-token' not in json.dumps(before)
+    if change == 'replace':
+        enroll(store, test_phone.SOURCE, {})
+    elif change == 'disable':
+        revoke(store, test_phone.SOURCE)
+    elif change == 'sender':
+        test_phone.configure(broker, 'New sender')
+    else:
+        test_phone.start(broker)
+        test_phone.check(broker, cancel=True)
+    assert not test_phone.view(store)['delivery_verified']
+    assert test_phone.check(broker)['status'] != 'COMPLETED'
+
+
+def test_unbound_historical_test_is_not_a_delivery_for_the_current_pairing(env):
+    _, broker, _ = env
+    paired(broker)
+    broker.store.put(test_phone.RECORD, {'status': 'COMPLETED'})
+    assert not test_phone.view(broker.store)['delivery_verified']
+    assert test_phone.check(broker) == {'status': 'NOT_STARTED'}
+
+
 @pytest.mark.parametrize('failure', ['cancel', 'expired', 'disabled', 'ambiguous', 'changed-sender'])
 def test_expiry_cancellation_repair_and_ambiguity_discard_the_window(env, monkeypatch, failure):
     _, broker, _ = env

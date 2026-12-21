@@ -8,6 +8,7 @@ from .browser import Browser
 from .codes import Codes
 from .errors import AccessError
 from .models import BrowserAccount, OAuthAccount, TaskRequest, origin
+from .standard_site import missing_factor
 from .providers import OAuth, credential_values, redact
 from .account_context import aggregate, describe, environment, result_view, session_route
 
@@ -162,6 +163,8 @@ class Broker:
         else:
             saved, credential, pending = display_snapshot
         ready = bool(isinstance(spec, BrowserAccount) and spec.login and spec.login.credential_ready(credential))
+        if ready and missing_factor(self.store, spec):
+            ready = False
         if saved.get("revoked"):
             state = "revoked"
         elif saved and saved.get("fingerprint") != config.fingerprint(account):

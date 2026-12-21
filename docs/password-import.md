@@ -7,6 +7,24 @@ supported website accounts and their permitted reads before enrollment.
 Passwords stay hidden and encrypted during local review; only selected accounts
 are enrolled. The review expires after ten minutes.
 
+## Add a website outside the list
+
+In the new Mac setup, choose **Automatic sign-in → Add a website** before import.
+Enter the exact domain you trust. Choose password alone, password with SMS
+or password with an authenticator. You can remove an unused entry here to
+correct a mistake. Saving the website does not visit it or grant an agent access.
+
+This option supports HTTPS sites that use native password fields at `/login`,
+with an optional second form at `/login/sms` or `/login/totp`. The site must
+redirect to a signed-in `/account` page with an account link and sign-out
+form. Sites requiring a different address, scripts or a separate identity
+provider need their own support.
+
+Select the matching login during import and approve the sign-in status check.
+Connect its verification method once. The first agent request checks the
+website. The agent receives only the result. A CSV row alone cannot authorize
+another website.
+
 ## Bitwarden JSON
 
 In Bitwarden, open **Export vault**, choose the vault you want to export, and

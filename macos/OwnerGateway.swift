@@ -176,6 +176,7 @@ struct OwnerGatewayRoute {
 
     static let writes: Set<String> = [
         "owner/credential", "owner/grant", "owner/revoke", "owner/add", "owner/verify",
+        "owner/standard-site", "owner/standard-site/remove",
         "owner/import/preview", "owner/import/apply", "owner/authenticator/preview",
         "owner/authenticator/apply", "owner/authenticator/batch-preview", "owner/authenticator/batch-apply",
         "owner/authenticator/discard", "owner/source",
@@ -206,6 +207,39 @@ struct OwnerGatewayRoute {
             }
             if route == "owner/verify", (value["visible"] as? Bool) == true {
                 throw OwnerGatewayError.invalidPolicy // Requires a future trusted host handoff.
+            }
+            if route == "owner/standard-site/remove" {
+                guard Set(value.keys) == ["account", "consent"],
+                      let account = value["account"] as? String,
+                      account.range(of: #"^standard-[a-f0-9]{24}\z"#, options: .regularExpression) != nil,
+                      let consent = value["consent"] as? NSNumber,
+                      CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+            }
+            if route == "owner/standard-site" {
+                guard let method = value["method"] as? String, ["password", "sms", "totp"].contains(method),
+                      let website = value["website"] as? String, website.utf8.count <= 108,
+                      website.range(of: #"^https://(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"#,
+                                    options: .regularExpression) != nil,
+                      let consent = value["consent"] as? NSNumber,
+                      CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+                if method == "sms" {
+                    guard Set(value.keys) == ["website", "method", "consent", "sender", "template"],
+                          let sender = value["sender"] as? String, (1...100).contains(sender.unicodeScalars.count),
+                          let template = value["template"] as? String, (10...500).contains(template.unicodeScalars.count),
+                          [sender, template].allSatisfy({ $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                              && $0.rangeOfCharacter(from: .controlCharacters) == nil }),
+                          template.components(separatedBy: "{code}").count == 2,
+                          template.replacingOccurrences(of: "{code}", with: "")
+                              .range(of: #"[{}]|\d{4}"#, options: .regularExpression) == nil else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if Set(value.keys) != ["website", "method", "consent"] {
+                    throw OwnerGatewayError.invalidPolicy
+                }
             }
             if route.hasPrefix("owner/harel/") {
                 guard let id = value["id"] as? String,

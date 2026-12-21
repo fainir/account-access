@@ -108,6 +108,12 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
     private let sourceRequestLock = NSLock()
     private var sourceRequestLog: [[String: Any]] = []
     var sourceRequests: [[String: Any]] { sourceRequestLock.withLock { sourceRequestLog } }
+    private var websiteRequestLog: [[String: Any]] = []
+    var websiteRequests: [[String: Any]] { sourceRequestLock.withLock { websiteRequestLog } }
+    private var removalLog: [[String: Any]] = []
+    var removals: [[String: Any]] { sourceRequestLock.withLock { removalLog } }
+    var omitNewWebsite = false
+    var androidDelivery = false
     private let mailboxLock = NSLock()
     private var mailboxPosts = 0
     private var mailboxReply: ((Int, Data) -> Void)?
@@ -126,6 +132,22 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
     func prepare(reply: @escaping (Bool) -> Void) { isAvailable = true; reply(true) }
     func authorizeSetup(_ form: Data, reply: @escaping (Bool) -> Void) { reply(form.count == 32) }
     func request(_ route: String, body: Data?, reply: @escaping (Int, Data) -> Void) {
+        if route == "owner/standard-site/remove" {
+            let input = try! JSONSerialization.jsonObject(with: body!) as! [String: Any]
+            sourceRequestLock.withLock { removalLog.append(input) }
+            let catalog = state["catalog"] as? [[String: Any]] ?? []
+            state["catalog"] = catalog.filter { $0["id"] as? String != input["account"] as? String }
+            reply(200, Data("{\"status\":\"REMOVED\"}".utf8))
+            return
+        }
+        if route == "owner/standard-site" {
+            let input = try! JSONSerialization.jsonObject(with: body!) as! [String: Any]
+            sourceRequestLock.withLock { websiteRequestLog.append(input) }
+            let id = "standard-" + String(repeating: "f", count: 24)
+            if !omitNewWebsite { state["catalog"] = [["id": id, "standard_site": true, "label": "Fixture website"]] }
+            reply(200, try! JSONSerialization.data(withJSONObject: ["status": "ADDED", "account": id]))
+            return
+        }
         if route.hasPrefix("owner/harel/") {
             let input = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
             let response: [String: Any] = harelLock.withLock {
@@ -166,6 +188,20 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
                 return true
             }
             if !held { reply(200, encoded) }
+            return
+        }
+        if route == "owner/phone/test/start" {
+            reply(200, Data("{\"status\":\"WAITING\"}".utf8))
+            return
+        }
+        if route == "owner/phone/test/check" {
+            if androidDelivery {
+                state["android_connection_test"] = ["available": true, "configured": true, "pairing_prepared": true,
+                                                     "sender": "Fixture sender", "delivery_verified": true]
+                reply(200, Data("{\"status\":\"COMPLETED\"}".utf8))
+            } else {
+                reply(200, Data("{\"status\":\"EXPIRED\"}".utf8))
+            }
             return
         }
         if route == "owner/phone/pair" {
@@ -499,8 +535,191 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         }
         state["accounts"] = [] as [[String: Any]]
         owner.presentSystemState(state)
-        precondition(owner.section == "add")
+        precondition(owner.section == "automatic-setup")
+        precondition(buttons().contains("Import my passwords") && buttons().contains("Connect Gmail or email"))
+        precondition(!buttons().contains { $0.contains("Harel") })
+        owner.showAuthenticatorImport()
+        precondition(labels().contains("Import your website logins first") && !buttons().contains("Choose QR images"))
         print("PASS: opening with a saved login avoids repeated setup and keeps failed checks, challenges and revoked grants visible")
+    }
+
+    static func checkStandardSite(_ owner: AccountAccess) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func buttons() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        func awaitResponse() {
+            let deadline = Date().addingTimeInterval(5)
+            while owner.busy && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+            precondition(!owner.busy)
+        }
+        let channel = NativeOwnerScreenFixture()
+        owner.fixtureSystemOwnerSelected = true
+        owner.systemOwner = DesktopOwnerConnection(makeChannel: { channel }, acquire: { Data(repeating: 0x46, count: 32) })
+        owner.systemOwnerReady = true
+        owner.accept(channel.state)
+        owner.showAutomaticSetup()
+        precondition(!buttons().contains { $0.title == "Add a website" })
+        channel.state["standard_site_available"] = true
+        owner.accept(channel.state)
+        owner.showAutomaticSetup()
+        buttons().first { $0.title == "Add a website" }!.performClick(nil)
+        let form = owner.standardSiteForm!
+        precondition(!form.submit.isEnabled && !form.consent.isEnabled && form.smsViews.allSatisfy { $0.isHidden })
+        precondition(labels().contains { $0.contains("/login/totp") && $0.contains("/login/sms") && $0.contains("/account") })
+        precondition(!views(owner.stack).contains { $0 is NSSecureTextField })
+        for bad in ["https://app.example.com", "app.example.com/path", "foo:443", "192.0.2.1", "App.example.com",
+                    "app.example.com:443", "xn--fixture.com", "one..com", "app.example.com@another.com", "a" + String(repeating: "b", count: 64) + ".com"] {
+            form.domain.stringValue = bad
+            owner.standardSiteInputChanged()
+            precondition(!form.consent.isEnabled && !form.submit.isEnabled)
+        }
+        form.domain.stringValue = "  app.example.com  "
+        owner.standardSiteInputChanged()
+        precondition(form.consent.isEnabled && !form.submit.isEnabled && form.hint.stringValue.contains("https://app.example.com/login"))
+        owner.saveStandardSite(form.submit)
+        precondition(channel.websiteRequests.isEmpty && !owner.busy)
+        form.consent.performClick(nil)
+        precondition(form.submit.isEnabled)
+        form.method.selectItem(at: 2)
+        owner.standardSiteInputChanged()
+        precondition(!form.submit.isEnabled && form.consent.state == .off && form.smsViews.allSatisfy { !$0.isHidden })
+        form.sender.stringValue = "Fixture"
+        for bad in ["Login message", "Login {code}{code}", "Login {code} {}", "Login {code} 0000", "Login reset {code}",
+                    "Login purchase {code}", "Recovery {code}", "Payment {code}", "Login {code}\n"] {
+            form.template.stringValue = bad
+            owner.standardSiteInputChanged()
+            precondition(!form.consent.isEnabled && !form.submit.isEnabled)
+        }
+        form.template.stringValue = "Example sign-in: {code}"
+        owner.standardSiteInputChanged()
+        precondition(form.hint.stringValue.contains("/login/sms"))
+        form.consent.performClick(nil)
+        form.sender.stringValue = " New Sender"
+        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: form.sender))
+        precondition(form.consent.state == .off && !form.submit.isEnabled)
+        form.sender.stringValue = "New Sender"
+        owner.standardSiteInputChanged()
+        form.consent.performClick(nil)
+        form.submit.performClick(nil)
+        owner.saveStandardSite(form.submit)
+        awaitResponse()
+        precondition(channel.websiteRequests.count == 1 && owner.section == "automatic-setup")
+        let message = channel.websiteRequests[0]
+        precondition(message.count == 5 && message["method"] as? String == "sms" && message["consent"] as? Bool == true)
+        precondition(message["website"] as? String == "https://app.example.com")
+        precondition(message["sender"] as? String == "New Sender" && message["template"] as? String == "Example sign-in: {code}")
+        precondition(owner.standardSiteForm == nil && owner.accounts.isEmpty && owner.catalog.count == 1)
+        precondition(labels().contains { $0.contains("Website saved") } && buttons().contains { $0.title == "Import my passwords" })
+        owner.connections()
+        precondition(!buttons().contains { $0.title == "Connect" } && !views(owner.stack).contains { $0 is NSSecureTextField })
+        for (index, method) in ["password", "totp"].enumerated() {
+            owner.showStandardSite()
+            let current = owner.standardSiteForm!
+            current.domain.stringValue = "fixture\(index).example.com"
+            current.method.selectItem(at: 2)
+            current.sender.stringValue = "Unused"
+            current.template.stringValue = "Unused login {code}"
+            current.method.selectItem(at: index)
+            owner.standardSiteInputChanged()
+            precondition(current.sender.stringValue.isEmpty && current.template.stringValue.isEmpty)
+            current.consent.performClick(nil)
+            if index == 1 {
+                channel.omitNewWebsite = true
+                channel.state["catalog"] = []
+            }
+            current.submit.performClick(nil)
+            awaitResponse()
+            precondition(channel.websiteRequests.count == index + 2)
+            let body = channel.websiteRequests[index + 1]
+            precondition(body.count == 3 && body["method"] as? String == method && body["consent"] as? Bool == true)
+        }
+        precondition(labels().contains { $0.contains("not confirmed") })
+        precondition(channel.verificationRequestCount == 0 && channel.sourceRequests.isEmpty)
+        print("PASS: adding a standard website requires a reviewed exact domain and sign-in method, sends SMS settings only for SMS and checks the import list without logging in")
+    }
+
+    static func checkPendingWebsite(_ owner: AccountAccess) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func buttons() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        let channel = NativeOwnerScreenFixture()
+        owner.systemOwner = DesktopOwnerConnection(makeChannel: { channel }, acquire: { Data(repeating: 0x46, count: 32) })
+        let draft = "standard-" + String(repeating: "b", count: 24)
+        let saved = "standard-" + String(repeating: "c", count: 24)
+        let sms = "standard-" + String(repeating: "d", count: 24)
+        let candidates: [[String: Any]] = [
+            ["id": draft, "label": "draft.example.com", "standard_site": true, "standard_site_removable": true],
+            ["id": saved, "label": "saved.example.com", "standard_site": true, "standard_site_removable": false],
+            ["id": sms, "label": "sms.example.com", "standard_site": true, "standard_site_removable": false]]
+        let accounts = [draft, saved, sms].map { id -> [String: Any] in
+            ["account": id, "environment": "live", "saved_login_available": id != draft,
+             "portable_ready": id != draft, "connected": false, "connection_state": "needs_setup"]
+        }
+        let sources = [draft, saved, sms].map { id -> [String: Any] in
+            ["id": id + (id == sms ? "-sms" : "-totp"), "accounts": [id],
+             "kind": id == sms ? "phone_relay" : "totp", "enrolled": false]
+        }
+        channel.state = ["environment": "live", "standard_site_available": true, "catalog": candidates, "accounts": accounts, "code_sources": sources]
+        owner.accept(channel.state)
+        precondition(owner.sources.count == 2 && !owner.sources.contains { $0["id"] as? String == draft + "-totp" })
+        owner.chooseAuthenticatorBatch(["id": String(repeating: "a", count: 48),
+            "accounts": [["index": 0, "label": "Fictional account"]], "sources": Array(sources.prefix(2))])
+        precondition(owner.authenticatorBatchMenus.map { $0.0 } == [saved + "-totp"])
+        owner.cancelAuthenticatorBatch()
+        let beforeTransfer = channel.verificationRequestCount
+        precondition(owner.verifyLinkedAccounts([saved, sms]).isEmpty)
+        precondition(channel.verificationRequestCount == beforeTransfer)
+        for id in [saved, sms] {
+            owner.showImportSummary([id], issues: [])
+            precondition(labels().contains("Saved · Finish verification"))
+            let next = id == sms ? "Connect my Android phone" : "Import my authenticator accounts"
+            precondition(buttons().contains { $0.title == next })
+        }
+        owner.showStandardSite()
+        precondition(buttons().filter { $0.title.hasPrefix("Remove ") }.map(\.title) == ["Remove draft.example.com"])
+        buttons().first { $0.identifier?.rawValue == draft }!.performClick(nil)
+        let stale = buttons().first { $0.title == "Remove website" }!
+        precondition(channel.removals.isEmpty && labels().contains("Remove this website?"))
+        buttons().first { $0.title == "Cancel" }!.performClick(nil)
+        owner.removeStandardSite(stale)
+        precondition(!owner.busy && channel.removals.isEmpty)
+        buttons().first { $0.identifier?.rawValue == draft }!.performClick(nil)
+        buttons().first { $0.title == "Remove website" }!.performClick(nil)
+        let deadline = Date().addingTimeInterval(5)
+        while owner.busy && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+        precondition(!owner.busy && channel.removals.count == 1 && channel.removals[0].count == 2)
+        precondition(channel.removals[0]["account"] as? String == draft && channel.removals[0]["consent"] as? Bool == true)
+        precondition(owner.catalog.count == 2 && owner.standardSiteForm != nil && owner.removableStandardSites.isEmpty)
+        precondition(channel.verificationRequestCount == 0 && channel.sourceRequests.isEmpty)
+        print("PASS: only unused websites can be removed with confirmation. Transfers exclude unimported logins and pending imports offer the exact missing method without starting a login")
+    }
+
+    static func checkAndroidDelivery(_ owner: AccountAccess) {
+        let channel = NativeOwnerScreenFixture()
+        owner.fixtureSystemOwnerSelected = true
+        owner.systemOwner = DesktopOwnerConnection(makeChannel: { channel }, acquire: { Data(repeating: 0x46, count: 32) })
+        owner.systemOwnerReady = true
+        channel.state["android_connection_test"] = ["available": true, "configured": true,
+                                                   "pairing_prepared": true, "sender": "Fixture sender"]
+        owner.accept(channel.state)
+        for delivered in [true, false] {
+            channel.androidDelivery = delivered
+            if !delivered {
+                channel.state["android_connection_test"] = ["available": true, "configured": true,
+                                                           "pairing_prepared": true, "sender": "Fixture sender"]
+            }
+            owner.showAndroidTest()
+            owner.startAndroidTest()
+            let title = delivered ? "Android test message received" : "Test message was not confirmed"
+            let deadline = Date().addingTimeInterval(5)
+            func finished() -> Bool {
+                owner.stack.arrangedSubviews.contains { ($0 as? NSTextField)?.stringValue == title }
+            }
+            while !finished() && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+            precondition(finished() && !owner.busy && owner.androidTestVerified == delivered)
+            precondition(owner.androidTestPrepared && channel.verificationRequestCount == 0 && channel.harelRequests.isEmpty)
+        }
+        print("PASS: Android message test reads delivery back from the same pairing and drops prior success on expiry without a website request")
     }
 
     static func checkSetupProgress(_ owner: AccountAccess) {
@@ -509,18 +728,30 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         func controls() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
         setupProgressFixture(owner)
         owner.showAutomaticSetup()
-        checkStatusContrast(views(owner.stack).compactMap { $0 as? NSTextField })
+        let setupLabels = views(owner.stack).compactMap { $0 as? NSTextField }
         let text = labels()
         precondition(text.contains("1 saved") && text.contains("Mailbox checked"))
         precondition(text.contains("1 linked") && text.contains("SMS source saved"))
+        let savedSMS = setupLabels.first { $0.stringValue == "SMS source saved" }!
+        precondition(savedSMS.textColor != setupLabels.first { $0.stringValue == "Mailbox checked" }!.textColor)
         precondition(text.contains { $0.contains("Transfer codes → Export codes") })
         precondition(controls().contains { $0.title == "Review 1 account that needs attention" })
         precondition(controls().contains { $0.title == "Import more passwords" })
         precondition(controls().contains { $0.title == "Review SMS verification" })
         precondition(!controls().contains { $0.title == "Connect my Android phone" })
-        let sms = controls().first { $0.title == "Connect Harel with SMS" }!
-        let smsPanel = owner.stack.arrangedSubviews.first { views($0).contains(sms) }!
-        precondition(views(smsPanel).contains { ($0 as? NSTextField)?.stringValue == "SMS on Android" })
+        precondition(text.contains("Sign in with your AI") && controls().contains { $0.title == "Use my connected accounts" })
+        precondition(!text.contains { $0.localizedCaseInsensitiveContains("passkey") || $0.contains("Harel") })
+        precondition(!controls().contains { $0.title.contains("Harel") || $0.title.contains("Use signed-in Chrome") })
+        controls().first { $0.title == "Import my authenticator accounts" }!.performClick(nil)
+        precondition(labels().contains("Connect Google Authenticator") && labels().contains { $0.contains("PNG or JPEG") })
+        precondition(controls().contains { $0.title == "Choose QR images" && $0.action == #selector(AccountAccess.readAuthenticatorBatchQR) })
+        owner.showFactors()
+        checkStatusContrast(setupLabels + views(owner.stack).compactMap { $0 as? NSTextField })
+        precondition(!controls().contains { $0.title.contains("Harel") })
+        owner.connections()
+        precondition(controls().contains { $0.title == "Connect Harel with SMS" })
+        precondition(controls().contains { $0.title == "Connect Harel with email" })
+        owner.ready()
         let chrome = controls().filter { $0.title == "Use signed-in Chrome" }
         precondition(chrome.count == 1 && chrome[0].identifier?.rawValue == "fixture")
         chrome[0].performClick(nil)
@@ -531,7 +762,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(!owner.busy && owner.browserSessionChoice == nil)
         precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
         owner.showAutomaticSetup()
-        precondition(labels().contains("Owner confirmation") && !labels().contains { $0.contains("GitHub in Chrome") })
+        precondition(!labels().contains("Owner confirmation") && !labels().contains { $0.contains("GitHub in Chrome") })
         precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
         owner.showBrowserSession(chrome[0])
         precondition(!controls().contains { $0.title == "Prepare Chrome connection" })
@@ -542,13 +773,17 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         owner.ready()
         precondition(controls().contains { $0.title == "Use signed-in Chrome" })
         print("PASS: protected Accounts and Automatic sign-in hide unsupported Chrome transfer and reject stale actions, while legacy review stays available")
+        owner.sources[2]["delivery_verified"] = true
+        owner.showAutomaticSetup()
+        precondition(labels().contains("SMS delivery verified") && !labels().contains("SMS source saved"))
         owner.accounts[0]["portable_ready"] = false
         owner.sources[0]["enrolled"] = false
         owner.sources[2]["accounts"] = []
         owner.mailboxes[0]["connection_check"] = ["status": "UNTESTED"]
         owner.showAutomaticSetup()
         precondition(!controls().contains { $0.title.contains("Use signed-in Chrome") })
-        precondition(controls().contains { $0.title == "Connect my Android phone" })
+        precondition(controls().contains { $0.title == "Continue Android setup" })
+        precondition(labels().contains("Pairing prepared") && !labels().contains("Test message received"))
         precondition(!labels().contains { ["1 linked", "SMS source saved", "Mailbox checked"].contains($0) })
         owner.accounts[0]["portable_ready"] = true
         owner.browserSessionAccounts = []
@@ -561,6 +796,38 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         owner.mailboxOAuth[0]["connection_state"] = "needs_attention"
         owner.showAutomaticSetup()
         precondition(!labels().contains("Mailbox checked"))
+        owner.androidConnectionTest["delivery_verified"] = true
+        owner.showAutomaticSetup()
+        precondition(labels().contains("Test message received") && !labels().contains("SMS source saved"))
+        owner.androidConnectionTest["pairing_prepared"] = false
+        owner.showAutomaticSetup()
+        precondition(!labels().contains("Test message received") && !labels().contains("Pairing prepared"))
+        precondition(controls().contains { $0.title == "Connect my Android phone" && $0.action == #selector(AccountAccess.showAndroidTest) })
+        owner.sources = [["id": "phone-fixture", "accounts": ["fixture"], "kind": "phone_relay", "enrolled": false],
+                         ["id": "phone-example", "accounts": ["example"], "kind": "phone_relay", "enrolled": false],
+                         ["id": "unlinked", "accounts": [], "kind": "phone_relay", "enrolled": false],
+                         ["id": "auth-fixture", "accounts": ["fixture"], "kind": "totp", "enrolled": false]]
+        owner.showImportSummary(["fixture"], issues: [("fixture", "Verification is missing")])
+        precondition(controls().contains { $0.title == "Connect my Android phone" })
+        precondition(controls().contains { $0.title == "Import my authenticator accounts" })
+        owner.showImportSummary(["example"], issues: [("example", "Controlled fixture")])
+        precondition(!controls().contains { $0.title == "Connect my Android phone" || $0.title == "Import my authenticator accounts" })
+        owner.showAutomaticSetup()
+        controls().first { $0.title == "Connect my Android phone" }!.performClick(nil)
+        let pairs = controls().filter { $0.title == "Pair Android phone" }
+        precondition(pairs.count == 1 && pairs[0].identifier?.rawValue == "phone-fixture")
+        precondition(!controls().contains { $0.title.contains("test") } && !labels().contains { $0.contains("Sender") })
+        owner.accounts[0]["portable_ready"] = false
+        precondition(owner.approvedPhoneSources.isEmpty)
+        pairs[0].performClick(nil)
+        precondition(!owner.busy && owner.phonePairingAdvertiser == nil && owner.section == "automatic-setup")
+        owner.accounts[0]["portable_ready"] = true
+        owner.showFactors()
+        precondition(controls().contains { $0.title == "Pair Android phone" })
+        precondition(!controls().contains { $0.title == "Connect verification" })
+        pairs[0].performClick(nil)
+        precondition(!owner.busy && owner.phonePairingAdvertiser == nil && owner.section == "verification")
+        print("PASS: initial setup separates Google Authenticator, direct approved Android pairing, optional delivery tests and AI sign-in from individual website setup")
         print("PASS: automatic setup distinguishes saved passwords, checked mailboxes and linked methods, with Chrome review only for approved eligible accounts")
     }
 
@@ -660,9 +927,15 @@ final class AuthenticatorBatchPreviewAction: NSObject {
                 owner.fixtureSystemOwnerSelected = true
                 owner.systemOwnerReady = true
                 setupProgressFixture(owner)
+                owner.standardSiteAvailable = true
                 owner.showAutomaticSetup()
                 owner.window.contentView?.layoutSubtreeIfNeeded()
                 if mode == "automatic-methods", let last = owner.stack.arrangedSubviews.last { last.scrollToVisible(last.bounds) }
+            } else if mode == "standard-signin" {
+                owner.standardSiteAvailable = true
+                owner.showStandardSite()
+            } else if mode == "authenticator-setup" {
+                owner.showAuthenticatorImport()
             } else if mode == "empty-import" {
                 owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
             } else if mode == "harel-sms" {
@@ -725,8 +998,11 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         let setupButtons = setupViews.compactMap { ($0 as? NSButton)?.title }
         precondition(setupButtons.contains("Import my passwords"))
         precondition(setupButtons.contains("Import my authenticator accounts"))
-        precondition(setupButtons.contains("Review my email connection"))
+        precondition(setupButtons.contains("Connect Gmail or email"))
         precondition(setupButtons.contains("Review SMS verification"))
+        precondition(!setupViews.compactMap { ($0 as? NSTextField)?.stringValue }.contains("Owner confirmation"))
+        owner.showFactors()
+        setupViews = descendants(owner.stack)
         precondition(setupViews.compactMap { ($0 as? NSTextField)?.stringValue }.contains("Owner confirmation"))
         precondition(setupViews.compactMap { ($0 as? NSTextField)?.stringValue }.contains { $0.contains("cannot import passkeys") })
         let progressOwner = AccountAccess(fixtureRoot: fixtureRoot, session: fixtureSession,
@@ -735,6 +1011,9 @@ final class AuthenticatorBatchPreviewAction: NSObject {
                                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         checkSetupProgress(progressOwner)
         checkOnRequest(progressOwner)
+        checkStandardSite(progressOwner)
+        checkPendingWebsite(progressOwner)
+        checkAndroidDelivery(progressOwner)
         owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
         setupViews = descendants(owner.stack)
         let emptyButtons = setupViews.compactMap { ($0 as? NSButton)?.title }
@@ -1323,8 +1602,18 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         owner.androidConnectionTest = ["available": true, "configured": true, "pairing_prepared": true, "sender": "Fixture sender"]
         owner.showAndroidTest()
         precondition(owner.androidTestSender?.stringValue == "Fixture sender")
+        precondition(owner.androidTestSender?.isEditable == false)
         precondition(descendants(owner.stack).compactMap { ($0 as? NSButton)?.title }.contains("Start message test"))
         precondition(descendants(owner.stack).compactMap { ($0 as? NSButton)?.title }.contains("Disconnect test phone"))
+        precondition(descendants(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue }.contains("Pairing prepared"))
+        owner.androidConnectionTest["delivery_verified"] = true
+        owner.showAndroidTest()
+        precondition(descendants(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue }.contains("Test message received"))
+        precondition(!descendants(owner.stack).compactMap { ($0 as? NSButton)?.title }.contains("Save sender and pair Android"))
+        owner.replaceAndroidTestPairing()
+        precondition(owner.androidTestSender?.isEditable == true)
+        precondition(!descendants(owner.stack).compactMap { ($0 as? NSButton)?.title }.contains("Start message test"))
+        precondition(descendants(owner.stack).compactMap { ($0 as? NSButton)?.title }.contains("Keep current pairing"))
         owner.androidConnectionTest = [:]
         print("PASS: browser runtime failure is visible and Android setup is reachable without a website source; pairing is distinct from delivery")
         owner.serviceEnvironment = "public-example"

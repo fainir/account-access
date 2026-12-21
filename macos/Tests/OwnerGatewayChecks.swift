@@ -169,6 +169,33 @@ enum GatewayChecks {
             ("browser_handoff_route", "owner/browser-session/start")] {
             result["reject_" + name] = (try? OwnerGatewayRoute(route, body: grant)) == nil
         }
+        let standard: [String: Any] = ["website": "https://app.example.org", "method": "totp", "consent": true]
+        let standardSMS: [String: Any] = ["method": "sms", "sender": "Example", "template": "Example sign-in: {code}"]
+        func standardRoute(_ changes: [String: Any]) -> OwnerGatewayRoute? {
+            try? OwnerGatewayRoute("owner/standard-site", body: JSONSerialization.data(
+                withJSONObject: standard.merging(changes) { _, new in new }))
+        }
+        result["standard_site_requires_owner_setup"] = [[:], ["method": "password"], standardSMS].allSatisfy {
+            standardRoute($0)?.requiresSetup == true
+        }
+        let invalidSites: [[String: Any]] = [["method": "sms"], ["consent": false], ["consent": 1],
+            ["website": "https://app.example.org/logout"], ["website": "http://app.example.org"],
+            ["website": "https://a@app.example.org"], ["website": "https://app.example.org:80"],
+            ["website": "https://127.0.0.1"], ["website": "https://xn--example.org"],
+            ["agents": ["all"]], ["sender": "Example"], ["method": "custom"], ["selector": "form"],
+            standardSMS.merging(["template": "Example sign-in: 000000 {code}"]) { _, new in new }]
+        result["standard_site_rejects_extra_authority_and_unsafe_origins"] = invalidSites.allSatisfy {
+            standardRoute($0) == nil
+        }
+        let unusedSite: [String: Any] = ["account": "standard-" + String(repeating: "a", count: 24), "consent": true]
+        result["unused_standard_site_removal_requires_owner_consent"] = try OwnerGatewayRoute(
+            "owner/standard-site/remove", body: JSONSerialization.data(withJSONObject: unusedSite)).requiresSetup
+        result["unused_standard_site_removal_rejects_other_accounts_or_extra_fields"] = [
+            ["account": "demo-web"], ["consent": false], ["consent": 1], ["force": true]
+        ].allSatisfy { (change: [String: Any]) in
+            (try? OwnerGatewayRoute("owner/standard-site/remove",
+                body: JSONSerialization.data(withJSONObject: unusedSite.merging(change) { _, new in new }))) == nil
+        }
         let loginExportBody = try JSONSerialization.data(withJSONObject: ["account": "demo-web"])
         let loginExport = try OwnerGatewayRoute("owner/account/export", body: loginExportBody)
         let loginForget = try OwnerGatewayRoute("owner/account/forget", body: loginExportBody)

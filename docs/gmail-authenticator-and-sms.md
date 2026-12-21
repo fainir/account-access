@@ -13,16 +13,22 @@ your agent to use. You can leave other accounts and methods unconnected.
 
 If you already approved an account, ask your agent to sign in to that website.
 There is no need to import its unchanged password again. Only set up a method
-the website uses. Harel is optional. A pending challenge there does not
-prevent access to another website.
+the website uses. Each account can sign in independently.
 
-1. Under **Passwords**, import a Chrome password export locally. Review each
+1. Under **Passwords**, import a Chrome password export locally. For a compatible
+   [website outside the list](password-import.md#add-a-website-outside-the-list),
+   save its domain first if **Add a website** is available. Review each
    selected username and what your agents can do before you save. Skip this
    step for logins you already imported.
 2. Under **Gmail or email**, look for **Mailbox checked**. A checked mailbox
    can be reused. Approve the login messages for the specific website once.
-3. For text messages, pair the phone under **SMS on Android** and approve
-   the sender for that website. Keep the phone connected.
+3. For text messages, choose **Connect my Android phone**. Select the
+   approved login and scan the Mac pairing QR in Account Access Phone.
+   Confirm the computer on Android when prompted and allow **Account Access
+   login codes** in notification access. Keep both devices on the same private
+   Wi-Fi. The current phone app keeps one sender and message pattern at a time.
+   A new pairing replaces the previous one. Skip the separate message test
+   when pairing for a website. Preparing a QR alone cannot prove delivery.
 4. For Google Authenticator, choose **Import my authenticator accounts**
    under **Authenticator app**. Select only the entries you want to link.
 5. Ask Codex or Claude Code, “Which websites can you sign in to?” Then ask
@@ -46,7 +52,8 @@ Unselected keys are discarded. This does not add websites, credentials or AI gra
 The earlier per-website setup-key/QR path remains available under Verification.
 
 The [installed build 137](../qa/phone-recovery-137.md#installed-build-137) includes password import,
-Harel email and SMS setup, and Google Authenticator import.
+email setup, a standalone Android test and Google Authenticator import.
+**Add a website** and direct pairing from the import summary require the new Mac build.
 The public 0.7.4 preview has different controls. A saved source
 alone does not confirm that a website has accepted a new sign-in.
 
@@ -58,7 +65,7 @@ verification requirements; copying an authenticator key does not replace them.
 
 ## Harel with a checked mailbox
 
-1. Open **Automatic sign-in → Connect Harel with email**. Use the checked
+1. Open **Add account → Connect Harel with email**. Use the checked
    mailbox that receives your Harel mail. Its password is already saved.
 2. Enter your identity number and the mobile number registered with Harel
    in the Mac app. Use digits only. Select **Allow this Harel email setup**
@@ -81,7 +88,7 @@ verified Harel email connection. It reuses the identity and phone number from
 that connection. An emulator can test the app with fictional messages. It
 cannot confirm delivery to your registered mobile number.
 
-1. In **Automatic sign-in**, choose **Connect Harel with SMS**. Enter the
+1. In **Add account**, choose **Connect Harel with SMS**. Enter the
    exact sender and the text of a previous Harel login message locally.
    Replace the verification digits with the literal text `{code}`.
 2. Check **Allow this Harel SMS setup** and choose **Prepare Harel SMS pairing**.

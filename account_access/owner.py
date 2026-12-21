@@ -368,9 +368,13 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 state["browser_session_requests"] = requests(broker, owner=True)
                 if guided:
                     from .catalog import view
+                    from .standard_site import removable
+                    state["standard_site_available"] = True
                     state["catalog"] = view()
                     present = {item["id"] for item in state["catalog"]}
                     state["catalog"] += [{"id": key, **describe(spec, test_mode=config.test_mode), "url": spec.login_url,
+                                          **({"standard_site": True, "standard_site_removable": removable(broker.store, key, spec)}
+                                             if spec.login_challenge == "standard-v1" else {}),
                                           "operations": [{"name": n, "description": op.description}
                                                          for n, op in spec.operations.items()]}
                                          for key, spec in config.accounts.items()
@@ -398,12 +402,23 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         metadata = totp_setup_metadata(config, key, generation)
                         if totp_setup_metadata(broker.store.config(), key, generation) != metadata:
                             metadata = {}  # A concurrent configuration change invalidates editing.
+                    elif source.kind == "phone_relay":
+                        with broker.store.db() as db:
+                            rows = db.execute("SELECT id,value FROM records WHERE id IN (?,?,?,?)",
+                                              ("source:" + key, "phone-pair:" + key, "source-generation:" + key,
+                                               "phone-delivery:" + key)).fetchall()
+                        values = {row["id"]: broker.store.unseal(row["id"], row["value"]) for row in rows}
+                        paired = (values.get("phone-pair:" + key) or {}).get("token")
+                        credential = values.get("source:" + key) if paired else None
+                        generation = values.get("source-generation:" + key)
+                        metadata["delivery_verified"] = bool(credential and credential.get("enabled") is True
+                            and generation and generation == values.get("phone-delivery:" + key))
                     else:
                         credential = broker.store.get("source:" + key)
                     if source.kind == "gmail":
                         from .mailbox_binding import metadata as mailbox_binding_metadata
                         metadata = mailbox_binding_metadata(broker.store, key, config=config)
-                    enrolled = (credential.get("enabled") is True if source.kind == "gmail"
+                    enrolled = (credential.get("enabled") is True if source.kind in {"gmail", "phone_relay"}
                                 else credential.get("enabled") is not False) if isinstance(credential, dict) else False
                     source_views.append({"id": key, "kind": source.kind, **metadata,
                                           "message_purpose": source.message_purpose,
@@ -756,7 +771,12 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         principals = [r[0] for r in db.execute("SELECT DISTINCT principal FROM clients WHERE revoked=0")]
                     result = apply(broker, data["id"], data["selections"], principals)
                     result["jobs"] = []
+                    imported = broker.store.config()
                     for account in result["accounts"]:
+                        # Registered websites sign in at the agent's first request.
+                        # Import can precede phone pairing and authenticator transfer.
+                        if imported.accounts[account].login_challenge == "standard-v1":
+                            continue
                         ident = new_job(account)
                         threading.Thread(target=verify, args=(account, ident), daemon=True).start()
                         result["jobs"].append({"account": account, "id": ident})
@@ -773,6 +793,14 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         raise ValueError()
                     from .account_data import forget_login
                     self.send(200, forget_login(broker.store, data["account"]))
+                    return
+                if guided and self.path == "/owner/standard-site":
+                    from .standard_site import register
+                    self.send(200, register(broker.store, data))
+                    return
+                if guided and self.path == "/owner/standard-site/remove":
+                    from .standard_site import remove
+                    self.send(200, remove(broker.store, data))
                     return
                 if guided and self.path == "/owner/add":
                     from .catalog import add, entries

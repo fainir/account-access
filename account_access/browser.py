@@ -129,7 +129,8 @@ class Browser:
         context._login_step_post_url = identity.post_url if identity else None
         context._password_blocked = False
         policy = None
-        if login and config.login_challenge:
+        standard = config.login_challenge == "standard-v1"
+        if login and config.login_challenge == "pypi-totp-v1":
             from .pypi_challenge import PyPIChallenge
             policy = PyPIChallenge(config, test_mode=self.store.config().test_mode, secret_values=secret_values)
         context._login_challenge = policy
@@ -182,6 +183,11 @@ class Browser:
             record_metadata(url, request.method, reason, request.resource_type, redirected)
 
         def permitted(url, method, resource_type, **provenance):
+            if standard:
+                if resource_type != "document":
+                    return "resource_type"
+                if method == "POST" and context._login_step_post_url != url:
+                    return "method"
             if policy and (method == "POST" or policy.manages(url)):
                 return None if policy.permitted(url, method, resource_type, **provenance) else "method" if method == "POST" else "destination"
             if url not in allowed:
@@ -199,6 +205,16 @@ class Browser:
             return None
 
         def response_metadata(url, method, status, resource_type, redirect=None):
+            if standard and method == "POST":
+                # Only a redirect to the next reviewed GET may follow a submission.
+                # In particular, never let Chromium replay credentials on 307/308.
+                next_url = (config.login_post_urls[1] if url == config.login_url and config.login.factors
+                            else config.operations["session"].url)
+                if status not in (302, 303) or redirect != next_url:
+                    context._password_blocked = True
+                    raise AccessError("NEEDS_USER", "login_form_destination_changed", "unknown")
+            if standard and resource_type == "document" and status >= 400:
+                raise AccessError("NEEDS_USER", "browser_state_unrecognized", "unknown")
             identity_request = context._login_identity_request
             if method == "POST" and identity_request is not None and url == identity_request["url"]:
                 identity_request["http_status"] = status
@@ -239,6 +255,10 @@ class Browser:
             authorization.check()
             request = route.request
             url, method = request.url, request.method
+            if standard and not native.provenance(request)["main_document"]:
+                record_failure(request, url, "resource_type")
+                route.abort("blockedbyclient")
+                return
             provenance = native.provenance(request) if policy else {}
             reason = permitted(url, method, request.resource_type, **provenance)
             if reason:
@@ -382,6 +402,11 @@ class Browser:
     def ready(self, page, config):
         if not page.locator(config.ready_selector).first.is_visible():
             return False
+        if config.login_challenge == "standard-v1":
+            return (page.url == config.operations["session"].url
+                    and page.locator(config.ready_selector).count() == 1
+                    and page.locator("nav a[href='/account']").first.is_visible()
+                    and not page.locator("input[type=password],input[autocomplete=one-time-code]").count())
         marker = config.ready_page
         if marker is None:
             return True
@@ -448,6 +473,13 @@ class Browser:
         if connection and connection["fingerprint"] != self.store.config().fingerprint(account):
             raise AccessError("DENIED", "connection_configuration_changed")
         state = connection.get("state") if connection else None
+        if config.login_challenge == "standard-v1" and not state:
+            from .standard_site import missing_factor
+            reason = missing_factor(self.store, config)
+            if reason:
+                # No website request, login attempt, or durable challenge until
+                # setup is complete. An early task cannot block the next one.
+                raise AccessError("DENIED", reason)
         if config.login and config.login.identity_contact and config.login.identity_contact.protocol == "harel-otp-v1":
             from .harel_login import read
             return read(self, account, op, config, state=state, secret_values=secret_values,
@@ -480,7 +512,7 @@ class Browser:
                             except Exception:
                                 pass  # A closed/changed page cannot replace the original challenge.
                         on_attention(error.status, error.reason, error.kind, details)
-                    if not visible or error.status != "NEEDS_USER":
+                    if not visible or error.status != "NEEDS_USER" or config.login_challenge == "standard-v1":
                         return False
                     # Owner-only troubleshooting: keep the actual failed page
                     # visible briefly, without exporting its HTML or secrets.
@@ -529,6 +561,9 @@ class Browser:
                     failure_stage[0] = "authentication_check"
                     try:
                         self.check(page, config)
+                        if config.login_challenge == "standard-v1" and not (state and state.get("cookies")):
+                            # A public account page with a logout link is not a session.
+                            raise AccessError("NEEDS_USER", "browser_state_unrecognized", "unknown")
                     except AccessError as exc:
                         if exc.kind not in {"login", "unknown"} or not config.login:
                             raise
@@ -719,6 +754,8 @@ class Browser:
             self.store.put("login-attempt:" + account, time.time())
             if context._login_challenge:
                 context._login_challenge.arm_password()
+            if config.login_challenge == "standard-v1":
+                context._login_step_post_url = config.login_url
             if form.identity_contact:
                 if context._identity_blocked:
                     raise AccessError("NEEDS_USER", "login_identity_navigation_changed", "unknown")
@@ -868,12 +905,16 @@ class Browser:
                     raise AccessError("NEEDS_USER", "sms_setup_cancelled", kind)
                 if context._login_challenge:
                     context._login_challenge.arm_code(page.url)
+                if config.login_challenge == "standard-v1":
+                    context._login_step_post_url = config.login_post_urls[1]
                 # In-memory only, one submission, never put in logs or task state.
                 self.fill_secret(page, factor.code_selector, code)
                 context._login_progress[kind + "_code_filled"] = True
                 context._login_progress[kind + "_submit_attempted"] = True
                 page.locator(factor.code_submit_selector).click(timeout=10000)
                 page.wait_for_load_state("domcontentloaded")
+                if config.login_challenge == "standard-v1" and context._password_blocked:
+                    raise AccessError("NEEDS_USER", "login_form_destination_changed", "unknown")
                 if context._login_challenge and context._login_challenge.failed:
                     raise AccessError("NEEDS_USER", "login_challenge_changed", "unknown")
                 self.wait_state(page, config, previous_kind=kind)
@@ -884,8 +925,12 @@ class Browser:
                 completed.append("email")
             if form.identity_contact and kind is None and "sms" not in completed:
                 raise AccessError("NEEDS_USER", "identity_contact_sms_not_verified", "unknown")
+            if config.login_challenge == "standard-v1" and completed != list(form.factors):
+                raise AccessError("NEEDS_USER", "login_challenge_changed", "unknown")
             self.check(page, config)
             state = context.storage_state(indexed_db=True)
+            if config.login_challenge == "standard-v1" and not state.get("cookies"):
+                raise AccessError("NEEDS_USER", "browser_state_unrecognized", "unknown")
             self.save(account, state, authorization=authorization)
             self.store.resolve_login(account)
             self.store.audit("service", account, "", "login_recovered")
@@ -1119,6 +1164,19 @@ class Browser:
         raise AccessError("NEEDS_USER", "verification_method_unavailable", "method")
 
     def check_form(self, page, selector, config):
+        if config.login_challenge == "standard-v1":
+            form = config.login
+            password = selector == form.password_selector
+            target = config.login_url if password else config.login_post_urls[1]
+            submit = form.submit_selector if password else next(iter(form.factors.values())).code_submit_selector
+            if (page.url != target or page.locator("form").count() != 1
+                    or page.locator("base, iframe, [form], [formaction], [formmethod], [formtarget], "
+                                    "[formenctype], input[autocomplete=new-password]").count()):
+                raise AccessError("NEEDS_USER", "login_form_destination_changed", "unknown")
+            self.check_staged_native_form(page, selector, submit, target)
+            if password:
+                self.check_staged_native_form(page, form.username_selector, submit, target)
+            return
         # Native POST redirects can inherit the form's client fragment. Match
         # that page's actual HTTP provenance without granting a new destination.
         provenance = page.url if config.javascript else native_form_target(page.url)
@@ -1158,7 +1216,9 @@ class Browser:
         config = self.store.config().accounts[account]
         if config.login and config.login.identity_contact and config.login.identity_contact.protocol:
             raise AccessError("NEEDS_USER", "harel_native_setup_required", "login")
-        if config.login_challenge:
+        if config.login_challenge == "standard-v1":
+            raise AccessError("NEEDS_USER", "automatic_login_required", "login")
+        if config.login_challenge == "pypi-totp-v1":
             raise AccessError("NEEDS_USER", "pypi_manual_setup_unavailable", "unknown")
         with self.store.lock("account:" + account, timeout=5):
             existing = self.store.get("connection:" + account) or {}

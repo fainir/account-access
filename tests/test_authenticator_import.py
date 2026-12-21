@@ -220,6 +220,43 @@ def test_import_binds_review_to_unchanged_source_and_account(env):
     assert broker.store.get("source:demo-totp") == before
 
 
+@pytest.mark.parametrize("batch", [False, True])
+@pytest.mark.parametrize("change", ["replace", "forget", "forget_and_restore"])
+def test_changed_saved_login_invalidates_authenticator_review(env, batch, change):
+    from account_access.account_data import forget_login
+    _, broker, _ = env
+    store = broker.store
+    if batch:
+        review, selections = batch_fixture(broker)
+    else:
+        review = transfer.preview(store, "demo-totp", uri())
+    saved = store.get("credential:demo-mfa")
+    if change == "replace":
+        store.put("credential:demo-mfa", {**saved, "username": "other@example.test"})
+    else:
+        forget_login(store, "demo-mfa")
+        if change == "forget_and_restore":
+            store.put("credential:demo-mfa", saved)
+    with pytest.raises(AccessError, match="authenticator_selection_changed"):
+        if batch:
+            transfer.batch_apply(store, review["id"], selections)
+        else:
+            transfer.apply(store, review["id"], 0)
+    assert store.get("source-generation:demo-totp") is None
+    if batch:
+        assert store.get("source:" + selections[1]["source"]) is None
+
+
+def test_batch_login_revisions_apply_only_to_selected_sources(env):
+    from account_access.account_data import forget_login
+    _, broker, _ = env
+    review, selections = batch_fixture(broker)
+    forget_login(broker.store, "demo-mfa")
+    result = transfer.batch_apply(broker.store, review["id"], selections[1:])
+    assert result["sources"] == [selections[1]["source"]]
+    assert broker.store.get("source-generation:demo-totp") is None
+
+
 def test_cancel_expiry_and_staging_limit(env):
     _, broker, _ = env
     preview = transfer.preview(broker.store, "demo-totp", uri())

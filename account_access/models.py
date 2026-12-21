@@ -216,7 +216,7 @@ class BrowserAccount(StrictModel):
     login_resources: list[str] = Field(default_factory=list, max_length=100)
     login_assets: list[str] = Field(default_factory=list, max_length=150)
     login_asset_discovery: Literal["github"] | None = None
-    login_challenge: Literal["pypi-totp-v1"] | None = None
+    login_challenge: Literal["pypi-totp-v1", "standard-v1"] | None = None
     browser_channel: Literal["chrome"] | None = None
     login_post_urls: list[str] = Field(default_factory=list, max_length=32)
     javascript: bool = False
@@ -274,7 +274,7 @@ class Configuration(StrictModel):
 
     @model_validator(mode="after")
     def check_all_urls(self):
-        for account in self.accounts.values():
+        for handle, account in self.accounts.items():
             if isinstance(account, OAuthAccount):
                 urls = [account.authorization_url, account.token_url, *account.api_origins]
                 if account.revoke_url:
@@ -282,7 +282,10 @@ class Configuration(StrictModel):
             else:
                 if account.ready_page:
                     validate_url(account.ready_page.url, self.test_mode)
-                if account.login_challenge:
+                if account.login_challenge == "standard-v1":
+                    from .standard_site import validate_configuration
+                    validate_configuration(self, handle, account)
+                elif account.login_challenge == "pypi-totp-v1":
                     from .pypi_challenge import validate_configuration
                     validate_configuration(account, self.test_mode)
                 for alias in account.password_import_origins:

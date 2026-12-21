@@ -7,6 +7,7 @@ Complete single- or multi-image exports and standard SHA-1, six-digit TOTP are a
 
 import base64
 import binascii
+import hashlib
 import re
 import secrets
 import time
@@ -24,6 +25,43 @@ MAX_ACCOUNTS = 100
 def _bindings(config, source_id):
     return {key: config.fingerprint(key) for key, spec in config.accounts.items()
             if isinstance(spec, BrowserAccount) and spec.login and source_id in spec.login.sources()}
+
+
+def _login_revisions(db, bindings):
+    # Connector fingerprints survive login edits and removal. Each saved login
+    # is sealed anew, so even restoring the same login invalidates an old review.
+    revisions = {}
+    for account in bindings:
+        row = db.execute("SELECT value FROM records WHERE id=?", ("credential:" + account,)).fetchone()
+        revisions[account] = hashlib.sha256(row[0]).hexdigest() if row else None
+    return revisions
+
+
+def _login_selected(store, config, bindings):
+    # A new standard profile only describes a form. It cannot be a transfer
+    # target until an actual login has been selected for this domain.
+    for key in bindings:
+        spec = config.accounts[key]
+        if spec.login_challenge == "standard-v1" and not spec.login.credential_ready(store.get("credential:" + key) or {}):
+            return False
+    return True
+
+
+def _commit(store, ident, staged, chosen):
+    from .factors import replace_source
+    with store.db() as db:
+        # Login edits need not take the source lock. Serialize this last check
+        # with those writers and validate the entire selection before any write.
+        db.execute("BEGIN IMMEDIATE")
+        for source_id in chosen:
+            snapshot = staged["sources"][source_id] if staged.get("batch") else staged
+            if snapshot.get("login_revisions") != _login_revisions(db, snapshot["bindings"]):
+                raise AccessError("DENIED", "authenticator_selection_changed")
+        if staged["expires"] <= time.time():
+            raise AccessError("DENIED", "authenticator_preview_expired")
+        for source_id, seed in chosen.items():
+            replace_source(store, source_id, {"seed": seed}, db=db)
+        store.put("authenticator-import:" + ident, None, db=db)
 
 
 def _fields(data):
@@ -147,13 +185,17 @@ def preview(store, source_id, uri):
         raise AccessError("DENIED", "unknown_authenticator_source")
     items = parse_many(uri) if type(uri) is list else parse(uri)
     ident = secrets.token_hex(24)
-    with store.lock("authenticator-import"), store.lock("source:" + source_id):
+    with store.lock("catalog"), store.lock("authenticator-import"), store.lock("source:" + source_id):
         config = store.config()
         current = config.code_sources.get(source_id)
         if current is None or current.model_dump() != source.model_dump():
             raise AccessError("DENIED", "authenticator_selection_changed")
         generation = store.get("source-generation:" + source_id)
+        bindings = _bindings(config, source_id)
+        if not _login_selected(store, config, bindings):
+            raise AccessError("DENIED", "unknown_authenticator_source")
         with store.db() as db:
+            db.execute("BEGIN IMMEDIATE")
             live = 0
             for row in db.execute("SELECT id,value FROM records WHERE id LIKE 'authenticator-import:%'").fetchall():
                 staged = store.unseal(row["id"], row["value"])
@@ -165,7 +207,7 @@ def preview(store, source_id, uri):
                 raise AccessError("DENIED", "too_many_import_previews")
             store.put("authenticator-import:" + ident, {"source": source_id,
                       "source_config": source.model_dump(), "items": items,
-                      "bindings": _bindings(config, source_id),
+                      "bindings": bindings, "login_revisions": _login_revisions(db, bindings),
                       "source_generation": generation,
                       "expires": time.time() + 600}, db=db)
     return {"status": "PREVIEW", "id": ident, "expires_in": 600,
@@ -176,8 +218,8 @@ def apply(store, ident, index):
     if (not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{48}", ident)
             or type(index) is not int or not 0 <= index < 100):
         raise AccessError("DENIED", "invalid_authenticator_selection")
-    from .factors import replace_source, source_mutation, totp_seed
-    with store.lock("authenticator-import"):
+    from .factors import source_mutation, totp_seed
+    with store.lock("catalog"), store.lock("authenticator-import"):
         staged = store.get("authenticator-import:" + ident)
         if not staged or staged["expires"] <= time.time():
             raise AccessError("DENIED", "authenticator_preview_expired")
@@ -194,9 +236,7 @@ def apply(store, ident, index):
                     or store.get("source-generation:" + source_id) != staged.get("source_generation")):
                 raise AccessError("DENIED", "authenticator_selection_changed")
             seed = totp_seed(staged["items"][index]["seed"])
-            with store.db() as db:
-                replace_source(store, source_id, {"seed": seed}, db=db)
-                store.put("authenticator-import:" + ident, None, db=db)
+            _commit(store, ident, staged, {source_id: seed})
         store.audit("owner", "", "", "factor_enrolled", "totp")
         return {"status": "ENROLLED", "source": source_id, "kind": "totp"}
 
@@ -220,7 +260,8 @@ def batch_preview(store, uris):
     with store.lock("catalog"), store.lock("authenticator-import"):
         config = store.config()
         candidates = {key: source for key, source in config.code_sources.items()
-                      if source.kind == "totp" and _bindings(config, key)}
+                      if source.kind == "totp" and (bindings := _bindings(config, key))
+                      and _login_selected(store, config, bindings)}
         if not 1 <= len(candidates) <= MAX_ACCOUNTS:
             raise AccessError("DENIED", "unknown_authenticator_source")
         snapshots = {}
@@ -238,6 +279,7 @@ def batch_preview(store, uris):
                 public_sources.append({"id": key, "accounts": list(bindings),
                                        "label": ", ".join(config.accounts[account].label for account in bindings)})
             with store.db() as db:
+                db.execute("BEGIN IMMEDIATE")
                 live = 0
                 for row in db.execute("SELECT id,value FROM records WHERE id LIKE 'authenticator-import:%'").fetchall():
                     staged = store.unseal(row["id"], row["value"])
@@ -247,6 +289,8 @@ def batch_preview(store, uris):
                         live += 1
                 if live >= 8:
                     raise AccessError("DENIED", "too_many_import_previews")
+                for snapshot in snapshots.values():
+                    snapshot["login_revisions"] = _login_revisions(db, snapshot["bindings"])
                 store.put("authenticator-import:" + ident,
                           {"batch": True, "items": items, "sources": snapshots,
                            "expires": time.time() + 600}, db=db)
@@ -260,7 +304,7 @@ def batch_apply(store, ident, selections):
     if (not isinstance(ident, str) or not re.fullmatch(r"[a-f0-9]{48}", ident)
             or type(selections) is not list or not 1 <= len(selections) <= MAX_ACCOUNTS):
         raise AccessError("DENIED", "invalid_authenticator_selection")
-    from .factors import replace_source, source_mutation, totp_seed
+    from .factors import source_mutation, totp_seed
     with store.lock("catalog"), store.lock("authenticator-import"):
         staged = store.get("authenticator-import:" + ident)
         if not staged or staged["expires"] <= time.time():
@@ -289,12 +333,7 @@ def batch_apply(store, ident, selections):
                         or _bindings(config, source_id) != snapshot["bindings"]
                         or store.get("source-generation:" + source_id) != snapshot["source_generation"]):
                     raise AccessError("DENIED", "authenticator_selection_changed")
-            if staged["expires"] <= time.time():
-                raise AccessError("DENIED", "authenticator_preview_expired")
-            with store.db() as db:
-                for source_id, seed in chosen.items():
-                    replace_source(store, source_id, {"seed": seed}, db=db)
-                store.put("authenticator-import:" + ident, None, db=db)
+            _commit(store, ident, staged, chosen)
         for source_id in chosen:
             store.audit("owner", "", "", "factor_enrolled", "totp")
     return {"status": "ENROLLED", "sources": list(chosen), "kind": "totp"}

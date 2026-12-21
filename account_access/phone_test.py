@@ -32,10 +32,23 @@ def view(store):
         _, source = checked_source(store)
     except AccessError:
         return {'available': False}
-    enrolled = store.get('source:' + SOURCE) or {}
-    pair = store.get('phone-pair:' + SOURCE) or {}
+    # A saved pairing can predate a reinstall or never have reached a phone.
+    # Observe its approval and the last delivery in one read, without waiting
+    # on the listener or exposing the pairing token to the owner UI.
+    with store.db() as db:
+        rows = db.execute('SELECT id,value FROM records WHERE id IN (?,?,?,?)',
+                          ('source:' + SOURCE, 'phone-pair:' + SOURCE,
+                           'source-generation:' + SOURCE, RECORD)).fetchall()
+    values = {r['id']: store.unseal(r['id'], r['value']) for r in rows}
+    enrolled = values.get('source:' + SOURCE) or {}
+    pair = values.get('phone-pair:' + SOURCE) or {}
+    generation = values.get('source-generation:' + SOURCE)
+    last = values.get(RECORD) or {}
+    prepared = source is not None and enrolled.get('enabled') is True and bool(pair.get('token'))
+    verified = (prepared and bool(generation) and last.get('status') == 'COMPLETED'
+                and last.get('generation') == generation and last.get('sender') == source.sender)
     return {'available': True, 'configured': source is not None,
-            'pairing_prepared': enrolled.get('enabled') is True and bool(pair.get('token')),
+            'pairing_prepared': prepared, 'delivery_verified': verified,
             'source': SOURCE, 'sender': source.sender if source else ''}
 
 
@@ -79,7 +92,9 @@ def start(broker):
         store.put(RECORD, None)
         started = time.time()
         broker.codes.begin(SOURCE, ACCOUNT, started)
-        store.put(RECORD, {'status': 'WAITING', 'started': started})
+        _, window, _ = broker.codes.check_window(SOURCE, started)
+        store.put(RECORD, {'status': 'WAITING', 'started': started,
+                           'generation': window['source_generation'], 'sender': source.sender})
     return {'status': 'WAITING', 'expires': started + 120}
 
 
@@ -88,6 +103,9 @@ def check(broker, *, cancel=False):
     with store.lock(RECORD):
         record = store.get(RECORD) or {}
         if record.get('status') != 'WAITING':
+            if record.get('status') == 'COMPLETED' and (
+                    'generation' not in record or record['generation'] != store.get('source-generation:' + SOURCE)):
+                return {'status': 'NOT_STARTED'}
             return {'status': record.get('status', 'NOT_STARTED')}
         started = record['started']
         status = 'CANCELLED' if cancel else 'EXPIRED' if time.time() - started >= 120 else 'WAITING'
@@ -100,6 +118,9 @@ def check(broker, *, cancel=False):
                 status = 'FAILED'
         if status != 'WAITING':
             broker.codes.finish(SOURCE, started)
-            store.put(RECORD, {'status': status})
+            terminal = {'status': status}
+            if status == 'COMPLETED':
+                terminal.update(generation=record.get('generation'), sender=record.get('sender'))
+            store.put(RECORD, terminal)
             store.audit('owner', '', '', 'phone_test_finished', status.lower())
         return {'status': status}
