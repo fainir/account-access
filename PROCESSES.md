@@ -8,7 +8,7 @@ READINESS.md defines completion. This file assigns the work and its runners.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: All 27,562 public entries recovered from the installed program matched the pinned 136 manifest. Use that program as the sole dependency image for 137 recovery. No additional macOS installation or external drive is needed.
-- Next objective: Preserve the [notarized first installer and matching source](qa/first-install-137.md#notarized-delivery). When a clean Mac is available, verify system registration and repair there. Preserve the [working agents](qa/agent-startup-137.md) and existing grants on this Mac.
+- Next objective: Preserve the [notarized first installer and matching source](qa/first-install-137.md#verification-from-the-delivery-folder). When a clean Mac is available, verify system registration and repair there. Preserve the [working agents](qa/agent-startup-137.md#slow-browser-recovery) and existing grants on this Mac.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -23,6 +23,8 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 - For D74, use the [existing updater](scripts/install_site_signin.py) and [agent validation](account_access/agent_setup.py). Preserve a valid client during an upgrade and leave custom instructions intact.
 - For D77, follow the [verified 136 first installation](qa/first-install-136.md#clean-target-without-a-vm) and [Apple package guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution). Check the full 137 payload, retain a delivery copy outside the checkout and treat the outer signature as a separate publisher decision.
+- For D79, test the [exact private delivery](qa/first-install-137.md#notarized-delivery) after the build folder is gone. Compare two independent extractions and repeat [the repair with tasks queued](tests/test_signin_restart.py). The earlier [folder mismatch](qa/first-install-137.md#signed-package-exercise) must still stop recovery.
+- For D80, keep [startup discovery](scripts/install_site_signin.py) separate from the [website task](tests/test_site_signin.py). On December 21 the service answered while the browser was still recovering. Allow a bounded extension for that state only and preserve the existing deadline for an unreachable service.
 - For D75 and D76, [HTTP retry guidance](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) supports retrying a read before submission. [WebAuthn](https://www.w3.org/TR/webauthn-3/#user-presence) preserves device presence. Use one isolated import and stop on a required passkey.
 
 - For D54, follow [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) and [bounded retries](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/). Repeat only the read of an accepted task. Never repeat a login request after an uncertain submission.
@@ -40,10 +42,10 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/agent-startup-137.md#installed-clients) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-20 | ok |
+| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/agent-startup-137.md#slow-browser-recovery) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-21 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-20 | ok |
-| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh, [agent checks](qa/agent-startup-137.md#controlled-sign-ins) and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-20 | ok |
-| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [136 to 137 update](qa/phone-recovery-137.md#signed-update-from-build-136), [first installer](qa/first-install-137.md#notarized-delivery) and [installed acceptance](qa/phone-recovery-137.md#installed-build-137) | Check the existing signed target, apply and reverse all planned changes on a private copy, then verify the notarized update, restart, application link, service and both agents on the installed Mac. Check that the native app shows saved accounts after the worker is ready. | 2026-12-21 | ok |
+| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh, [agent checks](qa/agent-startup-137.md#december-21-on-the-installed-mac) and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-21 | ok |
+| P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [136 to 137 update](qa/phone-recovery-137.md#signed-update-from-build-136), [first installer](qa/first-install-137.md#verification-from-the-delivery-folder) and [installed acceptance](qa/phone-recovery-137.md#installed-build-137) | Check the existing signed target, apply and reverse all planned changes on a private copy, then verify the notarized update, restart, application link, service and both agents on the installed Mac. Check that the native app shows saved accounts after the worker is ready. | 2026-12-21 | ok |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-20 | ok |
 
 ## Lanes
@@ -53,12 +55,14 @@ READINESS.md defines completion. This file assigns the work and its runners.
 | Approved websites | D49/D50/D51/D52/D53/D54/D55/D56/D57/D58/D59/D60/D61/D62/D63 | session | account routing, agent setup and sign-in tests | 1 | signed service delivery for broker changes only |
 | Harel email and SMS tests | F3/F9/F4/D35/D38/D39/D40/D41/P1 | session | Provider tests and native setup | 1 | Test with controlled accounts. Live email and SMS require existing permissions. |
 | Personal authenticator | F5/F12 | session | Native transfer and saved challenge | 1 | Keep the existing Lemon Squeezy challenge paused until the account has an approved verification method. |
-| Publication | F10/D37/D61/D64/D65/D66/D68/D69/D77/D78 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
-| Installed service reliability | product, D67/D70/D71/D72/D73/D74/D75/D76, P4 | session | Browser health, sign-in after setup, paired phone recovery and the 136 to 137 update | 1 | New release or observed service regression |
+| Publication | F10/D37/D61/D64/D65/D66/D68/D69/D77/D78/D79 | session | Release testing in READINESS.md | 1 | Clean system acceptance and separate publication approval |
+| Installed service reliability | product, D67/D70/D71/D72/D73/D74/D75/D76/D80, P4 | session | Browser health, sign-in after setup, paired phone recovery and the 136 to 137 update | 1 | New release or observed service regression |
 
 Coordinator owns ledgers/git. The original build128 installation follow-up was deleted. Build 136 passed D36 and D37. The temporary restart check is closed. Native Harel enrollment remains owner-only. No personal-enrollment monitor is scheduled. Keep the [notarized 130-to-132 update](qa/agent-sign-in-2026-12-15/build132.md#notarized-update) as historical evidence. Use the existing [notarized 136 update](qa/release-136.md#notarized-installer) in isolation against the confirmed 130 baseline. Keep installed acceptance separate from the current source tests. Existing PR3 stays draft with current evidence until full qualification; preserve its base branch and do not create a duplicate PR. Preserve the existing approved Chrome/mailbox setup and private challenges. Root fault injection, fresh128/multi-OS public delivery and physical-phone acceptance remain explicitly unqualified.
 
 ## Changes (last 10)
+
+- 2026-12-21 - P1/P4 - Distinguish [browser recovery](qa/agent-startup-137.md#slow-browser-recovery) from a stopped service. Exercise the packaged helper with the observed delay and the signed installation with one permitted task.
 
 - 2026-12-21 - P4 - Match Apple's existing job to the signed upload, then verify the stapled copy in its final location. Preserve the [installer and matching source](qa/first-install-137.md#notarized-delivery) together outside the disposable checkout.
 
@@ -76,5 +80,3 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 - 2026-12-16 - During a slow sign-in, retain the task ID before inspecting the result. Poll the existing task. Use the [approved-site checks](qa/approved-websites-2026-12-16.md) to distinguish discovery, verification and an earlier completed task.
 
 - 2026-12-16 - P1/P2 - Check site selection, pending challenges, permission changes, wait interruptions and resumption across clients on each website sign-in change.
-
-- 2026-12-15 - P1/P4 - Verify the installed agent path before pursuing Installer resources. Preserve task identity, force expiry only on synthetic accounts and check the real result via both launchers. [Evidence](qa/agent-sign-in-2026-12-15/notes.md).

@@ -324,6 +324,24 @@ def test_complete_repeated_image_recovery_preserves_files_and_identity(tmp_path)
         assert after == before
 
 
+def test_repair_refuses_extra_source_entry_and_preserves_queued_state(tmp_path):
+    with fixture(tmp_path) as value:
+        original = completed(value)
+        vault = value["support"] / "vault"
+        vault.mkdir(mode=0o700)
+        (vault / "queue").write_bytes(b"synthetic pending tasks")
+        before = public_tree_snapshot(value["support"])
+        extra = value["source"] / package_manifest.SUPPORT / "unexpected"
+        extra.touch()
+        with value["engine"]() as engine:
+            with pytest.raises(image.ImageConflict, match="unlisted_image_object"):
+                engine.materialize()
+        assert public_tree_snapshot(value["support"]) == before
+        extra.unlink()
+        assert completed(value) == original
+        assert public_tree_snapshot(value["support"]) == before
+
+
 def test_resume_after_every_mutation_checkpoint(tmp_path):
     events = []
     with fixture(tmp_path / "reference", events.append) as value:

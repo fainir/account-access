@@ -19,6 +19,10 @@ PACKAGE = ROOT / 'dist/agent-signin-release136/first-install-136/Account-Access-
 DIGEST = 'f0d0c7cc4ffe62626ea1c1e82a353bca29e3c07e2153a74b07d1d732570e774d'
 BASE = Path('Library/Application Support/Account Access')
 COUNTS = dict(files=25229, directories=2312, aliases=21)
+# The final, stapled pair is distinct from the build folder's review inputs.
+DELIVERY_PACKAGE = 'Account-Access-0.8.0-build137-Mac-arm64.pkg'
+DELIVERY_DIGEST = '1e108006a52deaece002f1eecc4ce1658dba7d607fe520f18f7b5cb7347a92f8'
+SOURCE_DIGEST = '8d31c19571b032bfd557716b4b7c124f6a4624b917eca25cda359944c1fe2753'
 
 
 def require(ok, reason):
@@ -189,14 +193,37 @@ def run_journey(args, home, env):
             raise ValueError('journey_failed:' + str(lines[-6:]))
 
 
-def selected_package(mode):
+def delivery_pair(folder):
+    """Require exactly the two reviewed files, without consulting a build directory."""
+    from macos.bitwarden_runtime import locked
+    from macos.notarize import private_check
+    from scripts.review_first_installer import pinned
+
+    require(folder is not None and folder.resolve(strict=True) == folder, 'unsafe_delivery_directory')
+    private_check(folder, directory=True)
+    package = folder / DELIVERY_PACKAGE
+    source = folder / locked()['source_asset']
+    require(set(folder.iterdir()) == {package, source}, 'unexpected_delivery_files')
+    pinned(package, DELIVERY_DIGEST)
+    pinned(source, SOURCE_DIGEST)
+    return package, source
+
+
+def selected_package(mode, delivery=None):
     from scripts import build_direct_runtime_upgrade_candidate as builder
     from scripts import review_first_installer as review
 
     def command(label, argv, *, timeout):
         return builder.checked(argv, timeout=timeout)
 
-    if mode == '136':
+    require((mode == '--delivery-137') == (delivery is not None), 'unexpected_delivery_path')
+    if mode == '--delivery-137':
+        from macos.bitwarden_runtime import source_bundle
+        package, source = delivery_pair(delivery)
+        info, notices = source_bundle(source, SOURCE_DIGEST)
+        require(info['source_materials'] == 867 and notices, 'incomplete_corresponding_source')
+        digest, release = DELIVERY_DIGEST, builder.RELEASE137
+    elif mode == '136':
         package, digest, release = PACKAGE, DIGEST, builder.RELEASE136
     else:
         require(mode in ('--candidate-137', '--notarized-137'), 'unknown_install_image')
@@ -216,19 +243,15 @@ def selected_package(mode):
     return package, digest, release
 
 
-def run(work, mode='136'):
-    import pytest
+def expand_checked(package, digest, release, output):
     from account_access import install_image, package_manifest
     from macos.system_package import native_manifest_preflight, preassembled_inventory
     from scripts import build_direct_runtime_upgrade_candidate as builder
-    from scripts.check_signin_upgrade import check_files
 
-    package, digest, release = selected_package(mode)
-    build = int(release.number)
-    verify_choices(builder.checked(['/usr/sbin/installer', '-showChoicesXML', '-pkg', package, '-target', '/']))
-    builder.checked(['/usr/sbin/pkgutil', '--expand-full', package, work / 'expanded'], timeout=600)
     require(builder.file_digest(package) == digest, 'package_changed')
-    scripts = work / 'expanded/payload.pkg/Scripts'
+    builder.checked(['/usr/sbin/pkgutil', '--expand-full', package, output], timeout=600)
+    require(builder.file_digest(package) == digest, 'package_changed')
+    scripts = output / 'payload.pkg/Scripts'
     manifest = scripts / 'RecoveryManifest.json'
     raw = manifest.read_bytes()
     require(builder.digest(raw) == release.after, 'unexpected_image')
@@ -244,6 +267,39 @@ def run(work, mode='136'):
         source = Path(module.__file__)
         require(source.read_bytes() == (scripts / 'PublicImage' / BASE / relative / source.name).read_bytes(),
                 'recovery_module_mismatch')
+    return manifest, raw
+
+
+def extraction_inventory(folder, phase):
+    from scripts.build_direct_runtime_upgrade_candidate import public_payload_inventory
+
+    try:
+        return public_payload_inventory(folder)
+    except OSError:
+        raise ValueError(f'{phase}_input_unreadable') from None
+
+
+def compare_extractions(expected, first, repair):
+    """Report counts only, even if an unexpected name contains private text."""
+    for phase, folder in (('install', first), ('repair', repair)):
+        actual = extraction_inventory(folder, phase)
+        if actual != expected:
+            missing = len(expected.keys() - actual.keys())
+            extra = len(actual.keys() - expected.keys())
+            changed = sum(expected[k] != actual[k] for k in expected.keys() & actual.keys())
+            raise ValueError(f'{phase}_input_changed: missing={missing} extra={extra} changed={changed}')
+
+
+def run(work, mode='136', delivery=None):
+    import pytest
+    from scripts import build_direct_runtime_upgrade_candidate as builder
+    from scripts.check_signin_upgrade import check_files
+
+    package, digest, release = selected_package(mode, delivery)
+    build = int(release.number)
+    verify_choices(builder.checked(['/usr/sbin/installer', '-showChoicesXML', '-pkg', package, '-target', '/']))
+    expanded = work / 'expanded'
+    manifest, raw = expand_checked(package, digest, release, expanded)
     label = 'Unsigned first installer' if mode == '--candidate-137' else 'Notarized first installer'
     print(label, build, 'verified Installer selection and native manifest.', flush=True)
     check = work / 'check'
@@ -263,14 +319,28 @@ def run(work, mode='136'):
         require(got == dict(status='VERIFIED', **COUNTS), 'native_target_check_failed')
         return check_files(base, target / 'Applications/Account Access.app', json.loads(raw)['roots'], os.getuid())
 
+    if delivery is not None:
+        original = extraction_inventory(expanded, 'install')
     materialize(work, repair=False, build=build)
     before = verify()
+    if delivery is not None:
+        # A second Installer invocation extracts its own copy. Keep both
+        # trees until the end so a change to either still fails the check.
+        first = expanded.rename(work / 'first-expanded')
+        expand_checked(package, digest, release, expanded)
+        compare_extractions(original, first, expanded)
+        print('Verified corresponding source and two matching extractions.', flush=True)
     print('New empty target passed native file checks. Starting the installed test worker.', flush=True)
     args = [base / 'runtime/bin/python', '-I', '-B', '-c',
             "import runpy, sys; from pathlib import Path; runpy.run_path(sys.argv[1])['installed_journey']"
             "(Path(sys.argv[2]), sys.argv[3], int(sys.argv[4]))", Path(__file__).resolve(), work,
             Path(pytest.__file__).resolve().parents[1], str(build)]
-    run_journey(args, home, env)
+    try:
+        run_journey(args, home, env)
+    finally:
+        if delivery is not None:
+            compare_extractions(original, first, expanded)
+            delivery_pair(delivery)
     require(verify() == before, 'public_roots_changed')
     require(builder.file_digest(package) == digest, 'package_changed')
     print('Verified one setup, 8 synthetic logins, 2 worker restarts, in-queue repair and revocation.')
@@ -278,12 +348,14 @@ def run(work, mode='136'):
 
 
 def main():
-    require(sys.argv[1:] in ([], ['--candidate-137'], ['--notarized-137'])
+    args = sys.argv[1:]
+    delivery = len(args) == 2 and args[0] == '--delivery-137' and Path(args[1]).is_absolute()
+    require((delivery or args in ([], ['--candidate-137'], ['--notarized-137']))
             and sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0,
             'ordinary_mac_test_only')
     with tempfile.TemporaryDirectory(prefix='aa-', dir='/private/tmp') as folder:
         os.chown(folder, -1, os.getgid())
-        run(Path(folder), sys.argv[1] if len(sys.argv) == 2 else '136')
+        run(Path(folder), args[0] if args else '136', Path(args[1]) if delivery else None)
 
 
 if __name__ == '__main__':

@@ -78,6 +78,54 @@ def test_cold_boot_recovers_after_fourteen_minutes(local, tmp_path, monkeypatch)
     assert len(calls) == 32 and local.now == 840 and max(local.waits) == 30
 
 
+@pytest.mark.parametrize("client", ["codex", "claude"])
+def test_cold_boot_with_running_worker_allows_browser_to_recover_once(local, tmp_path, monkeypatch, client):
+    waiting = {**OK, "browser_runtime": {"status": "UNAVAILABLE"}}
+    calls = replies(monkeypatch, tmp_path, client, *([DOWN] * 17 + [waiting] * 25), OK)
+    assert updater.wait_ready(tmp_path, client) == "READY"
+    assert local.now == 19 * 60 + 30 and len(calls) == 43
+    assert max(local.waits) == 30
+
+
+@pytest.mark.parametrize("response,minutes", [
+    (DOWN, 15),
+    ({**OK, "background_recovery": {"status": "RETRYING"}}, 15),
+    ({**OK, "browser_runtime": {"status": "NOT_CHECKED"}}, 25),
+    ({**OK, "browser_runtime": {"status": "UNAVAILABLE"}}, 25),
+])
+def test_browser_wait_cannot_slide_or_extend_a_service_outage(local, tmp_path, monkeypatch, response, minutes):
+    replies(monkeypatch, tmp_path, "codex", *([response] * 60))
+    assert updater.wait_ready(tmp_path, "codex") == "RETRYABLE"
+    assert local.now == minutes * 60
+
+
+def test_browser_recovery_respects_caller_deadline_and_owner_pause(local, tmp_path, monkeypatch):
+    waiting = {**OK, "browser_runtime": {"status": "UNAVAILABLE"}}
+    calls = replies(monkeypatch, tmp_path, "codex", waiting, waiting, OK)
+    assert updater.wait_ready(tmp_path, "codex", budget=5) == "RETRYABLE"
+    assert calls == [5, 3] and local.now == 5
+    calls = replies(monkeypatch, tmp_path, "codex", *([waiting] * 36), {"status": "NEEDS_USER"}, OK)
+    assert updater.wait_ready(tmp_path, "codex") == "NEEDS_USER"
+    assert len(calls) == 37
+
+
+def test_loss_of_running_worker_restores_service_limit(local, tmp_path, monkeypatch):
+    waiting = {**OK, "browser_runtime": {"status": "UNAVAILABLE"}}
+    calls = replies(monkeypatch, tmp_path, "claude", waiting, *([DOWN] * 32), OK)
+    assert updater.wait_ready(tmp_path, "claude") == "RETRYABLE"
+    assert local.now == 900 and len(calls) == 33
+
+
+def test_late_browser_start_cannot_reopen_the_wait(local, tmp_path, monkeypatch):
+    def late(skill, timeout):
+        local.now = 900
+        return "BROWSER_STARTING"
+
+    monkeypatch.setattr(updater, "readiness", late)
+    assert updater.wait_ready(tmp_path, "codex") == "RETRYABLE"
+    assert not local.waits
+
+
 @pytest.mark.parametrize("response,status,code", [
     (OK, "READY", 0),
     ({**OK, "status": "DENIED", "reason": "private fixture"}, "DENIED", 2),

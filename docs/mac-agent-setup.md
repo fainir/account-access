@@ -49,8 +49,10 @@ python3 -I scripts/build_signin_companion.py "$HOME/.local/bin/account-access-ag
 ```
 
 After a restart or outage, the updated agent instructions call the archive
-with `--wait-ready codex` or `--wait-ready claude`. This waits up to 15 minutes
-for the browser and recovery worker. It prints only a status and
+with `--wait-ready codex` or `--wait-ready claude`. The service gets up to 15
+minutes to respond. If the worker is running and only its browser is still
+starting, the same check can wait up to 25 minutes total. A denial or a
+request for owner confirmation ends the wait. It prints only a status and
 `verified_now: false`. It cannot start a login. Continue on `READY` by checking
 the approved sites. If an earlier task exists, follow that same task.
 Keep the archive in place while the agents reference it.

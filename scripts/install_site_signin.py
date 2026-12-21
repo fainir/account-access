@@ -87,15 +87,21 @@ def readiness(skill, timeout):
         return "UNAVAILABLE"
     if browser.get("status") not in ("READY", "NOT_CHECKED", "UNAVAILABLE"):
         return "UNAVAILABLE"
-    if worker["status"] == "RETRYING" or browser["status"] != "READY":
+    if worker["status"] == "RETRYING":
         return "STARTING"
+    if browser["status"] != "READY":
+        return "BROWSER_STARTING"
     return "READY"
 
 
-def wait_ready(home, client, *, budget=15 * 60):
+def wait_ready(home, client, *, budget=None):
     """Handle a cold Mac boot without assuming a queued task or asking for a new setup."""
     skill = home / CLIENTS[client] / "skills/account-access"
-    deadline = time.monotonic() + budget
+    # A running worker can answer while its offline browser probe is still
+    # recovering. Both limits are fixed at entry. Never extend a caller's limit.
+    service_limit = time.monotonic() + (15 * 60 if budget is None else budget)
+    browser_limit = service_limit + (10 * 60 if budget is None else 0)
+    deadline = service_limit
     delay = 2
     while (remaining := deadline - time.monotonic()) > 0:
         try:
@@ -104,11 +110,15 @@ def wait_ready(home, client, *, budget=15 * 60):
             result = "STARTING"
         except (OSError, ValueError, KeyError, BadZipFile):
             return "UNAVAILABLE"
-        if result == "READY" and time.monotonic() >= deadline:
-            return "RETRYABLE"
-        if result != "STARTING":
+        if result not in ("READY", "STARTING", "BROWSER_STARTING"):
             return result
-        time.sleep(min(delay, max(0, deadline - time.monotonic())))
+        now = time.monotonic()
+        if now >= deadline:
+            return "RETRYABLE"
+        if result == "READY":
+            return result
+        deadline = browser_limit if result == "BROWSER_STARTING" else service_limit
+        time.sleep(min(delay, max(0, deadline - now)))
         delay = min(delay * 2, 30)
     return "RETRYABLE"
 

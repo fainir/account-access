@@ -21,3 +21,21 @@ All 488 focused cases passed in three groups. The two first-setup cases run in t
 - 375 cases covered password selection and import, checked mailboxes, Gmail, Harel, phone recovery, authenticator import, browser sessions, installation and agent repair.
 
 These tests use isolated accounts and controlled delivery. No personal email, carrier message or real authenticator challenge was consumed. A required passkey remained a local device action. The [26-stage run](phone-recovery-137.md#local-release-checks) covered the same signed runtime source. The later offline agent update received the focused checks above.
+
+## December 21 on the installed Mac
+
+After the 03:19 restart, the [installed file check](../scripts/check_signin_upgrade.py) compared all 27,562 public entries against the pinned 137 manifest. The application link, strict application and broker signatures, and three service samples passed. The installed agent archive matched the preserved release.
+
+All 18 cases ran with the **installed interpreter, modules and browser** on a temporary home. They passed with one warning. The [import journey](../tests/test_verification_journey.py) exercised direct requests, a worker restart and both agent commands. [Harel](../tests/test_harel_agent_signin.py) used a checked test mailbox, then a paired SMS fixture, after session expiry. [Phone recovery](../tests/test_phone_recovery.py) covered interruption and cancellation. The [authenticator transfer](../tests/test_signin_authenticator_transfer.py) retained the pending task. The [Gmail and presence checks](../tests/test_multifactor.py) verified session reuse and stopping for a required confirmation. No personal factors were used.
+
+## Slow browser recovery
+
+Before the change, 553 controlled cases covering import, account selection, Gmail, Harel, SMS, authenticator and recovery passed. They did not cover the delay observed on this boot. After the fix, all 80 focused checks passed, including [first setup](../tests/test_signin_first_run.py), [both clients](../tests/test_signin_companion.py), [offline browser recovery](../tests/test_browser_health.py), the new delay cases and required passkey presence.
+
+One broker launch served the whole test. The old Codex helper waited from 03:22 to 03:37, then returned `RETRYABLE`. The service was answering and its worker was running while its browser was still unavailable. By 03:38:52 Claude Code reported `READY`, about 20 minutes after the reboot. Codex independently reported ready. No one had to intervene.
+
+Both clients listed only Betterloop as eligible for live sign-in. Codex started one status check at 03:39. Claude Code resumed the same ID and received `COMPLETED`, `authenticated_during_task: true` and `verified_now: false`. This confirmed session reuse during that request. It did not exercise a fresh password or real second factor. No Harel status grant or linked Lemon Squeezy authenticator was available.
+
+The [helper](../scripts/install_site_signin.py) now allows up to 25 minutes total when a running worker is waiting for its browser. Service outages retain the original 15-minute limit. An explicit shorter limit, denied request or owner challenge still stops the wait. It only reads service health. Startup speed itself is unchanged.
+
+Five [new regression cases](../tests/test_agent_readiness.py) failed against the old helper. All 27 startup tests and independent deadline checks passed with the fix. A simulated 19½-minute startup also passed in the packaged helper for both clients. At 03:43 both clients returned `READY` through the updated installed archive and reported the same single eligible site. The installed and release copies matched. Of ten archived files, only the startup command changed. The previous copy is retained for rollback. This did not change the signed app, credentials or permissions. The next real cold start has not been timed with the new helper.
