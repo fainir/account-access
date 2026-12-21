@@ -22,9 +22,9 @@ Avoid starting the older preview. It can replace the connection your agents use.
 
 **New to Account Access?** The [public download](https://github.com/fainir/account-access/releases/tag/v0.7.4)
 is the 0.7.4 preview. The protected 0.8.0 release for Apple silicon and macOS
-14 or later is still in testing. The [first installer for build 137](qa/first-install-137.md)
-is separate from the [update for existing installations](qa/phone-recovery-137.md#installed-build-137).
-The new installer is private pending release checks.
+14 or later is still in testing. Apple notarized the [build 137 installer for new Macs](qa/first-install-137.md#notarized-delivery).
+The [update for existing installations](qa/phone-recovery-137.md#installed-build-137) is a separate package.
+The first installer remains private pending installation and repair on a clean Mac.
 Each website needs a reviewed connector.
 Importing an unsupported login does not enable it.
 

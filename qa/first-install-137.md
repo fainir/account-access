@@ -1,6 +1,6 @@
 # Account Access 0.8.0 for a new Mac
 
-December 20, 2026. Private Apple silicon installer for macOS 14 or later. The [signed 136 to 137 update](phone-recovery-137.md#installed-build-137) is already installed on this Mac. The first installer has its own Apple review. Never run it on the existing installation.
+December 21, 2026. Apple accepted the private first installer for Apple silicon and macOS 14 or later. The [136 to 137 update](phone-recovery-137.md#installed-build-137) is already installed on this Mac. Keep it in place.
 
 ## Package
 
@@ -26,4 +26,23 @@ This exercised the packaged program in an empty folder on this Mac. It did not r
 
 The [native review](../scripts/PublisherReview.swift) for build 137 is separate from the app, the updater and the 136 first installer. The [tests](../tests/test_first_install_137.py) reject their approvals, a changed file and a second submission. The offline command is `.venv/bin/python -E -B -s -m scripts.review_first_installer --build 137`.
 
-After publisher approval, use the existing `fresh-notary-137` state to check and finalize the same submission. Verify the final package with `.venv/bin/python -E -B -s -u -m scripts.check_clean_install --notarized-137`. Keep the signed delivery and its corresponding source together outside the checkout. Actual clean-system registration, repair and public release remain separate from the disposable exercise.
+The publisher approved the 137 first installer. Apple returned **Accepted** with status code zero for the existing 289,615,775-byte signed upload. The upload receipt, job ID, filename and SHA-256 in the Apple log matched. One ticket was attached to a copy. No repeat signing or submission was needed.
+
+## Notarized delivery
+
+The 289,618,258-byte package and matching 219,117,936-byte source archive are together in `release-137/first-install-137` outside the disposable checkout. The delivery passed the Developer ID Installer check, ticket validation, uncached Gatekeeper assessment and one-component Installer selection. An independent check confirmed the Apple job, signature, delivery bytes and corresponding source. The source reader verified 867 materials and the notices.
+
+| Private file | SHA-256 |
+|---|---|
+| `Account-Access-0.8.0-build137-Mac-arm64.pkg` | `1e108006a52deaece002f1eecc4ce1658dba7d607fe520f18f7b5cb7347a92f8` |
+| `account-access-bitwarden-2026.10.0-corresponding-source.tar.gz` | `8d31c19571b032bfd557716b4b7c124f6a4624b917eca25cda359944c1fe2753` |
+
+The local run passed 325 installer and notarization tests. One inert Installer fixture skipped because macOS returned no volumes for it. The actual package passed selection. Lint and local CI input checks passed. No public download was changed.
+
+## Signed package exercise
+
+On December 21, the `--notarized-137` check compared the complete expanded package to the reviewed input, including its scripts, links, modes and manifest. The first attempt stopped during repair at `install_image.py:653`. The immediate names in the temporary extracted program folder no longer matched the manifest. The check stopped before inspecting the repair target. It did not identify the changed name or its cause.
+
+A second run used the same stapled bytes and unchanged [exercise](../scripts/check_clean_install.py) in a new private folder. A read-only observer counted the public filenames. From completed extraction through repair, all 11 top-level entries matched. The final public image check passed. One synthetic Chrome import and one setup supported eight sign-ins through both clients, including email, SMS and authenticator verification. The four queued requests kept their IDs through repair. Two worker restarts and revocation passed. The first mismatch did not recur. Keep the strict check in place for clean-system testing.
+
+On the existing Mac after restart, both installed clients reached `READY`. Their read-only discovery agreed on Betterloop. No live MFA or additional personal account was used. A real clean-system Installer transaction and public download remain outside this exercise.
