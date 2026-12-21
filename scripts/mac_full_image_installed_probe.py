@@ -86,9 +86,9 @@ EXACT_INPUTS = {
     'macos/source-fragments/BrokerRepairInstalledAdapter.swift.inc': '78bf44ef76b136733f2b21b53879872915582d463d1a12a1ef6a5fe2c8402dca',
     'macos/source-fragments/CompletedComponentPredecessor.swift.inc': '2e97d615fdc64d38996134d1d6ea05e6e2679b002fabbe3ff10f68ca5f471fd4',
     'macos/source-fragments/FullImageInstalledAdapter.swift.inc': '0b66200d82a8239a41bdeadb6b1be336f6644c32032aa45bbdf8d45257a732ab',
-    'macos/source-fragments/RuntimeUpgradeInstalledAdapter.swift.inc': 'b65659fa12df61a12ac032785aed73f8f4ea3102b79c84dfc64842fca67b968a',
+    'macos/source-fragments/RuntimeUpgradeInstalledAdapter.swift.inc': '17a9ad0244ee78c8a2e4ff0d380947aea016335536c4af2ac4ead304a58e39d1',
 }
-COMPOSED_SHA256 = 'a8312278afa0ee477a167e56ca110fc665af1ac09442c11d14c4a0ed148d4486'
+COMPOSED_SHA256 = '299fcd2162fde73c4a9829ff5e9fa39c5ae4447ee4f1c5af1cc4883ebf5d7335'
 GUARD_ENV = "ACCOUNT_ACCESS_FULL_IMAGE_PROBE_GUARD"
 DISPATCHER = b'''import Foundation
 import Darwin

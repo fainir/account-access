@@ -47,6 +47,7 @@ def read_public_input(root: Path, name: str) -> bytes:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", required=True, type=Path)
+    parser.add_argument("--public-image", type=Path, help="Also verify an expanded public TargetImage as the invoking user")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--resume", action="store_true",
                         help="reuse an exact-source native compile in this output directory")
@@ -119,7 +120,10 @@ def main() -> None:
         (output / "compile.stdout").write_bytes(result.stdout)
         (output / "compile.stderr").write_bytes(result.stderr)
         require(result.returncode == 0 and not result.stderr, "native_direct_probe_compile_failed")
-    executed = subprocess.run([str(binary), str(data)], cwd=ROOT, stdin=subprocess.DEVNULL,
+    command = [str(binary), str(data)]
+    if args.public_image:
+        command.append(str(args.public_image.absolute()))
+    executed = subprocess.run(command, cwd=ROOT, stdin=subprocess.DEVNULL,
         capture_output=True, timeout=600)
     (output / "run.stdout").write_bytes(executed.stdout)
     (output / "run.stderr").write_bytes(executed.stderr)
@@ -134,6 +138,7 @@ def main() -> None:
         "installed_reads": False, "service_actions": False, "production_ready": False}, "native_report_mismatch")
     require(all(digest((ROOT / name).read_bytes()) == value for name, value in pins.items()), "source_changed_during_compile")
     summary = {"status": "PASSED", "native": report, "source_sha256": pins,
+        "public_image_checked": args.public_image is not None,
         "public_inputs_sha256": {name: digest(raw) for name, raw in raws.items()},
         "installed_reads": False, "service_actions": False, "production_ready": False}
     (output / "result.json").write_text(json.dumps(summary, sort_keys=True, indent=2) + "\n")

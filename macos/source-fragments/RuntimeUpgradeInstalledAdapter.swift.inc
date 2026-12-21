@@ -159,6 +159,26 @@ extension ComponentController {
         let tree = try runtimeDeltaPayloadTree(source)
         _ = try InstallerPayloadIO.verify(payload, tree: tree, owner: 0)
     }
+    // Staging can take several minutes. Verify the current route from the
+    // pinned image and require it to still name the directory we copied from.
+    // Checking only the old descriptor would also accept a detached tree.
+    static func recheckRuntimeDeltaPayload(_ payload: Int32, image: Int32,
+                                           tree: InstallerPayloadTree, owner: uid_t) throws {
+        let held = try InstallerPayloadIO.check(payload, owner: owner, directory: true)
+        func reopen() throws -> Int32 {
+            let fd = try InstallerPayloadIO.walkDirectory(InstallerPayloadManifest.support, from: image, owner: owner)
+            var info = stat()
+            guard fstat(fd, &info) == 0, InstallerPayloadIO.same(held, info) else {
+                Darwin.close(fd)
+                throw InstallerPayloadFailure.changed
+            }
+            return fd
+        }
+        let current = try reopen()
+        defer { Darwin.close(current) }
+        _ = try InstallerPayloadIO.verify(current, tree: tree, owner: owner)
+        Darwin.close(try reopen())
+    }
     private static func runtimeDeltaSignatures(_ source: RuntimeUpgradeSource, root: String) throws {
         guard let owner = source.newPeers["owner"] else { throw FullImageFailure.source }
         try ComponentUpdateIdentity.verifyStatic(path: root + "/owner.app", peer: owner, designated: nil)
@@ -620,7 +640,9 @@ extension ComponentController {
                 guard let predecessorProof, rechecked.sha256 == predecessorProof.sha256 else { throw FullImageFailure.predecessor }
             }
             checkpoint(.preparationPayload)
-            if source.directRuntimeDelta { try verifyRuntimeDeltaPayload(payload, source: source) }
+            if source.directRuntimeDelta {
+                try recheckRuntimeDeltaPayload(payload, image: image, tree: runtimeDeltaPayloadTree(source), owner: 0)
+            }
             else { _ = try InstallerPayloadIO.verifyImage(image, manifest: source.after, owner: 0) }
             // This journal is closed before its parent is renamed. Reopen below
             // qualifies the final canonical route rather than adopting the old

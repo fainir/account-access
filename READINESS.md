@@ -115,7 +115,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D85 | Separate phone and authenticator setup from individual website enrollment | Mac Automatic sign-in and Android | verified | [AppKit checks and test delivery](qa/automatic-setup-138.md). The optional Android test and account pairing have separate states. Serves F4/F12. | |
 | D86 | Keep authenticator approval bound to the login reviewed during setup | Owner transfer | verified | [Review and transfer](qa/automatic-setup-138.md) abort on a changed or forgotten login, including batch updates. Serves F5/F12. | |
 | D87 | Use an approved standard website from a password import without a custom connector | Mac setup and both agents | verified | [Owner HTTP import and agent journeys](qa/automatic-setup-138.md) exercised the fixed forms, restart, expiry, session reuse, missing setup, revocation and an anonymous account page. Serves F12. | |
-| D88 | Deliver the revised Mac setup | Mac 137 to 138 | owner | [Corrected package notarized and verified](qa/automatic-setup-138.md#corrected-installer). The app is closed and the 137 baseline matched. Verify PackageKit, restart, both agents and installed journeys. Serves F4/F5/F12. | 45 |
+| D88 | Deliver the revised Mac setup | Mac 137 to 138 | building (Codex) | [Package check and installed tests](qa/automatic-setup-138.md#rechecking-the-package-files). Build 137 is intact. Verify the replacement updater, PackageKit success, restart and both agents. Serves F4/F5/F12. | |
 
 ## Gates
 
@@ -189,7 +189,7 @@ First Android identity approval received on 31 October: the owner selected “Fi
 42. Done December 21. The publisher signed the update from 137 to 138. [Apple accepted it](qa/automatic-setup-138.md#notarized-update). The delivered copy passed signature, ticket and Gatekeeper checks.
 43. Completed both local approvals for the original package. The first refusal required closing the owner app. The second refusal concerned the installation history. Do not rerun that package.
 44. Done December 21. The publisher approved the [corrected updater](qa/automatic-setup-138.md#corrected-installer). Apple accepted it and Gatekeeper verified the delivered file.
-45. Install only **Account-Access-0.8.0-build-138-recovery-from-137.pkg**. Leave Account Access closed and save work before restarting. No new app signing, export or mailbox setup.
+45. Completed December 21. The owner authorized the [recovery package](qa/automatic-setup-138.md#rechecking-the-package-files). It stopped before switching builds. Retain the previous records and do not run this package again.
 
 40. Done December 21. The owner approved **Sign Phone Update**. Both signatures and the [signed files](qa/android-upgrade-137.md#signed-update) passed independent checks. No upload, fee, new identity, physical installation or personal setup. This closes the signing request and supersedes the withdrawn file request (39).
 
@@ -219,7 +219,7 @@ Apple accepted the [138 update](qa/automatic-setup-138.md#notarized-update), [13
 
 ## Next run
 
-D88 uses `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. Use only [the corrected package](qa/automatic-setup-138.md#corrected-installer) after notarization and `baseline-137.txt`. Confirm PackageKit history and the helper completion status for this scripts-only installer. It has no separate payload receipt. Run `scripts.check_signin_upgrade` with `--target 138 --after` and the three original values once restarted. Check both launchers and run temporary tests with the installed runtime. Keep PR3 in draft. No duplicate signing, install or GitHub Actions.
+D88 uses `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. The previous Installer monitor was removed after refusal. Verify the new updater against [the rechecked public image](qa/automatic-setup-138.md#rechecking-the-package-files) and preserve `baseline-137.txt`. Only after PackageKit success and a different boot, run `scripts.check_signin_upgrade` with `--target 138 --after` and the three original values. Check both launchers and run isolated installed tests. Keep PR3 in draft. No duplicate signing, install or GitHub Actions.
 
 F1 is complete. Preserve the original [137 release](qa/first-install-137.md#notarized-delivery). The startup archive now recognizes 136, 137 and 138. No repeated owner request or personal monitoring.
 
@@ -231,22 +231,13 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-21 - Apple accepted the [corrected Mac update](qa/automatic-setup-138.md#corrected-installer). All 802 checks passed and the closed-app preflight matched. Verify the installed service and both agents after restart.
-
+- 2026-12-21 - [The last update stopped before replacing 137](qa/automatic-setup-138.md#rechecking-the-package-files). The revised file check passed on the expanded package. The installed browser, worker restart, both launchers and all 15 SMS recovery checks passed with synthetic accounts.
 - 2026-12-21 - [SMS and authenticator reuse](qa/agent-startup-137.md#sms-and-authenticator-after-one-setup) passed on build 137. Two agents, four fresh test sign-ins, one setup. No private challenge was retried.
-
 - 2026-12-21 - [Android update signed](qa/android-upgrade-137.md#signed-update). Both release files passed the independent publisher and content checks. An agent completed a browser sign-in through Android Messaging on the signed emulator build. No further signing action is needed.
-
 - 2026-12-21 - [Phone upgrade](qa/android-upgrade-137.md) verified with saved source and one pairing. No old APK is needed from the owner. Both agents confirmed one live Betterloop task. [Sixteen fixture sign-ins](qa/android-upgrade-137.md#live-mac-check) and the [signing rehearsal](qa/android-upgrade-137.md#signing-preparation) passed.
-
 - 2026-12-21 - [Phone restart and installed checks](qa/phone-restart-137.md) passed with test accounts. The prior Mac support directory identifier changed. Independent verification matched every public entry against the signed 137 image. No personal setup was repeated.
-
 - 2026-12-21 - [All 26 local stages passed](qa/agent-startup-137.md#full-local-release-checks). Both updated agents confirmed one live Betterloop session. [One setup and eight fresh test logins](qa/agent-startup-137.md#one-setup-and-eight-fresh-sign-ins) passed after a controlled delay of nearly 20 minutes. Real MFA and clean system registration remain open.
-
 - 2026-12-21 - [Verified the saved delivery](qa/first-install-137.md#verification-from-the-delivery-folder) and both extractions. After a slow restart, the agents confirmed one Betterloop session. [Fixed and installed the startup wait](qa/agent-startup-137.md#slow-browser-recovery) without changing the signed application.
-
 - 2026-12-21 - [Apple accepted the 137 first installer](qa/first-install-137.md#notarized-delivery). Preserved it with its source outside the checkout. [Eight controlled sign-ins and repair](qa/first-install-137.md#signed-package-exercise) passed on rerun. The first temporary-folder mismatch remains unexplained.
-
 - 2026-12-20 - [Updated both agents](qa/agent-startup-137.md) and confirmed one live Betterloop session. 488 focused checks passed. The [new 137 first installer](qa/first-install-137.md#empty-target) passed eight controlled sign-ins and repair. New-Mac signing and real MFA remain open.
-
 - 2026-12-17 - [Fixed SMS recovery](qa/phone-recovery-137.md) after offline startup, a temporary network change or a busy port. All 162 focused tests passed. Installed 136 remains unchanged.

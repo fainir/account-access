@@ -152,9 +152,65 @@ import Darwin
         try refuses { _ = try observe() }
         return checks
     }
+    private static func payloadRecheckTests() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let support = url.appendingPathComponent("Library/Application Support/Account Access")
+        let nested = support.appendingPathComponent("nested")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(at: url) }
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let image = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        try require(image >= 0)
+        defer { Darwin.close(image) }
+        let owner = getuid()
+        let held = try InstallerPayloadIO.walkDirectory(InstallerPayloadManifest.support, from: image, owner: owner)
+        defer { Darwin.close(held) }
+        let input = openat(held, "nested", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        try require(input >= 0)
+        defer { Darwin.close(input) }
+        let bytes = Data("test".utf8)
+        _ = try ComponentFiles.writeExclusive(input, "item", data: bytes, owner: owner, mode: 0o600)
+        let file = InstallerPayloadNode(kind: "file", mode: 0o600, size: Int64(bytes.count),
+                                        sha256: FullImageJSON.hash(bytes), target: nil)
+        let folder = InstallerPayloadNode(kind: "directory", mode: 0o700, size: nil, sha256: nil, target: nil)
+        let tree = InstallerPayloadTree(nodes: ["": folder, "nested": folder, "nested/item": file],
+                                        children: ["": ["nested"], "nested": ["item"]])
+        func recheck() throws {
+            try ComponentController.recheckRuntimeDeltaPayload(held, image: image, tree: tree, owner: owner)
+        }
+        func rejectsChange() throws {
+            do { try recheck() } catch InstallerPayloadFailure.changed { return }
+            throw FullImageFailure.source
+        }
+        _ = try InstallerPayloadIO.verify(held, tree: tree, owner: owner)
+        try recheck()
+        try FullImagePublicStager.copyFile(from: input, name: "item", to: image, slot: "staged",
+                                           node: file, owner: owner, group: getgid())
+        try recheck()
+        let item = nested.appendingPathComponent("item")
+        try Data("edit".utf8).write(to: item)
+        try rejectsChange()
+        try bytes.write(to: item)
+        try recheck()
+        _ = try ComponentFiles.writeExclusive(input, "extra", data: bytes, owner: owner, mode: 0o600)
+        try rejectsChange()
+        try require(unlinkat(input, "extra", 0) == 0)
+        try recheck()
+        // The previous descriptor alone still verifies after a replacement.
+        let moved = url.appendingPathComponent("detached")
+        try FileManager.default.moveItem(at: support, to: moved)
+        try FileManager.default.copyItem(at: moved, to: support)
+        _ = try InstallerPayloadIO.verify(held, tree: tree, owner: owner)
+        try rejectsChange()
+    }
     static func main() {
         do {
-            guard CommandLine.arguments.count == 2 else { throw FullImageFailure.source }
+            guard (2...3).contains(CommandLine.arguments.count), getuid() != 0, getuid() == geteuid() else {
+                throw FullImageFailure.source
+            }
+            try payloadRecheckTests()
             // Runtime 95 already published root:wheel descendants. A later
             // root:admin support directory must not change their expected GID.
             for unit in PublicTreeUnit.directRuntimeDeltaCases {
@@ -198,6 +254,18 @@ import Darwin
                 before: source.before, after: source.after, oldPeers: source.oldPeers,
                 newPeers: source.newPeers, units: source.units, changed: source.changed)
             let payloadTree = try ComponentController.runtimeDeltaPayloadTree(runtimeSource)
+            if CommandLine.arguments.count == 3 {
+                let path = CommandLine.arguments[2]
+                try require(URL(fileURLWithPath: path).lastPathComponent == "TargetImage")
+                let image = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+                try require(image >= 0)
+                defer { Darwin.close(image) }
+                let held = try InstallerPayloadIO.walkDirectory(InstallerPayloadManifest.support, from: image, owner: getuid())
+                defer { Darwin.close(held) }
+                _ = try InstallerPayloadIO.verify(held, tree: payloadTree, owner: getuid())
+                _ = try InstallerPayloadIO.verify(held, tree: payloadTree, owner: getuid())
+                try ComponentController.recheckRuntimeDeltaPayload(held, image: image, tree: payloadTree, owner: getuid())
+            }
             let expectedOwnerBundle = Set(source.after.trees[InstallerPayloadManifest.support]!.nodes.keys.filter {
                 $0 == "owner.app" || $0.hasPrefix("owner.app/")
             })

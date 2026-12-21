@@ -87,9 +87,9 @@ case ["--installer-136-to-137"]:
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_136_TO_137"
 case ["--installer-137-to-138"]:
-    review.messageText = "Sign the corrected installer for build 138?"
+    review.messageText = "Sign the build 138 installer with the new file check?"
     review.informativeText = """
-    The first installer stopped when the Mac's program folder changed. This updater verifies all earlier installation records and the signed files before accepting that change. The app itself is unchanged.
+    The last update stopped while checking the files it had staged. This installer reopens the package folder, confirms its identity and checks the files again before updating your Mac. The app itself is unchanged.
 
     Sign the 137 to 138 updater and installer for team WBULD6N4NQ and submit only the program files to Apple for notarization. This costs $0 and does not install or publish the update.
     """
