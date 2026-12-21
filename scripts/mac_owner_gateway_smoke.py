@@ -54,6 +54,8 @@ NATIVE_CHECKS = {
     "closed_vault_enrollment_refused", "vault_enrollment_not_forwarded_to_legacy_backend",
     "prepared_client_rejects_invalid_enrollment_body",
     "saved_login_export_requires_owner_authorization", "saved_login_forget_is_explicit_restricted_action",
+    "standard_site_requires_owner_setup", "standard_site_rejects_extra_authority_and_unsafe_origins",
+    "unused_standard_site_removal_requires_owner_consent", "unused_standard_site_removal_rejects_other_accounts_or_extra_fields",
     "saved_login_routes_require_exact_account_handle",
     "bitwarden_connect_requires_setup_and_bounded_budget",
     "bitwarden_connect_rejects_invalid_scope_credentials_and_numeric_consent",

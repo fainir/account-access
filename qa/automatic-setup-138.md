@@ -28,4 +28,10 @@ All 45 [website and refusal tests](../tests/test_standard_site.py) including the
 
 All 74 [native interface checks](../macos/Tests/OwnerScreenChecks.swift) passed using controlled data. The [setup screen](automatic-setup-138/automatic-methods.png) separates the phone, authenticator and agent steps. The [authenticator guide](automatic-setup-138/authenticator-setup.png) precedes the file picker. [Add a website](automatic-setup-138/standard-signin.png) supports a limited set of script-free forms. It grants no access by itself.
 
+## Delivery
+
+The Mac app and helper were built from [the reviewed source](https://github.com/fainir/account-access/commit/ddc6b21392bc4ce9bb1e86eb75a06d4459df4c8a). Both executables contain arm64 and x86_64 slices. The embedded wheel matched the project and the development app passed strict local signature checks. All 84 focused release tests passed, including refusal of a previous build's approval and an incomplete agent test run.
+
+The [publisher](../scripts/build_signin_update_image.py) checks the exact 137 dependency image and requires the packaged browser, restart, phone recovery and standard website journeys before showing a native review. It cannot approve an installer with that decision.
+
 The signed 137 installation is unchanged. A publisher signature, notarized update and installation are still required to deliver the revised Mac screens.

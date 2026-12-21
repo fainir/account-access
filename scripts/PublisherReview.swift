@@ -48,6 +48,17 @@ case ["--app-137"]:
     """
     action = "Sign Build 137"
     response = "APPROVED_ACCOUNT_ACCESS_137"
+case ["--app-138"]:
+    review.messageText = "Sign Account Access build 138?"
+    review.informativeText = """
+    Sign the Mac app and its background helper with your existing Developer ID for team WBULD6N4NQ.
+
+    This build separates phone pairing and authenticator transfer from website setup. Two agents used approved test logins after a restart. Carrier SMS and personal authenticator sign-in still need first setup.
+
+    Signing costs $0. This step leaves your installed app and accounts unchanged. It does not submit an installer to Apple or publish anything.
+    """
+    action = "Sign Build 138"
+    response = "APPROVED_ACCOUNT_ACCESS_138"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """

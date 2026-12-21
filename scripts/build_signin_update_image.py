@@ -54,6 +54,10 @@ def candidate(build):
         return Candidate('7d7e3536599708bc025753e5e7a3ac06c1461825',
                          '27d7fa4c6b17294aad09ed961b441e093759f22c0b596d8fa9542e6302afdde9',
                          '411d9290624bab257fc9b37af217460ed517cc153f2ee40f098d7d1e969ae0c5')
+    if build == 138:
+        return Candidate('ddc6b21392bc4ce9bb1e86eb75a06d4459df4c8a',
+                         'df52c2525ca303378631fedb6cafaa0fe5d796df89d2a58d471c8a2f80a4f7e2',
+                         'fb81f99872b654f4b5d8f9db7fa8a5515080e8e2532370c15bc24a7b3d08aeda')
     raise ValueError('unknown_signin_build')
 
 # Load the test decorator separately. No development package directory is on
@@ -106,7 +110,7 @@ def checked_app(app, build=132):
             and info.get('AccountAccessSystemInstallationRequired') is True
             and info.get('AccountAccessWheelSHA256') == expected.wheel == sha(wheel),
             'unbound_signin_app')
-    if build in {136, 137}:
+    if build in {136, 137, 138}:
         require(verify_program(ROOT, wheel) == expected.wheel, 'unexpected_program_changes')
     command(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', app])
     for name in ('AccountAccess', 'AccountAccessBackground'):
@@ -189,7 +193,41 @@ sys.exit(status)
     print('Passed all 15 packaged SMS recovery, isolation and guided setup checks.', flush=True)
 
 
+def check_standard_sites(payload, scratch):
+    """Confirm both clients use the packaged runtime after one owner import."""
+    import pytest
+
+    home = scratch / 'standard-home'
+    home.mkdir(mode=0o700)
+    runtime = payload / 'runtime'
+    program = """
+from pathlib import Path
+import sys, account_access, playwright
+runtime, tests, deps = map(Path, sys.argv[1:])
+assert __debug__ and Path(sys.executable).resolve().is_relative_to(runtime)
+sys.path.extend([str(deps), str(tests), str(tests.parent)])
+import pytest
+status = pytest.main(['-q', '-p', 'no:cacheprovider', '-c', '/dev/null', '--import-mode=importlib',
+                      str(tests / 'test_standard_site.py'), str(tests / 'test_standard_site_journey.py')])
+for name, module in list(sys.modules.items()):
+    if name.split('.')[0] in ('account_access', 'playwright') and getattr(module, '__file__', None):
+        assert Path(module.__file__).resolve().is_relative_to(runtime)
+sys.exit(status)
+"""
+    result = command([runtime / 'bin/python', '-I', '-B', '-c', program, runtime, ROOT / 'tests',
+                      Path(pytest.__file__).resolve().parents[1]], cwd=home, timeout=480,
+                     env={'HOME': str(home), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
+                          'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
+    summary = result.stdout.splitlines()
+    require(summary and re.fullmatch(rb'45 passed in [0-9.]+s(?: \([0-9:]+\))?', summary[-1]),
+            'incomplete_standard_site_checks')
+    print('Passed 45 packaged setup, sign-in and refusal checks with temporary accounts.', flush=True)
+
+
 def dependency_image(build, reuse_baseline):
+    if build == 138:
+        require(not reuse_baseline, 'unexpected_runtime_baseline')
+        return ROOT / 'dist/agent-signin-release137/publisher/target-image', RELEASE137
     if reuse_baseline:
         require(build == 137, 'unexpected_runtime_baseline')
         return ROOT / 'dist/agent-signin-release136/publisher/target-image', RELEASE136
@@ -223,6 +261,8 @@ def prepare(scratch, donor, source_app, build=132):
 def review_window(*, installer=False, build=132, installer_plan=None):
     """Accept only the explicit build-specific button from this checkout."""
     candidate(build)
+    if installer and build == 138:
+        raise ValueError('unqualified_signin_installer')
     if installer and build in {136, 137}:
         release = RELEASE137 if build == 137 else RELEASE136
         require(installer_plan is not None and installer_plan.resolve(strict=True) == installer_plan
@@ -236,7 +276,7 @@ def review_window(*, installer=False, build=132, installer_plan=None):
         predecessor = 136 if build == 137 else 130
         options.append(f'--installer-{predecessor}-to-{build}')
         expected = f'APPROVED_INSTALLER_{predecessor}_TO_{build}\n'.encode('ascii')
-    elif build in {136, 137}:
+    elif build in {136, 137, 138}:
         options.append(f'--app-{build}')
     return native_decision(options, expected)
 
@@ -277,7 +317,7 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
                           sorted((payload / 'wheels').glob('*.whl')), 'arm64', command, development=False)
     require(audit['publisher_signatures_verified'] is True, 'publisher_audit_failed')
     raw = manifest(image, '0.8.0', 'arm64')
-    baseline = RELEASE136 if build == 137 else RELEASE130
+    baseline = RELEASE137 if build == 138 else RELEASE136 if build == 137 else RELEASE130
     report = dict(status='TARGET_IMAGE_QUALIFIED', owner_app_build=build, source_image_build=int(baseline.number),
                   base_manifest_sha256=baseline.after, dependency_manifest_sha256=dependency.after,
                   manifest_sha256=hashlib.sha256(raw).hexdigest(), builder_commit=revision,
@@ -292,7 +332,7 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--build', type=int, choices=(132, 136, 137), default=132)
+    parser.add_argument('--build', type=int, choices=(132, 136, 137, 138), default=132)
     parser.add_argument('--sign', action='store_true', help='publisher only, requires local confirmation')
     parser.add_argument('--review-window', action='store_true', help='show the publisher a native approval dialog')
     parser.add_argument('--reuse-baseline', action='store_true',
@@ -302,7 +342,7 @@ def main():
         parser.error('--reuse-baseline requires build 137')
     if args.review_window and not args.sign:
         parser.error('--review-window requires --sign')
-    if args.build in {136, 137} and args.sign and not args.review_window:
+    if args.build in {136, 137, 138} and args.sign and not args.review_window:
         parser.error(f'build {args.build} signing requires --review-window')
     require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_required')
     expected = candidate(args.build)
@@ -316,20 +356,27 @@ def main():
         checked_app(source_app)
     else:
         checked_app(source_app, args.build)
-    if args.build == 137:
+    if args.build == 138:
+        installed = ROOT / 'dist/agent-signin-release137/publisher'
+        checked_image(installed / 'target-image', installed / 'target-manifest.json', RELEASE137.after)
+    elif args.build == 137:
         installed = ROOT / 'dist/agent-signin-release136/publisher'
         checked_image(installed / 'target-image', installed / 'target-manifest.json', RELEASE136.after)
     else:
         checked_image(previous / 'base-image', previous / 'base-manifest.json', RELEASE130.after)
     donor, dependency = dependency_image(args.build, args.reuse_baseline)
-    if not args.reuse_baseline:
+    if not args.reuse_baseline and args.build != 138:
         checked_image(donor, donor.parent / 'target-manifest.json', dependency.after)
     print(f'Verified the predecessor and build {dependency.number} dependency image.', flush=True)
     sources = ['account_access', 'macos', 'tests/test_verification_journey.py']
-    if args.build == 137:
+    if args.build in {137, 138}:
         sources.extend(['tests/conftest.py', 'tests/test_phone_recovery.py', 'tests/test_harel_sms_setup.py',
                         'tests/test_harel_setup.py', 'tests/test_harel_protocol.py',
                         'tests/test_direct_sms_transport.py', 'tests/test_identity_contact_login.py'])
+    if args.build == 138:
+        sources.extend(['tests/test_standard_site.py', 'tests/test_standard_site_journey.py',
+                        'tests/test_authenticator_import.py', 'tests/test_signin_restart.py',
+                        'scripts/install_site_signin.py'])
     require(subprocess.run(['git', 'diff', '--quiet', expected.program, '--', *sources], cwd=ROOT).returncode == 0,
             'unexpected_program_changes')
     with tempfile.TemporaryDirectory(dir=output) as temporary:
@@ -338,8 +385,10 @@ def main():
         tested = manifest(image, '0.8.0', 'arm64') if args.sign else None
         print('Checking the packaged browser and sign-in methods.', flush=True)
         check_runtime(image / SUPPORT, scratch)
-        if args.build == 137:
+        if args.build in {137, 138}:
             check_recovery(image / SUPPORT, scratch)
+        if args.build == 138:
+            check_standard_sites(image / SUPPORT, scratch)
         if not args.sign:
             return
         destination = output / 'publisher'
