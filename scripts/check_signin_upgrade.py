@@ -98,6 +98,16 @@ def check_service(_label, argv):
     return result
 
 
+def check_owner_closed():
+    # Match the updater's requireOwnerClosed() before requesting authorization.
+    # Ask ps for executable paths only. The protected broker stays running.
+    paths = checked(['/bin/ps', '-axww', '-o', 'comm='], timeout=30).splitlines()
+    require(any(path.startswith(b'/') for path in paths), 'process_list_unavailable')
+    for app in (probe.BASE / 'owner.app', probe.APP):
+        require(os.fsencode(app / 'Contents/MacOS/AccountAccess') not in paths,
+                'Quit Account Access before installing the update. Leave its background service running.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('package', type=Path)
@@ -120,6 +130,8 @@ def main():
         check_restart(args.after, boot, identities)
     probe.verify_live_service(check_service, 'installed-broker')
     require(root_identities(probe.BASE, probe.APP, roots, 0) == identities, 'installation_roots_replaced')
+    if not after:
+        check_owner_closed()
     print(f'Build {build} public image and signatures matched. The expected broker is running.')
     if after:
         print('A different boot session was observed. Confirm Installer completion separately.')

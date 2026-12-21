@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import json
+import os
 import plistlib
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,6 +10,26 @@ from uuid import uuid4
 import pytest
 
 from scripts import check_signin_upgrade as check
+
+
+@pytest.mark.parametrize('root', [check.probe.BASE / 'owner.app', check.probe.APP])
+def test_preflight_stops_if_the_owner_app_is_still_running(monkeypatch, root):
+    def process_list(argv, *, timeout):
+        assert argv == ['/bin/ps', '-axww', '-o', 'comm=']
+        return b'/sbin/launchd\n' + os.fsencode(root / 'Contents/MacOS/AccountAccess') + b'\n'
+
+    monkeypatch.setattr(check, 'checked', process_list)
+    with pytest.raises(ValueError, match='Quit Account Access'):
+        check.check_owner_closed()
+
+
+def test_preflight_accepts_the_broker_and_refuses_an_empty_process_list(monkeypatch):
+    processes = os.fsencode(check.probe.BASE / 'bin/AccountAccess-broker') + b'\n'
+    monkeypatch.setattr(check, 'checked', lambda *args, **kwargs: processes)
+    check.check_owner_closed()
+    processes = b''
+    with pytest.raises(ValueError, match='process_list_unavailable'):
+        check.check_owner_closed()
 
 
 def test_automatic_setup_uses_only_the_137_predecessor():
