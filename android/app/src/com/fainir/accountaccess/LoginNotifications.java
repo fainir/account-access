@@ -9,10 +9,24 @@ import java.security.MessageDigest;
 import java.util.regex.Pattern;
 
 public final class LoginNotifications extends NotificationListenerService {
+ // Android can keep the grant and preferences across process death. Neither
+ // proves the notification service is bound in the current process.
+ private static volatile LoginNotifications active;
+ private static final java.util.Set<Runnable> observers=new java.util.HashSet<>();
+ static boolean connected(){return active!=null;}
+ static void observe(Runnable observer){observers.add(observer);}
+ static void removeObserver(Runnable observer){observers.remove(observer);}
+ private void connected(boolean ready){
+  if(!ready&&active!=this)return;
+  active=ready?this:null;
+  getSharedPreferences("settings",0).edit().putBoolean("listener_ready",ready).apply();
+  for(Runnable observer:new java.util.ArrayList<>(observers))observer.run();
+ }
  void status(String value){getSharedPreferences("settings",0).edit().putString("last_status",value).apply();}
  static String hex(byte[] bytes){StringBuilder s=new StringBuilder();for(byte b:bytes)s.append(String.format("%02x",b&255));return s.toString();}
- @Override public void onListenerConnected(){getSharedPreferences("settings",0).edit().putBoolean("listener_ready",true).apply();}
- @Override public void onListenerDisconnected(){getSharedPreferences("settings",0).edit().putBoolean("listener_ready",false).apply();}
+ @Override public void onListenerConnected(){connected(true);}
+ @Override public void onListenerDisconnected(){connected(false);}
+ @Override public void onDestroy(){connected(false);super.onDestroy();}
  @Override public void onNotificationPosted(StatusBarNotification notification){
   // Unrelated notifications must not replace the last login delivery status.
   if(!notification.getPackageName().equals(getSharedPreferences("settings",0).getString("sms_package","")))return;

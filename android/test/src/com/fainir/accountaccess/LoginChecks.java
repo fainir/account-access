@@ -103,7 +103,10 @@ public final class LoginChecks extends Instrumentation {
    try(java.io.InputStream stream=new java.io.FileInputStream(path)){byte[] data=new byte[4096];int n;while((n=stream.read(data))>0)bytes.write(data,0,n);}
    String raw=new String(bytes.toByteArray(),"UTF-8");JSONObject expected=new JSONObject(raw);
    PhoneCodeDeliveryChecks.run(expected);
-   Pairing.save(context,raw);JSONObject restored=Pairing.load(context);
+   boolean reuse="manual".equals(args.getString("delivery_mode","notification"));
+   if(!reuse)Pairing.save(context,raw);
+   JSONObject restored=Pairing.load(context);
+   if(restored==null)throw new Exception("Saved phone pairing missing after restart");
    if(!expected.getString("token").equals(restored.getString("token")))throw new Exception("Keystore round-trip failed");
    if(context.getSharedPreferences("link",0).getString("payload","").contains(expected.getString("token")))throw new Exception("Plaintext pairing persisted");
    JSONObject invalid=new JSONObject(raw);invalid.put("url","https://8.8.8.8/v1/login-code/"+expected.getString("source"));
@@ -112,20 +115,30 @@ public final class LoginChecks extends Instrumentation {
    context.startActivity(new android.content.Intent(context,MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
    waitForIdleSync();
    Thread.sleep(500);
-   context.getSharedPreferences("settings",0).edit().putString("sms_package",getContext().getPackageName()).remove("last_delivery").remove("last_status").putBoolean("listener_ready",false).commit();
+   if(reuse&&!getContext().getPackageName().equals(context.getSharedPreferences("settings",0).getString("sms_package","")))
+    throw new Exception("SMS app selection did not survive restart");
+   android.content.SharedPreferences.Editor setup=context.getSharedPreferences("settings",0).edit();
+   if(!reuse)setup.putString("sms_package",getContext().getPackageName());
+   setup.remove("last_delivery").remove("last_status").commit();
    Bundle prepared=new Bundle();prepared.putString("phase","PAIRING_AND_FILTER_READY");sendStatus(1,prepared);
-   long readyDeadline=System.currentTimeMillis()+8000;while(System.currentTimeMillis()<readyDeadline&&!context.getSharedPreferences("settings",0).getBoolean("listener_ready",false))Thread.sleep(100);
-   if(!context.getSharedPreferences("settings",0).getBoolean("listener_ready",false))throw new Exception("Listener did not connect after instrumentation setup");
+   long readyDeadline=android.os.SystemClock.elapsedRealtime()+15000;
+   while(android.os.SystemClock.elapsedRealtime()<readyDeadline&&!LoginNotifications.connected())Thread.sleep(100);
+   if(!LoginNotifications.connected())throw new Exception("Listener did not connect after instrumentation setup");
    Bundle notificationReady=new Bundle();notificationReady.putString("phase","NOTIFICATION_READY");sendStatus(1,notificationReady);
    if(associationBlocked){
+    // Prove the notification was refused before trying the manual path.
+    android.content.SharedPreferences prefs=context.getSharedPreferences("settings",0);
+    long blockedDeadline=android.os.SystemClock.elapsedRealtime()+8000;
+    while(android.os.SystemClock.elapsedRealtime()<blockedDeadline &&
+      !"computer_permission_required".equals(prefs.getString("last_status","")))Thread.sleep(100);
+    if(!"computer_permission_required".equals(prefs.getString("last_status","")) ||
+      prefs.getLong("last_delivery",0)!=0)throw new Exception("Unassociated notification did not stop safely");
+    if(!prefs.edit().remove("last_status").commit())throw new Exception("Unable to reset test status");
     String manualCode=args.getString("login_code","");
     enterManualCode(manualCode);
     long manualDeadline=System.currentTimeMillis()+5000;while(System.currentTimeMillis()<manualDeadline && !"computer_permission_required".equals(context.getSharedPreferences("settings",0).getString("last_status","")))Thread.sleep(50);
     if(!"computer_permission_required".equals(context.getSharedPreferences("settings",0).getString("last_status","")) || context.getSharedPreferences("settings",0).getLong("last_delivery",0)!=0)throw new Exception("Manual code escaped without Android's computer association");
     for(Object value:context.getSharedPreferences("settings",0).getAll().values())if(value instanceof String && ((String)value).contains(manualCode))throw new Exception("Manual login code was persisted");
-    long blockedDeadline=System.currentTimeMillis()+8000;
-    while(System.currentTimeMillis()<blockedDeadline && !"computer_permission_required".equals(context.getSharedPreferences("settings",0).getString("last_status","")))Thread.sleep(100);
-    if(!"computer_permission_required".equals(context.getSharedPreferences("settings",0).getString("last_status","")) || context.getSharedPreferences("settings",0).getLong("last_delivery",0)!=0)throw new Exception("Unassociated notification did not stop safely");
     java.io.ByteArrayOutputStream noiseBytes=new java.io.ByteArrayOutputStream();
     android.os.ParcelFileDescriptor noise=getUiAutomation().executeShellCommand("cmd notification post -v -t 'Unrelated test notification' account-access-unrelated-fixture 'No login code in this notification'");
     try(java.io.InputStream stream=new android.os.ParcelFileDescriptor.AutoCloseInputStream(noise)){

@@ -7,9 +7,11 @@ Android's notification-access permission grants broader access than the app's ow
 ## Setup
 
 1. Install the signed **development preview APK** from the release. It is not a Play Store distribution or a validated production phone release.
-2. In the build-121 Mac candidate, open **Verification → Set up Android phone**. Enter the exact sender number or contact name shown in the phone notification, then choose **Save sender and pair Android**. This connection test is available before connecting a website. For an existing website-specific Android source, select that source and choose **Pair Android phone**.
-3. Open the phone companion and scan that QR. Camera permission is requested for this scan. Paste pairing is also available.
-4. On Android 11–14, enable **login notification access** in the Android system screen for automatic delivery. Both devices must stay on the same private Wi-Fi, and the SMS app must display the matching notification. On Android 15 and newer, the owner can enter a code manually in the companion if Android hides it from notifications; this manual path still requires pairing and Android's computer association.
+2. In Account Access on your Mac, open **Verification → Set up Android phone**. Enter the exact sender number or contact name shown in the phone notification, then choose **Save sender and pair Android**. This connection test is available before connecting a website. For an existing website-specific Android source, select that source and choose **Pair Android phone**.
+3. Open the phone companion and scan that QR. Camera permission is requested for this scan. You can also paste the pairing text from your Mac. After saving it, follow the step shown on the phone.
+4. On Android 11 to 14, choose **Allow login notification access** and enable **Account Access login codes** in Android Settings. On Android 15 and later, confirm the computer first as described below. Keep both devices on the same private Wi-Fi. The SMS app must show the matching notification for automatic delivery.
+
+After an app restart, **Reconnecting to Android** means the phone still has its pairing. Wait for **Notifications connected** before the next sign-in. This confirms Android is listening. Use the Mac's message test to verify delivery. A message sent while disconnected may be missed. If Android hides the code, you can use the manual field for the current login after confirming the computer.
 
 On Android 15 and newer, keep the updated Mac app's pairing screen open and turn
 on Bluetooth on both devices. After scanning, choose **Connect computer with
@@ -78,20 +80,16 @@ freshness, certificate and private-network restrictions. Screen-off, Data Saver,
 reconnect and carrier delivery must still pass on the physical phone; declaring
 these permissions is not that acceptance.
 
-The hosted emulator workflow also checks a normal Android update from two
+The separate hosted emulator fixture checks a normal Android update from two
 successive APK versions signed by one disposable test certificate. It must
 decrypt the same fictional pairing after the update and reapplication, preserve
 the stored ciphertext and SMS preferences, and keep the app UID. The harness
 refuses physical or ambiguous ADB targets before installing or removing apps.
 This does not establish physical-phone pairing or a publisher-signed update.
 
-`scripts/android_journey.py` installs the app and instrumentation on a running emulator, exercises Keystore storage, posts an actual Android notification, and verifies HTTPS delivery plus a real browser verification form. Its identities, message and website are synthetic. The CI workflow runs this separately from the Python regression suite. The [Android emulator journey passed on 14 October 2026](https://github.com/fainir/account-access/actions/runs/38543728385). A passing emulator check does not establish carrier delivery or physical-device reliability.
+[Local emulator QA](../qa/phone-restart-137.md) uses development builds, synthetic notifications and a test website. Android 11 verifies automatic sign-in again after the phone app restarts. Android 15 verifies that neither path can send a code without a computer association. See the [test setup](../qa/README.md) for the required disposable devices.
 
-After that journey passes, CI retains the exact preview APK and a JSON record of
-its source revision, run, size and SHA-256 for seven days. These two files support
-physical-phone acceptance of the tested binary. The signing keystore and test
-instrumentation APK are excluded from the artifact. The preview uses a development
-signing identity and is not an upgrade-stable production distribution.
+Keep the preview and instrumentation builds local. They use a disposable test identity and cannot update a publisher-signed phone app.
 
 ## Publisher signing candidate
 
