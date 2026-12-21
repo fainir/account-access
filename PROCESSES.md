@@ -4,11 +4,11 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 ## Strategy
 
-- Diagnosis: Apple accepted the first installer and the update for build 137. Both agents recovered after restart on the existing Mac. The last live task confirmed the Betterloop session. No approved live site is ready for automatic MFA.
+- Diagnosis: Apple accepted the first installer and the update for build 137. Both agents recovered after restart on the existing Mac. Both clients confirmed one live Betterloop session. One setup handled eight fresh sign-ins with test accounts. No approved live site is ready for automatic MFA.
 - Guiding policy: Preserve the installed service and reuse existing grants. Keep release approval separate from personal enrollment.
 - Coherent actions: Preserve the working installation and grants. Keep clean-install distribution separate from private enrollment and verify each method only with its approved source.
 - Feasible because: All 27,562 public entries recovered from the installed program matched the pinned 136 manifest. Use that program as the sole dependency image for 137 recovery. No additional macOS installation or external drive is needed.
-- Next objective: Preserve the [notarized first installer and matching source](qa/first-install-137.md#verification-from-the-delivery-folder). When a clean Mac is available, verify system registration and repair there. Preserve the [working agents](qa/agent-startup-137.md#slow-browser-recovery) and existing grants on this Mac.
+- Next objective: Preserve the [notarized first installer and matching source](qa/first-install-137.md#verification-from-the-delivery-folder). When a clean Mac is available, verify system registration and repair there. Preserve the [working agents](qa/agent-startup-137.md#installed-agents-after-the-update) and existing grants on this Mac.
 - Review by: 2026-12-23
 
 - For F10, [Apple’s packaging guide](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution) calls for a Developer ID Installer signature and notarization of the outer package. Reuse the checked 136 image and bind the publisher decision to the exact first-install package.
@@ -42,9 +42,9 @@ READINESS.md defines completion. This file assigns the work and its runners.
 
 | ID | Process | When | Runner | How (where the steps live) | Done when | Last run | Health |
 |---|---|---|---|---|---|---|---|
-| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/agent-startup-137.md#slow-browser-recovery) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-21 | ok |
+| P1 | Verify automatic sign-in after setup | on a connector change or requested sign-in | session | READINESS.md and [agent acceptance](qa/agent-startup-137.md#installed-agents-after-the-update) | Both agents reuse the approved setup. No request for test enrollment or duplicate login. | 2026-12-21 | ok |
 | P2 | Review and fix isolated setup safety before release | on source candidate | agent | readiness/harel-final-review.md and READINESS.md | Concrete findings fixed and exact release inputs identified | 2026-12-20 | ok |
-| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh, [agent checks](qa/agent-startup-137.md#december-21-on-the-installed-mac) and [release checks](qa/phone-recovery-137.md#guided-sms-setup) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-21 | ok |
+| P3 | Run and read local qualification | on source change | session | scripts/ci-local.sh, [installed agents](qa/agent-startup-137.md#installed-agents-after-the-update) and [release checks](qa/agent-startup-137.md#full-local-release-checks) | Use a clean commit and the matched full Chromium and headless shell for Playwright. Verify the wheel, app and both clients with a replacement worker. Require a green full local run before merging. Keep GitHub Actions off. | 2026-12-21 | ok |
 | P4 | Deliver and accept the installed candidate | on changed qualified installation or service outage | session | [136 to 137 update](qa/phone-recovery-137.md#signed-update-from-build-136), [first installer](qa/first-install-137.md#verification-from-the-delivery-folder) and [installed acceptance](qa/phone-recovery-137.md#installed-build-137) | Check the existing signed target, apply and reverse all planned changes on a private copy, then verify the notarized update, restart, application link, service and both agents on the installed Mac. Check that the native app shows saved accounts after the worker is ready. | 2026-12-21 | ok |
 | P5 | Review workflow and remove recurring friction | weekly sun | session | ~/.agents/skills/learn/SKILL.md | ledger/workspace refreshed and one evidence-backed process kept or improved | 2026-12-20 | ok |
 
@@ -62,7 +62,7 @@ Coordinator owns ledgers/git. The original build128 installation follow-up was d
 
 ## Changes (last 10)
 
-- 2026-12-21 - P1/P4 - Distinguish [browser recovery](qa/agent-startup-137.md#slow-browser-recovery) from a stopped service. Exercise the packaged helper with the observed delay and the signed installation with one permitted task.
+- 2026-12-21 - P1/P4 - Distinguish [browser recovery](qa/agent-startup-137.md#slow-browser-recovery) from a stopped service. Verify that both agents [wait for the browser before submitting a sign-in](qa/agent-startup-137.md#one-setup-and-eight-fresh-sign-ins). Use one authorized live task for both clients.
 
 - 2026-12-21 - P4 - Match Apple's existing job to the signed upload, then verify the stapled copy in its final location. Preserve the [installer and matching source](qa/first-install-137.md#notarized-delivery) together outside the disposable checkout.
 

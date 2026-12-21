@@ -39,3 +39,23 @@ Both clients listed only Betterloop as eligible for live sign-in. Codex started 
 The [helper](../scripts/install_site_signin.py) now allows up to 25 minutes total when a running worker is waiting for its browser. Service outages retain the original 15-minute limit. An explicit shorter limit, denied request or owner challenge still stops the wait. It only reads service health. Startup speed itself is unchanged.
 
 Five [new regression cases](../tests/test_agent_readiness.py) failed against the old helper. All 27 startup tests and independent deadline checks passed with the fix. A simulated 19½-minute startup also passed in the packaged helper for both clients. At 03:43 both clients returned `READY` through the updated installed archive and reported the same single eligible site. The installed and release copies matched. Of ten archived files, only the startup command changed. The previous copy is retained for rollback. This did not change the signed app, credentials or permissions. The next real cold start has not been timed with the new helper.
+
+## Installed agents after the update
+
+On December 21 at 03:48, the updated archive matched the saved delivery. All 15 public file and configuration checks passed for Codex and Claude Code. One broker launch had survived since boot. Both clients listed only Betterloop for live use.
+
+Codex ran one live status check from outside the checkout. The saved Betterloop session was authenticated in 12.6 seconds. Claude Code resumed that same completed task and reported `verified_now: false`. It made no second sign-in. This confirmed session reuse only. The checked mailbox has no Harel grant, no physical SMS relay was available and no authenticator was linked for the paused Lemon Squeezy challenge. No private challenge or permission changed.
+
+### One setup and eight fresh sign-ins
+
+The [first setup test](../tests/test_signin_first_run.py) ran with the installed 137 runtime and browsers in a temporary home. The two installed readiness commands started together after the synthetic Chrome import and verification setup. The test broker kept its worker running and delayed its first offline browser check for 19 minutes 30 seconds of elapsed time. The Mac stayed up.
+
+Both clients passed the old 15-minute limit and reported `READY` after 1,196.7 seconds. All 84 requests during the wait were reads of the account list. No sign-in began during recovery. Each client then signed in once at each of four test sites using password alone, email, SMS and authenticator. The test expired the sessions between rounds. All eight logins passed without another setup and revocation blocked further access. A required passkey confirmation still needs the device owner.
+
+## Full local release checks
+
+On December 21, the [local release suite](../scripts/ci-local.sh) ran from 03:49 to 04:33 on [cf93822](https://github.com/fainir/account-access/commit/cf938222c1539581f72ea626215ce9ae0162214d). All 26 stages passed and GitHub returned success for `local-ci`. Python reported 5,695 passed, five skipped and zero failed. The dependency audit covered third-party packages. The local app itself is outside that audit. No GitHub Actions ran.
+
+Both Mac architectures passed type checking. The run covered the wheel, 70 native UI checks, 87 gateway checks, 49 desktop channel checks, 18 browser bridge checks, 26 mailbox callbacks, launch and reopen, and three source checks. The controlled native screens show [setup progress](agent-startup-137/automatic-progress.png), [verification methods](agent-startup-137/automatic-methods.png), [Harel email](agent-startup-137/harel-setup.png) and [SMS](agent-startup-137/harel-sms.png).
+
+Two skipped cases passed separately. The [Android SDK test](../tests/test_android_release.py) used a temporary signing identity and the [manifest test](../tests/test_install_manifest.py) ran on a temporary case-sensitive volume. The other three required an archived build 76 plan, a disposable hosted Mac runner or a target volume for an inert test package. The installed browser passed its offline check. macOS Installer offered the boot volume and selected the expected component for the [real signed package](first-install-137.md#notarized-delivery). No installation transaction ran on this occupied Mac. Clean system registration, physical SMS delivery and personal MFA remain unverified.
