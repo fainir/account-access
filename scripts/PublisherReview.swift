@@ -10,6 +10,15 @@ let review = NSAlert()
 let action: String
 let response: String
 switch Array(CommandLine.arguments.dropFirst()) {
+case ["--phone-3"]:
+    review.messageText = "Sign the Account Access phone update?"
+    review.informativeText = """
+    Use your existing Android publisher identity on this Mac to sign two local files. The first recreates the October test build so the update can be checked. The second is the new phone app, version 0.8.1.
+
+    This costs $0. Nothing will be uploaded, published or installed. Your accounts and phone pairing stay unchanged.
+    """
+    action = "Sign Phone Update"
+    response = "APPROVED_PHONE_REFERENCE_2_AND_UPDATE_3"
 case []:
     review.messageText = "Sign Account Access build 132?"
     review.informativeText = """

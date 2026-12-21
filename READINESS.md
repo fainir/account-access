@@ -110,7 +110,8 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D80 | Wait through a cold boot when the worker is running before the browser is ready | Codex and Claude Code | verified | [Automatic recovery](qa/agent-startup-137.md#slow-browser-recovery) took about 20 minutes. With the installed helper, [both clients waited 19 minutes 57 seconds](qa/agent-startup-137.md#one-setup-and-eight-fresh-sign-ins) in a controlled run. They made no sign-in requests before readiness. Serves F1/F6/F12. | 2026-12-21 |
 | D81 | Reuse Android setup after a phone app restart and show the next step | Development phone builds and installed Mac runtime | verified | [Local emulator checks](qa/phone-restart-137.md) confirmed three Android 11 logins and both Android 15 refusals. [240 targeted checks](qa/phone-restart-137.md#regression-checks) passed, including the signed update fixture. The phone shows when Android reconnects. A message arriving during reconnection can still expire. Serves F4/F12. | 2026-12-21 |
 | D82 | Preserve setup when the Android app updates | Isolated Android 11 emulator | verified | [Three browser logins](qa/android-upgrade-137.md) across the October build, update and reapplication. The encrypted pairing survived. No owner file is needed. Serves F4/F12. | 2026-12-21 |
-| D83 | Prepare local signing with the existing identity from verified phone sources | Mac publisher | building (Codex) | Keep the approved signer, confirm the rebuilt private reference before signing the newer package and require an explicit native click. No upload or device install. Serves F4. | |
+| D83 | Prepare local signing with the existing identity from verified phone sources | Mac publisher | verified | [Signing preparation](qa/android-upgrade-137.md#signing-preparation) passed 31 tests, including an end-to-end rehearsal with an isolated signer. See D84 for real signing. Serves F4. | 2026-12-21 |
+| D84 | Sign and check the reconstructed private reference and phone update | Mac publisher | owner | [Local review](qa/android-upgrade-137.md#signing-preparation) requires one new signing decision for the two files. Keep both packages local. Serves F4. | |
 
 ## Gates
 
@@ -192,7 +193,7 @@ First Android identity approval received on 31 October: the owner selected “Fi
 
 ## Release testing
 
-39. Withdrawn. No previous phone package is needed from the owner. D82 uses the retained source of the October emulator test. The production signing identity remains unchanged.
+40. In Account Access Publisher, click **Sign Phone Update** to authorize two local signatures with the existing Android identity. The tool recreates the October reference before checking the update. No upload, fee, installation, old installer, new key or personal setup. Verify both packages in release-137/android-phone-3 after signing. This replaces the withdrawn file request (39).
 38. Done on December 21. The publisher approved the [first installer for new Macs](qa/first-install-137.md#publisher). Apple accepted the single existing submission. No further signing, submission, publication or installation on the current Mac.
 
 37. Done on December 20. [Build 137 passed after reboot](qa/phone-recovery-137.md#after-restart). Both agents confirmed live session reuse. No repeat restart, installation or import is needed.
@@ -223,7 +224,7 @@ Keep [installed build 137](qa/phone-recovery-137.md#installed-build-137) and all
 
 F1 is complete. Keep the installed [agent update](qa/agent-startup-137.md) and the signed service. The first installer for new users is a separate package. Keep its release copy outside the disposable checkout. The D78 follow-up is closed.
 
-1. D77 through D82 are complete. Preserve the [notarized 137 delivery](qa/first-install-137.md#notarized-delivery) and matching source together in `release-137/first-install-137` outside the checkout. F10 requires an authorized clean Mac for actual system registration and repair. Keep distribution private.
+1. D77 through D83 are complete. Preserve the [notarized 137 delivery](qa/first-install-137.md#notarized-delivery) and matching source together in `release-137/first-install-137` outside the checkout. F10 requires an authorized clean Mac for actual system registration and repair. Keep distribution private.
 2. The user wants only initial setup. Use the installed agent with an existing grant. Never open a personal setup screen or request a manual test to fill a coverage gap. Distinguish an active session from a fresh sign-in.
 3. Keep real email, SMS and authenticator checks open. Use existing authorized sources when available, in that order. Preserve the checked mailbox. Emulator results do not prove carrier delivery.
 4. Do not retry a paused challenge without a supported resolution. Preserve Lemon task `82250e562d9b8864541c3d2854885eee` / challenge `b68d7ac0307f278a37d06d8841ef30cb` and the paused Namecheap challenge.
@@ -231,7 +232,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-21 - [Phone upgrade](qa/android-upgrade-137.md) verified with saved source and one pairing. No old APK is needed from the owner. Both agents confirmed the same live Betterloop task.
+- 2026-12-21 - [Phone upgrade](qa/android-upgrade-137.md) verified with saved source and one pairing. No old APK is needed from the owner. Both agents confirmed one live Betterloop task. [Sixteen fixture sign-ins](qa/android-upgrade-137.md#live-mac-check) and the [signing rehearsal](qa/android-upgrade-137.md#signing-preparation) passed.
 
 - 2026-12-21 - [Phone restart and installed checks](qa/phone-restart-137.md) passed with test accounts. The prior Mac support directory identifier changed. Independent verification matched every public entry against the signed 137 image. No personal setup was repeated.
 

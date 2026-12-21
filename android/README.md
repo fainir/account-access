@@ -91,6 +91,16 @@ This does not establish physical-phone pairing or a publisher-signed update.
 
 Keep the preview and instrumentation builds local. They use a disposable test identity and cannot update a publisher-signed phone app.
 
+## Recover the private October reference
+
+The October phone build was tested locally. The [update rehearsal](../qa/android-upgrade-137.md) uses its saved source. No phone user needs to find an installer, repeat a password import or create a signing identity.
+
+For the publisher on this Mac, use the [existing identity update](../scripts/android_update_publisher.py) in a clean checkout. Run `python -m scripts.android_update_publisher "$release/android-phone-3"` from the project's virtual environment with `release` set to the existing private delivery directory outside the checkout. This checks the two source revisions and the public certificate. It cannot sign anything in this mode.
+
+Add `--review` in a local terminal only when preparing these two signatures. Cancel is the default. **Sign Phone Update** approves a reconstructed 0.8.0 reference and the 0.8.1 update. The Mac uses its existing Keychain entry locally. The tool checks the actual signer, verifies the signed reference before building the update and refuses to overwrite a prior attempt. Preserve any partial result for review.
+
+Keep `reconstructed-reference` private. It is a new build from the same source. Only `update/Account-Access-Phone.apk` is the new candidate. No upload, public distribution or installation is part of this action. For a previously distributed release use its actual signed APK with the ordinary update procedure.
+
 ## Publisher signing candidate
 
 For a first Android production identity, the agent can prepare

@@ -20,6 +20,14 @@ The first exercise passed. A second run stalled on the agent request with the em
 
 The final run reused the same four development packages on an empty emulator. Android reported version 0.8.1, code 3. The browser recorded three verifications and the agent completed its task after the upgrade. All 60 guard tests passed. Independent review approved the corrections.
 
+## Signing preparation
+
+The [local signer](../scripts/android_update_publisher.py) can recreate the private October reference using its recorded source and the existing publisher identity. The reference is a newly built comparison file. The tool checks the actual alias against the original public certificate before each signature and requires a clean, unchanged checkout across the [native review](../scripts/PublisherReview.swift). It verifies the signed reference before signing the update. There is no upload, installation, credential export or key creation.
+
+The preparation check passed on this Mac using the public certificate and saved revisions. The review window passed Swift type checking with warnings as errors. [The isolated SDK test](../tests/test_android_update_publisher.py) used an unrelated disposable identity and a simulated approval. All 31 publisher tests passed in 168.99 seconds, including certificate mismatch, cancellation, changed source and a second run against existing output. Independent review approved both the source and certificate checks.
+
+Only **Sign Phone Update** in Account Access Publisher can authorize the real signatures. Inspect both release files in the private delivery directory after completion. Verify the version codes, publisher, signed bytes and prior package link. Treat any partial output as incomplete. Do not repeat the first identity setup.
+
 ## Limits
 
 This exercise used no publisher key, real phone, carrier or private login messages. The [Android 15 refusal](phone-restart-137.md#android-15) and the gap while Android reconnects remain relevant. Public distribution, physical delivery, personal MFA and clean Mac system installation remain unverified.
