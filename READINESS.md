@@ -115,7 +115,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D85 | Separate phone and authenticator setup from individual website enrollment | Mac Automatic sign-in and Android | verified | [AppKit checks and test delivery](qa/automatic-setup-138.md). The optional Android test and account pairing have separate states. Serves F4/F12. | |
 | D86 | Keep authenticator approval bound to the login reviewed during setup | Owner transfer | verified | [Review and transfer](qa/automatic-setup-138.md) abort on a changed or forgotten login, including batch updates. Serves F5/F12. | |
 | D87 | Use an approved standard website from a password import without a custom connector | Mac setup and both agents | verified | [Owner HTTP import and agent journeys](qa/automatic-setup-138.md) exercised the fixed forms, restart, expiry, session reuse, missing setup, revocation and an anonymous account page. Serves F12. | |
-| D88 | Deliver the revised Mac setup | Mac 137 to 138 | building | [Signed target, installer and launcher tests](qa/automatic-setup-138.md#agent-update-and-installer-checks) passed. Both installed agents report READY on 137 with the new archive. Confirm the notarized package, then compare installed files, recovery and launcher status. Serves F4/F5/F12. | |
+| D88 | Deliver the revised Mac setup | Mac 137 to 138 | owner | [Apple accepted the update](qa/automatic-setup-138.md#notarized-update). Both agents passed startup checks on 137. The baseline matched the delivered package. Check 138 after installation and restart. Serves F4/F5/F12. | 43 |
 
 ## Gates
 
@@ -168,40 +168,29 @@ First Android identity approval received on 31 October: the owner selected “Fi
 6. Done - completed on 1 November: the owner replied “approve” to the staged question approving both complete 0.8.0 privacy/terms documents for the public release, $0. Their substantive text still matches the exact reviewed [privacy](https://github.com/fainir/account-access/blob/7903cafa50d1510dd56011e5450b48df415aca7a/docs/privacy.md) and [terms](https://github.com/fainir/account-access/blob/7903cafa50d1510dd56011e5450b48df415aca7a/docs/terms.md) revisions. Do not request this approval again for unchanged documents or supplied publisher/contact details. This is publisher approval, not an independent legal audit, Play upload or private/physical MFA acceptance. The Mac release remains a draft pending the recorded acceptance checks. [Evidence](qa/gates/publisher-approval-2026-11-01.md).
 7. Preserve the existing paused Namecheap challenge (`b56217f0353d484add171f6bc78b5239`). **Review sign-in help** only opens saved-connection/verification options; it cannot open or resolve the website device challenge. Do not ask the owner to use that page as a claimed fix, disable 2FA, or resubmit the paused operation. If Namecheap is chosen in action 5, review its unsupported device route before staging another real attempt; no credentials or private requests are authorized by that choice alone.
 8. Done - completed on 31 October: the owner approved macOS setup, and the native public-example export completed as a 78-byte owner-only file. The backed-up example was then forgotten and restored through normal import; both AI launchers retained their approved reads. [Installed data controls](qa/release121-2026-10-31/owner-data-controls.md). Do not request export consent or the same completed setup action again.
-
 9. Done - completed on 31 October: the owner approved the reviewed public SauceDemo connection repair in macOS. The actual native repair and both installed AI launcher reads completed, including after restart. Do not request this completed approval again.
-
 10. Done - Lemon Squeezy challenge review completed on 2 November: the owner reached its real authenticator prompt, then completed the existing code locally. Post-login destination/component/route are now observed without secret or private dashboard data. Do not request that completed manual sign-in/code again. Build 125 and its connector are installed and post-restart acceptance is complete (actions 11/12). Remaining Google Authenticator transfer is F5/action 18; the password/status grant is already saved. Manual Chrome MFA does not close F5. [Contract](qa/lemon-squeezy-2026-11-02/review.md).
-
 11. Done - completed on 2 November: after the owner reported failure, scoped logs identified the still-running owner GUI. Its actual Quit menu was used, process exit confirmed, and the same updater completed. Installed 124 public bytes and all eight original identities match; a full OS restart follows installation. Do not request that completed installation/approval again. Current worker startup is D18; no health/agent success is claimed. [Outcome](qa/release124-2026-11-02/owner-installed.log).
-
 12. Done - completed on 2 November: exact build 125 update completed at 20:07:27 and full kernel boot is 20:08:09. Installed public bytes, nine original metadata identities, new recovery namespace, actual worker/browser and four approved private/public reads through both installed launchers pass. No completed installation or Touch ID approval is requested again. A redundant later reapply refused safely; do not retry a completed predecessor update. [Actual acceptance](qa/release125-2026-11-02/acceptance.md).
-
 13. Done - completed on 3 November: the owner selected a local export. Native review showed four unsupported entries and zero selectable accounts, so no Lemon import was available. No import/apply, file Trash, credential inspection or new grant occurred. Reviewed Lemon HTTPS origins are already in the installed qualified catalog; do not broaden matching or assume the file contains a usable Lemon login. [Native review](qa/release125-2026-11-02/import-no-matches.jpg).
-
 14. Done - manual password handoff withdrawn on 3 November, without execution. The owner requires one import and reusable verification setup (F12); do not repeat the earlier native Lemon email/password request. No new credential, grant or authenticator enrollment occurred. [Candidate and limits](qa/one-time-setup-2026-11-03/notes.md).
-
 15. Done - the owner answered Google Authenticator in the in-app provider question on 3 November. Use its complete local transfer-export flow; do not ask which app again. No real QR, key or code was supplied or read. Native enrollment is staged only after matching signed delivery.
-
 16. Done - build 126 completed at 13:39:44 on 3 November and full Mac reboot at 13:40:40. Exact installed public bytes, ten preserved metadata identities, healthy worker/browser and all four approved reads through the two installed launchers pass. Do not ask for this completed installation/Touch ID again. [Actual proof](qa/one-time-setup-2026-11-03/acceptance.md).
-
 17. Done - owner confirmed native setup authorization and reported the final import did not work. A fresh native review of the same local export, with only Lemon selected and the same status-only permission, completed import. Native summary says Passwords imported; actual installed discovery now contains personal-lemonsqueezy with only status. No further export/import approval is needed. The initial website check timed out; D20 is now fixed on installed 127 and the saved task pauses for authenticator enrollment. Google Authenticator remains unenrolled; no private key/code/QR was read. [Current evidence](qa/one-time-setup-2026-11-03/native-enrollment-2026-11-04.md).
 
 18. Deferred by owner on 4 November: Google Authenticator transfer/action18 follows verified Chrome/password login, then Harel email, then Harel SMS. Stop requesting QR export/import for now. Preserve the exact existing Lemon task/challenge; do not resubmit it or read private keys/codes. The previous native picker is not evidence of enrollment.
-
 19. Done - the same reopened qualified update resumes 15:27:37 and completes 15:33:39 with UPDATED_GUI_UNVERIFIED/checkpointcomplete. Actual 127 public bytes,11 preserved metadata roots, healthy worker/browser and four approved reads through both launchers pass. No new owner request was sent during installation. Never reapply the completed126-to-127 updater.
-
 20. Done - physical restart observed completed on4November at21:46:58 local; acceptance failed in D29. Do not ask for that completed reboot again. Earlier deferred action was: save other work and restart the Mac (if native Installer is prompting, its Restart action is the intended surface) -> unblocks F1 full new 127 kernel-start acceptance. The observed 15:10:55 boot predates 127 installation. This separate physical action is recorded but not staged or requested while email-provider implementation takes priority; action 18 is also deferred. Verify current 127 files/metadata/health after boot; do not reinstall.
-
 21. Done - exact corrected128 installation completed on5November at09:09:31 local; new kernel boot is09:10:59. All14 selected public files/73 Python sources and12 prior metadata identities match; native setup, healthy worker/browser and both launchers' four approved private/public reads pass. Independent review passes. Never repeat installation, restart, Touch ID or old updater requests. [Actual installed acceptance](qa/ordered-verification-2026-11-04/installed128-acceptance.md).
 
 ## Release testing
 
 41. Done December 21. The publisher approved **Sign Build 138** after the packaged checks. [The signed app and helper passed verification](qa/automatic-setup-138.md#delivery).
-
-42. The 137 to 138 installer requires a separate **Sign and Submit to Apple** decision in the native publisher review. This sends the installer with program files to Apple at $0. It does not install or publish it.
+42. Done December 21. The publisher signed the update from 137 to 138. [Apple accepted it](qa/automatic-setup-138.md#notarized-update). The delivered copy passed signature, ticket and Gatekeeper checks.
+43. Install **Account-Access-0.8.0-build-138-update-from-137.pkg** in macOS Installer after saving work. Authorize locally and restart when prompted. Preserve the existing installation, credentials and grants. No repeat import.
 
 40. Done December 21. The owner approved **Sign Phone Update**. Both signatures and the [signed files](qa/android-upgrade-137.md#signed-update) passed independent checks. No upload, fee, new identity, physical installation or personal setup. This closes the signing request and supersedes the withdrawn file request (39).
+
 38. Done on December 21. The publisher approved the [first installer for new Macs](qa/first-install-137.md#publisher). Apple accepted the single existing submission. No further signing, submission, publication or installation on the current Mac.
 
 37. Done on December 20. [Build 137 passed after reboot](qa/phone-recovery-137.md#after-restart). Both agents confirmed live session reuse. No repeat restart, installation or import is needed.
@@ -224,13 +213,13 @@ The matching [upgrade](qa/release-136.md#same-mac-update) was rehearsed on a cop
 
 ## Waiting on third parties
 
-Apple accepted the [137 first installer](qa/first-install-137.md#notarized-delivery), [137 update](qa/phone-recovery-137.md#installed-build-137), [136 update](qa/release-136.md#notarized-installer) and [136 first installer](qa/first-install-136.md#signed-first-installer). No Apple job is pending.
+Apple accepted the [138 update](qa/automatic-setup-138.md#notarized-update), [137 first installer](qa/first-install-137.md#notarized-delivery), [137 update](qa/phone-recovery-137.md#installed-build-137), [136 update](qa/release-136.md#notarized-installer) and [136 first installer](qa/first-install-136.md#signed-first-installer). No Apple job is pending.
 
 ## Next run
 
-Keep [installed build 137](qa/phone-recovery-137.md#installed-build-137) and all grants. Keep PR3 in draft. No repeated requests, duplicate installs, personal monitoring or GitHub Actions.
+D88 uses `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. Use [the delivered package](qa/automatic-setup-138.md#notarized-update) and `baseline-137.txt`. Run `scripts.check_signin_upgrade` with `--target 138 --after` and the three original values once restarted. Check both launchers and run temporary tests with the installed runtime. Keep PR3 in draft. No duplicate signing, install or GitHub Actions.
 
-F1 is complete. Keep the installed [agent update](qa/agent-startup-137.md) and the signed service. The first installer for new users is a separate package. Keep its release copy outside the disposable checkout. The D78 follow-up is closed.
+F1 is complete. Preserve the original [137 release](qa/first-install-137.md#notarized-delivery). The startup archive now recognizes 136, 137 and 138. No repeated owner request or personal monitoring.
 
 1. D77 through D84 are complete. Preserve the [notarized 137 delivery](qa/first-install-137.md#notarized-delivery) and matching source together in `release-137/first-install-137` outside the checkout. F10 requires an authorized clean Mac for actual system registration and repair. Preserve both signed Android packages in `release-137/android-phone-3`. Keep distribution private.
 2. The user wants only initial setup. Use the installed agent with an existing grant. Never open a personal setup screen or request a manual test to fill a coverage gap. Distinguish an active session from a fresh sign-in.
@@ -240,7 +229,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-21 - [Build 138](qa/automatic-setup-138.md) passed controlled SMS, authenticator and both agent checks. The signed image passed. Both agents use the updated archive on 137. Android notification access was off when the Pixel was last connected. Personal MFA is still open.
+- 2026-12-21 - [Build 138](qa/automatic-setup-138.md#notarized-update) passed controlled SMS and authenticator checks. Apple accepted the updater. The agent archive is installed. Mac installation and personal MFA remain open.
 
 - 2026-12-21 - [SMS and authenticator reuse](qa/agent-startup-137.md#sms-and-authenticator-after-one-setup) passed on build 137. Two agents, four fresh test sign-ins, one setup. No private challenge was retried.
 
