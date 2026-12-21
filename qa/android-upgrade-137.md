@@ -47,6 +47,16 @@ Android accepted the signed 0.8.1 update in place. Installed APK bytes, version 
 
 Reapplying the same signed update preserved the pairing and notification access again. With the phone app in the background, a new agent task on the Mac opened a controlled website in the installed browser. The website issued one synthetic login SMS through the emulator modem. The Android Messaging notification reached the signed phone app. The Mac's HTTPS relay accepted it once, the website counted one completed SMS verification and the agent returned its permitted summary. This run used the installed Mac 137 runtime and service code with a temporary test home. No carrier, personal account or manual code entry was involved.
 
+## Physical phone installation
+
+December 21, 2026. After the owner connected the phone, the Mac found one authorized physical Android device over USB. No companion package was present. Android's signing and package tools checked the private update and its reference against the recorded publisher and versions before installation.
+
+The Pixel 10 (API 37) accepted 0.8.1, version code 3. The installed base APK digest matched the signed update and neither debug nor test-only flags were set. Android reported a successful launch of the main activity. A later check confirmed the process was running. The Mac app launched and its protected service returned READY.
+
+The phone reported Bluetooth LE and companion device support. Bluetooth was already on at the Mac and was enabled on the phone for pairing. The phone showed a direct Wi-Fi route to the Mac. This does not establish an application connection. Account Access notification access was off. No Android permission was granted by the installer.
+
+Neither agent has an approved Harel route. The [first Harel email setup](../docs/gmail-authenticator-and-sms.md#harel-with-a-checked-mailbox) precedes the [Harel SMS pairing](../docs/gmail-authenticator-and-sms.md#harel-with-sms). Use the Harel pairing directly to avoid replacing a separate test pairing. The original Lemon Squeezy task still reported a missing authenticator. No new live sign-in was submitted.
+
 ## Limits
 
-The [Android 15 refusal](phone-restart-137.md#android-15) and the gap while Android reconnects remain relevant. No personal messages or phone were used. Real Harel email and SMS do not have approved routes. Lemon Squeezy has no linked authenticator and Namecheap is paused at a device challenge. Carrier delivery, personal MFA, system installation and repair on a clean Mac, and public distribution remain unverified.
+The [Android 15 refusal](phone-restart-137.md#android-15) and the gap while Android reconnects remain relevant. The emulator sign-in used test data. The physical phone has passed installation and launch only. Real Harel email and SMS do not have approved routes. Lemon Squeezy has no linked authenticator and Namecheap is paused at a device challenge. Carrier delivery, personal MFA, system installation and repair on a clean Mac, and public distribution remain unverified.
