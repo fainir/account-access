@@ -1,6 +1,7 @@
 """Assemble an offline Mac first-install package with same-image retry recovery."""
 
 import argparse
+import ctypes
 import hashlib
 import json
 import os
@@ -252,6 +253,21 @@ def package_source_provenance(*, require_clean):
     return {"source_commit": raw_revision.decode("ascii"), "source_tree_clean": clean}
 
 
+def clone_file(source, destination):
+    """copyfile(3) with COPYFILE_CLONE: copy-on-write on APFS, a full copy elsewhere.
+
+    The image is about 760 MB and its private copy is never modified, so a Mac
+    with little free space should not need that much again to build a package.
+    """
+    copyfile = ctypes.CDLL(None, use_errno=True).copyfile
+    copyfile.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint32]
+    copyfile.restype = ctypes.c_int
+    if copyfile(os.fsencode(source), os.fsencode(destination), None, 1 << 24):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(destination))
+    return destination
+
+
 def package_image(args, root, scripts, manifest, output, version):
     """Unchanged protected same-image Installer envelope for either build route."""
     install_bytes = ImageManifest(manifest, hashlib.sha256(manifest).hexdigest()).required_space(copies=2)
@@ -360,7 +376,7 @@ def assemble_preassembled(args):
     with tempfile.TemporaryDirectory(prefix="account-access-preassembled-package-") as temporary:
         scratch = Path(temporary)
         root, scripts = scratch / "root", scratch / "scripts"
-        shutil.copytree(source, root, symlinks=True)
+        shutil.copytree(source, root, symlinks=True, copy_function=clone_file)
         command(["/bin/chmod", "-RN", str(root)])  # Private copy only, as in raw assembly.
         preassembled_inventory(root, manifest)
         payload, owner_app = root / BASE, root / CANONICAL_APP

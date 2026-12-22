@@ -213,6 +213,22 @@ def test_preassembled_source_or_manifest_changes_refuse_before_native_commands(t
     assert not calls and not args.output.exists()
 
 
+def test_private_image_copy_is_independent_and_keeps_modes_and_times(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_bytes(b"public program")
+    source.chmod(0o755)
+    package.os.utime(source, (1, 1))
+    assert package.clone_file(source, target) == target
+    assert target.read_bytes() == b"public program"
+    assert (target.stat().st_mode, target.stat().st_mtime) == (source.stat().st_mode, 1)
+    target.write_bytes(b"changed copy")
+    assert source.read_bytes() == b"public program"
+    with pytest.raises(FileExistsError):
+        package.clone_file(source, target)
+    with pytest.raises(FileNotFoundError):
+        package.clone_file(tmp_path / "missing", tmp_path / "other")
+
+
 @pytest.mark.parametrize("fault", ["copy", "source"])
 def test_preassembled_copy_and_late_source_drift_refuse_without_package_tools(tmp_path, monkeypatch, fault):
     args, peers, repin = fixture_image(tmp_path, monkeypatch)
