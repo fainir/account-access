@@ -119,7 +119,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D89 | Offer new Macs the same build that is installed here | Mac first installer | verified | [The 138 installer](qa/first-install-138.md#notarized-delivery) is signed and accepted by Apple. It matches all 27,576 entries of the signed image. The unsigned and signed packages each passed the [empty-target exercise](qa/first-install-138.md#empty-target-exercise) with eight test sign-ins and a repair. A clean Mac is tracked in F10. Serves F10. | 2026-12-22 |
 | D90 | Use a real account whose login uses both the connected mailbox and Google Authenticator | PyPI connector, native setup | owner | Of the real services in the [catalog](account_access/catalog.py), only [PyPI](docs/device-email-setup.md) uses email codes besides Harel, and only Harel uses SMS. One imported PyPI login can close the live part of F3 and F5. Lemon Squeezy covers F5 alone. A real SMS sign-in needs Harel or a new connector. Serves F3/F4/F5/F12. | |
 | D91 | Sign in to an ordinary public website from a password export without a custom connection | Password import, Mac screens and both agents | building (Claude) | [Two security reviews, the full local run on `1fa551f` and 120 checks in the packaged runtime](qa/website-signin-2026-12-22.md) passed. No real website has been signed in yet. That needs D92 and a website the owner chooses. Best way: bind each password to one address, find fields by meaning, never fill frames, prove the session ([sources](PRODUCT.md#decisions)). Serves F2/F5/F6/F12. | |
-| D92 | Deliver D91 and the live-connection freeze fix to the installed Mac | Mac 138 to 139 | building (Claude) | The direct update path used for 137 to 138 already accepts the changed settings file, and build 138 can read it after a rollback. Next: the owner signs the app, then the installer. Build 138 can stop answering on a page with a live connection. Serves F6/F12. | |
+| D92 | Deliver D91 and the live-connection freeze fix to the installed Mac | Mac 138 to 139 | owner | [The 139 update](qa/website-signin-2026-12-22.md#signed-139-update) is signed, accepted by Apple and checked against this Mac. Next: the owner installs it and restarts, then the agent runs the after-restart check with the saved `baseline-138.txt` in `release-139`. Build 138 can stop answering on a page with a live connection. Serves F6/F12. | |
 
 ## Gates
 
@@ -137,6 +137,8 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | Cost: recurring services and provider fees are documented with an owner-approved cap | verified | [PRODUCT.md](PRODUCT.md) keeps v1 local with no recurring cloud or SMS relay cost; later paid services require explicit approval. |
 
 ## Owner actions
+
+Install [the 139 update](qa/website-signin-2026-12-22.md#signed-139-update): it is open in Installer. It asks for the Mac password and ends with a restart.
 
 [Build 138 is installed](qa/automatic-setup-138.md#installed-build-138). The Chrome import, mailbox check and Pixel test pairing are saved. Use existing grants for routine sign-ins. Never repeat setup for a test.
 
@@ -223,6 +225,13 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 ## Next run
 
+**After the owner installs 139 and the Mac restarts** (D92), from this checkout:
+
+1. Run `.venv/bin/python -B -m scripts.check_signin_upgrade <release-139>/Account-Access-0.8.0-build-139-update-from-138.pkg --target 139 --after` with the three values in `release-139/baseline-138.txt`. `<release-139>` is next to `release-138` below. Read `kern.boottime` and the package's completed postinstall first.
+2. Run the helper with `--wait-ready codex` and `--wait-ready claude`, then one live Betterloop check with the saved session. Do not repeat a submission.
+3. Run the full local CI on the clean head. `1fa551f` passed all 28 stages. The installer step `3a4bd4d` has focused tests and native probes only.
+4. With a website the owner chooses, import its row and let one agent sign in (D91). Then build the 139 installer for new Macs (F10).
+
 D88 and D89 are complete. Preserve the [notarized 138 first installer](qa/first-install-138.md#notarized-delivery) and its source in `release-138/first-install-138` outside the checkout. Preserve the [signed update](qa/automatic-setup-138.md#signed-update-with-the-new-file-check), baseline and source in `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. The Mac runs build 138. The installation follow-up is deleted. No reinstall or repeat approval. Keep PR3 in draft.
 
 F1 is complete. Preserve the original [137 release](qa/first-install-137.md#notarized-delivery). The startup archive now recognizes 136, 137 and 138. No repeated owner request or personal monitoring.
@@ -235,7 +244,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-22 - [Sign-in to ordinary websites](qa/website-signin-2026-12-22.md) from a password export is built. A first security review rejected it, the second found no remaining way for a page to send a password elsewhere, and all points are fixed. All 28 local stages passed on `1fa551f` with 5,977 tests. [Build 139](qa/website-signin-2026-12-22.md#build-139) is ready for the owner to sign. The installed Mac still runs 138.
+- 2026-12-22 - [Sign-in to ordinary websites](qa/website-signin-2026-12-22.md) from a password export is built. A first security review rejected it, the second found no remaining way for a page to send a password elsewhere, and all points are fixed. All 28 local stages passed on `1fa551f` with 5,977 tests. [Build 139](qa/website-signin-2026-12-22.md#build-139) is signed and its [update](qa/website-signin-2026-12-22.md#signed-139-update) is accepted by Apple. The installed Mac still runs 138.
 - 2026-12-22 - [The 138 installer for new Macs](qa/first-install-138.md#notarized-delivery) is signed, accepted by Apple and saved with its source. It passed the empty-target exercise before and after signing. The [full local run](qa/first-install-138.md#local-ci) passed all 28 stages on `44cbbc0` after three test setup fixes.
 - 2026-12-22 - [Built the 138 package for new Macs](qa/first-install-138.md) from the installed image. The installed app, service and signatures matched the release again. Both agent launchers completed a live Betterloop check with the saved session. Local tests now run in parallel parts and stop cleanly when interrupted. Free disk moved between 0.2 and 3.3 GB, which stopped the empty-target exercise and [one full local run](qa/first-install-138.md#local-ci).
 - 2026-12-22 - [Post-restart checks on 138](qa/automatic-setup-138.md#december-22-restart) passed for both agents and all three test verification methods. [After a second restart](qa/automatic-setup-138.md#sms-test-after-a-second-restart) both agents confirmed live session reuse. [57 installed checks](qa/automatic-setup-138.md#installed-authenticator-and-sms-checks) passed for authenticator import and automatic sign-in with test accounts. Real SMS and authenticator sign-ins remain unverified.

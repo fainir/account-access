@@ -75,7 +75,7 @@ prefetch reached the outside server while every page rule was active.
 
 The Mac app and program file were built from `1fa551f`. The program file is the same
 on a second build. The app has both processor types and its bundle check passes.
-Nothing is signed for release yet.
+
 
 - All 120 website checks passed with the Python 3.12, libraries and browser of the
   signed 138 image. The other tests run on Python 3.13, so this is a separate check.
@@ -87,7 +87,35 @@ Nothing is signed for release yet.
   phone, standard website and added website checks before it shows the approval. An
   approval for another build, or an incomplete run, [cannot sign it](../tests/test_signin_release139.py).
 
-Still open: the owner's signature, the installer, Apple's check and the installation.
+## Signed 139 update
+
+The owner approved the app at 00:02 on December 23 and the installer a few minutes
+later, each in its own window. The publisher first repeated 180 checks inside the
+packaged app: 15 phone recovery, 45 standard website and 120 added website checks,
+next to the browser, restart and agent journeys. All used temporary accounts.
+
+| File | Value |
+| --- | --- |
+| Update for a Mac on 138 | `Account-Access-0.8.0-build-139-update-from-138.pkg`, 6,452,449 bytes |
+| SHA-256 | `ea5854cfcad398449485a557901cd3cfffc8184a51fc0b8b1855042064dd9eae` |
+| Apple submission | `aa740f83-3543-4a93-8618-8ad4f8168199`, Accepted |
+| Program image | `b517f4d10cf1eb9ada95134571487395fddc90d49c62b403fb15d1f05bdd6527` |
+| Update plan | `793fe96be89631ce993ddbd42ff682ba5520d5822673a2409d4d02fa9f8c9c8a`, 12 operations, 28 files |
+| Source | `3a4bd4d`, program from `1fa551f` |
+
+- The delivered copy passed the signature, ticket and Gatekeeper checks.
+- All three native probes passed, including 72 runtime checks. The native check of the
+  package's own files passed against the 12 operations and 28 changes.
+- The [pre-install check](../scripts/check_signin_upgrade.py) matched every public file,
+  both signatures and the running service on this Mac to 138. The app was closed.
+- Both agents have the helper that recognizes 139 and reported `READY` on 138.
+
+The package, helper, baseline, plan and source are in the `release-139` delivery folder
+outside the checkout. Do not sign or submit this update again. The installer for new
+Macs waits until 139 has signed in to a real website on this Mac, so a fix found there
+does not need a second approval.
+
+Still open: the installation, the checks after its restart and a first real website.
 
 ## Defect found in build 138
 
