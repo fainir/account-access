@@ -77,7 +77,17 @@ case "$AC_CI_OUTPUT" in /*) ;; *) AC_CI_OUTPUT="$PWD/$AC_CI_OUTPUT" ;; esac
 mkdir -p -- "$(dirname -- "$AC_CI_OUTPUT")"
 mkdir -m 700 -- "$AC_CI_OUTPUT"
 AC_CI_WORK=$(mktemp -d /private/tmp/aa-ci.XXXXXX)
-trap 'rm -rf -- "$AC_CI_WORK"' EXIT
+AC_CI_PIDS=()
+ci_cleanup() {
+  # Test parts run in their own process groups. Stop them before removing their files.
+  local pid
+  for pid in ${AC_CI_PIDS[@]+"${AC_CI_PIDS[@]}"}; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+  for pid in ${AC_CI_PIDS[@]+"${AC_CI_PIDS[@]}"}; do wait "$pid" 2>/dev/null || true; done
+  rm -rf -- "$AC_CI_WORK"
+}
+trap ci_cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # Darwin inherits /private/tmp's wheel group. Test-owned set-group fixtures require
 # the current user's group, without granting anyone access through this 0700 root.
 chgrp "$(id -g)" "$AC_CI_WORK"
@@ -168,17 +178,19 @@ while IFS= read -r AC_CI_FILE; do
   AC_CI_COUNT=$((AC_CI_COUNT + 1))
 done < <(find tests -type f -name 'test_*.py' | LC_ALL=C sort)
 [ "$AC_CI_COUNT" -ge "$AC_CI_PARTS" ] || { echo 'No test files found' >&2; exit 1; }
-AC_CI_PIDS=()
+set -m
 for ((AC_CI_PART = 1; AC_CI_PART <= AC_CI_PARTS; AC_CI_PART++)); do
   mkdir "$AC_CI_WORK/data-$AC_CI_PART"
   (ACCOUNT_ACCESS_DATA_DIR="$AC_CI_WORK/data-$AC_CI_PART" ci_step "pytest-$AC_CI_PART" \
     ci_uv pytest -q -p no:cacheprovider --basetemp "$AC_CI_WORK/pytest-$AC_CI_PART" \
-    "@$AC_CI_WORK/tests-$AC_CI_PART") &
+    "@$AC_CI_WORK/tests-$AC_CI_PART") </dev/null &
   AC_CI_PIDS+=("$!")
 done
+set +m
 for AC_CI_PID in "${AC_CI_PIDS[@]}"; do
   wait "$AC_CI_PID" || AC_CI_FAILURES=$((AC_CI_FAILURES + 1))
 done
+AC_CI_PIDS=()
 rm -rf -- "$AC_CI_WORK"/pytest-*
 ci_step python-build "$AC_CI_UV" build --out-dir "$AC_CI_OUTPUT/build" || true
 ci_step wheel-contents ci_uv python -I -B scripts/check_program_wheel.py "$AC_CI_OUTPUT/build/"*.whl || true

@@ -238,6 +238,7 @@ def test_preassembled_copy_and_late_source_drift_refuse_without_package_tools(tm
     def copy(source, destination, *positional, **options):
         result = original_copy(source, destination, *positional, **options)
         if Path(source) == args.preassembled_image:
+            assert options["copy_function"] is package.clone_file
             selected = Path(destination) if fault == "copy" else source
             (selected / package.BASE / "browsers/browser").write_bytes(b"fictional copy-time drift")
         return result

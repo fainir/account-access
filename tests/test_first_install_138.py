@@ -53,6 +53,52 @@ def test_138_materializes_only_its_own_manifest_and_counts():
     assert clean.counts(137) == clean.counts(136) == dict(files=25229, directories=2312, aliases=21)
 
 
+@pytest.mark.parametrize("build, files, accepted", [
+    (138, 25230, True), (138, 25229, False), (137, 25229, True), (137, 25230, False),
+])
+def test_install_exercise_requires_the_file_count_of_its_own_build(tmp_path, monkeypatch, build, files, accepted):
+    from account_access import install_image
+
+    work = tmp_path.resolve()
+    scripts = work / "expanded/payload.pkg/Scripts"
+    (scripts / "PublicImage" / clean.BASE).mkdir(parents=True)
+    (scripts / "PublicImage/Applications").mkdir()
+    (scripts / "RecoveryManifest.json").write_bytes(b"fixture")
+    pinned, finished = [], []
+
+    class Recovery:
+        was_complete = False
+
+        def __init__(self, *_args, **_options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def materialize(self):
+            return dict(status="VERIFIED", files=files, directories=2312, aliases=21)
+
+        def publish_verification(self, proof):
+            finished.append(proof["files"])
+
+        def mark_complete(self):
+            finished.append("complete")
+
+    monkeypatch.setattr(install_image, "ImageManifest", lambda raw, expected: pinned.append(expected))
+    monkeypatch.setattr(install_image, "ImageRecovery", Recovery)
+    if accepted:
+        clean.materialize(work, repair=False, build=build)
+        assert finished == [files, "complete"]
+    else:
+        with pytest.raises(ValueError, match="wrong_install_phase"):
+            clean.materialize(work, repair=False, build=build)
+        assert not finished
+    assert pinned == [update.RELEASES[str(build)].after]
+
+
 @pytest.mark.parametrize("reply", [
     b"APPROVED_FRESH_INSTALLER_137\n", b"APPROVED_INSTALLER_137_TO_138\n",
     b"APPROVED_ACCOUNT_ACCESS_138\n", b"APPROVED_FRESH_INSTALLER_138\nmore",
