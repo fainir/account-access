@@ -21,6 +21,9 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 cd -- "$AC_CI_ROOT"
+# Use fewer parts when other work already keeps this Mac busy.
+AC_CI_PARTS=${ACCOUNT_ACCESS_CI_PARTS:-3}
+case "$AC_CI_PARTS" in [1-8]) ;; *) echo 'ACCOUNT_ACCESS_CI_PARTS must be 1 to 8' >&2; exit 2 ;; esac
 AC_CI_UV=$(command -v uv) || { echo 'uv is unavailable in installed tool paths' >&2; exit 1; }
 
 AC_CI_APP_SOURCES=(
@@ -156,8 +159,27 @@ ci_step lint ci_uv ruff check account_access tests scripts macos/notarize.py mac
 # synthetic fixtures. Missing platform dependencies remain real failures/skips.
 # Some refusal tests temporarily disable file access. Clean their directories
 # only after pytest has restored all of the process-wide hooks.
-ci_step pytest ci_uv pytest -q -p no:cacheprovider --basetemp "$AC_CI_WORK/pytest" || true
-rm -rf -- "$AC_CI_WORK/pytest"
+# Test files share no ports, homes or databases, so split them into processes that
+# run at the same time. Every file belongs to exactly one part. Each part has its
+# own data and temporary directories.
+AC_CI_COUNT=0
+while IFS= read -r AC_CI_FILE; do
+  printf '%s\n' "$AC_CI_FILE" >>"$AC_CI_WORK/tests-$((AC_CI_COUNT % AC_CI_PARTS + 1))"
+  AC_CI_COUNT=$((AC_CI_COUNT + 1))
+done < <(find tests -type f -name 'test_*.py' | LC_ALL=C sort)
+[ "$AC_CI_COUNT" -ge "$AC_CI_PARTS" ] || { echo 'No test files found' >&2; exit 1; }
+AC_CI_PIDS=()
+for ((AC_CI_PART = 1; AC_CI_PART <= AC_CI_PARTS; AC_CI_PART++)); do
+  mkdir "$AC_CI_WORK/data-$AC_CI_PART"
+  (ACCOUNT_ACCESS_DATA_DIR="$AC_CI_WORK/data-$AC_CI_PART" ci_step "pytest-$AC_CI_PART" \
+    ci_uv pytest -q -p no:cacheprovider --basetemp "$AC_CI_WORK/pytest-$AC_CI_PART" \
+    "@$AC_CI_WORK/tests-$AC_CI_PART") &
+  AC_CI_PIDS+=("$!")
+done
+for AC_CI_PID in "${AC_CI_PIDS[@]}"; do
+  wait "$AC_CI_PID" || AC_CI_FAILURES=$((AC_CI_FAILURES + 1))
+done
+rm -rf -- "$AC_CI_WORK"/pytest-*
 ci_step python-build "$AC_CI_UV" build --out-dir "$AC_CI_OUTPUT/build" || true
 ci_step wheel-contents ci_uv python -I -B scripts/check_program_wheel.py "$AC_CI_OUTPUT/build/"*.whl || true
 
