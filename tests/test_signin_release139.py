@@ -1,10 +1,11 @@
 """Build 139 needs its own approval and complete website checks. Nothing is signed here."""
 
 from types import SimpleNamespace
+from zipfile import ZipFile
 
 import pytest
 
-from scripts import build_signin_update_image as publisher
+from scripts import build_signin_companion, build_signin_update_image as publisher, install_site_signin
 
 
 def test_website_build_requires_the_qualified_138_runtime(tmp_path, monkeypatch):
@@ -43,11 +44,6 @@ def test_only_the_139_approval_can_sign_the_139_app(monkeypatch, output, status,
         assert publisher.review_window(build=139) is approved
 
 
-def test_no_installer_for_139_before_its_update_plan_is_reviewed(tmp_path):
-    with pytest.raises((KeyError, ValueError)):
-        publisher.review_window(installer=True, build=139, installer_plan=tmp_path / "RuntimeUpgradePlan.json")
-
-
 def test_no_139_signature_by_typing_text(monkeypatch):
     monkeypatch.setattr(publisher.sys, "argv", ["builder", "--build", "139", "--sign"])
     monkeypatch.setattr(publisher, "publisher_revision", lambda: pytest.fail("unexpected signing"))
@@ -74,3 +70,12 @@ def test_incomplete_website_checks_cannot_open_publisher_review(tmp_path, monkey
         return publisher.check_websites(tmp_path / "payload", tmp_path)
     with pytest.raises(ValueError, match="incomplete_website_checks"):
         publisher.check_websites(tmp_path / "payload", tmp_path)
+
+
+def test_both_agents_recognize_the_139_program(tmp_path):
+    assert install_site_signin.WEBSITE_SIGNIN_WHEEL == publisher.candidate(139).wheel
+    archive = tmp_path / "agent.pyz"
+    build_signin_companion.build(archive)
+    with ZipFile(archive) as package:
+        entry = package.read("__main__.py")
+    assert all(publisher.candidate(build).wheel.encode() in entry for build in (136, 137, 138, 139))

@@ -300,11 +300,12 @@ import Darwin
             let savedSignIn = source.planSHA256 == FullImageFileOperation.savedSignInPlanSHA256
             let smsRecovery = source.planSHA256 == FullImageFileOperation.smsRecoveryPlanSHA256
             let verificationSetup = source.planSHA256 == FullImageFileOperation.verificationSetupPlanSHA256
+            let websiteSignIn = source.planSHA256 == FullImageFileOperation.websiteSignInPlanSHA256
             if case .verificationSetup = selected.namespace { try verificationRecoveryChecks(source) }
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if smsRecovery || verificationSetup {
-                let namespace = verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
+            if smsRecovery || verificationSetup || websiteSignIn {
+                let namespace = websiteSignIn ? "Account Access Website Sign-In" : verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
                 try require(selected.namespace.name == namespace)
                 try require(treeCount == 2 && fixedCount == 4)
                 try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
@@ -334,6 +335,7 @@ import Darwin
             if harelEmail { try require(count == 15 && source.changed.count == 24 && directCount == 9) }
             if smsRecovery { try require(count == 12 && source.changed.count == 17 && directCount == 6) }
             if verificationSetup { try require(count == 12 && source.changed.count == 20 && directCount == 6) }
+            if websiteSignIn { try require(count == 12 && source.changed.count == 28 && directCount == 6) }
             if opentelemetrySecurity || brokerStartupSecurity {
                 try require(count == 20 && source.changed.count == 35 && directCount == 11)
             }
