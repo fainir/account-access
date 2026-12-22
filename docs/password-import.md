@@ -2,28 +2,65 @@
 
 Choose **Import saved passwords** in Account Access and select a local export.
 The candidate accepts Chrome, Apple Passwords, compatible 1Password and Bitwarden
-CSV files. It also accepts Bitwarden's **unencrypted JSON** export. You review the
-supported website accounts and their permitted reads before enrollment.
+CSV files. It also accepts Bitwarden's **unencrypted JSON** export. You choose
+the website accounts your agents may sign in to before anything is saved.
 Passwords stay hidden and encrypted during local review; only selected accounts
-are enrolled. The review expires after ten minutes.
+are enrolled. The review expires after ten minutes. One import saves up to 100
+logins.
 
-## Add a website outside the list
+## Your other websites
 
-In the new Mac setup, choose **Automatic sign-in → Add a website** before import.
-Enter the exact domain you trust. Choose password alone, password with SMS
-or password with an authenticator. You can remove an unused entry here to
-correct a mistake. Saving the website does not visit it or grant an agent access.
+The review lists accounts with a built-in connection first. Every other public
+website in the export follows under **Your other websites**. Nothing is selected
+for you. Search the list, select the websites your agents may sign in to, then
+import. Each website keeps one login.
 
-This option supports HTTPS sites that use native password fields at `/login`,
-with an optional second form at `/login/sms` or `/login/totp`. The site must
-redirect to a signed-in `/account` page with an account link and sign-out
-form. Sites requiring a different address, scripts or a separate identity
-provider need their own support.
+Selecting a website approves one thing: signing in at that exact address and
+reporting whether it worked. The agent cannot read the website's pages, and it
+never receives the password, a code or the session. Nothing is visited until an
+agent asks for the first sign-in.
 
-Select the matching login during import and approve the sign-in status check.
-Connect its verification method once. The first agent request checks the
-website. The agent receives only the result. A CSV row alone cannot authorize
-another website.
+If a website is missing from the export, choose **Automatic sign-in → Add a
+website**, enter the address of its sign-in page, then import its login.
+
+### What happens at a sign-in
+
+1. Account Access opens the sign-in page and finds the username, password and
+   code fields by their meaning, in English or Hebrew. It follows a **Log in** or
+   **Log in with email** link when the page starts with one.
+2. It checks the address again before typing each value. From the first password
+   character, that browser can reach only addresses you approved. Files the page
+   already loaded from other hosts are replayed from memory.
+3. It opens the same address twice: once as a stranger, once with the new
+   session. The sign-in counts only if the stranger is asked to log in and the
+   session is not. The saved session is reused until this check fails.
+
+### When a website stops
+
+A stopped sign-in is never repeated by itself. Open the website from your
+accounts to see the reason and the next step:
+
+| Reason | What you can do |
+| --- | --- |
+| It asks for a code | Connect that method once: authenticator app, SMS on Android or a checked mailbox. |
+| It continues at another address | Allow that address only if you know the company uses it. The screen says when it is a different website. |
+| The password was not accepted | Import the current password. |
+| It needs a passkey, a CAPTCHA or approval on another device | Sign in yourself. Account Access does not get past these checks. |
+| No known sign-in form, or the result could not be confirmed | The saved login is kept. This website needs its own support. |
+| Its page did not finish loading twice in a row | Check the website in your own browser, then choose **Check this sign-in now**. |
+
+For email codes you name the sender's domain. Only a new message from that domain,
+to that mailbox, during that sign-in is considered, and only if it holds a
+single sign-in code. Public mail providers and shared domains are refused.
+
+### Limits
+
+- A website that hides its result behind files from an address you have not
+  approved can stop as unconfirmed even after a correct sign-in.
+- The username is not treated as a secret. The page can share it as it could in
+  your own browser. A password or code cannot leave the approved addresses.
+- An approved website can still misuse its own login.
+- Websites reached only through a company proxy are not supported.
 
 ## Bitwarden JSON
 
@@ -38,8 +75,8 @@ its own [local setup and vault-access consent](bitwarden-sync.md).
 One login can contain several website URIs. Account Access shows each distinct
 literal web URI for local review, matching it only against existing reviewed
 connectors. You choose the account when several connectors match the same origin.
-Nothing is visited or imported during preview. Unsupported websites are excluded
-from encrypted staging, and an import cannot add a new website connector.
+Nothing is visited or imported during preview. Entries that are not public
+websites are excluded from encrypted staging.
 
 Only active login items can provide a username and password. Notes, payment
 cards, identities, SSH keys, passkeys, password history, attachments and custom

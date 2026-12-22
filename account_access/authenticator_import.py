@@ -42,7 +42,7 @@ def _login_selected(store, config, bindings):
     # target until an actual login has been selected for this domain.
     for key in bindings:
         spec = config.accounts[key]
-        if spec.login_challenge == "standard-v1" and not spec.login.credential_ready(store.get("credential:" + key) or {}):
+        if spec.login_challenge in {"standard-v1", "website-v1"} and not spec.login.credential_ready(store.get("credential:" + key) or {}):
             return False
     return True
 

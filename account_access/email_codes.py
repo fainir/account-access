@@ -142,3 +142,76 @@ def login_code(raw, source):
         return match[1] if match else None
     except (ValueError, TypeError, AttributeError, LookupError, RecursionError):
         return None
+
+
+CODE_WORDS = re.compile(r"\b(?:code|passcode|otp|one[- ]time|pin)\b|קוד", re.IGNORECASE)
+SIGN_IN_WORDS = re.compile(r"\b(?:sign(?:ing)?[- ]?in|log(?:ging)?[- ]?in|verification|verify|authenticat\w+|security|"
+                           r"one[- ]time|access)\b|כניסה|אימות|התחבר", re.IGNORECASE)
+OTHER_SUBJECT = re.compile(r"reset|recover|transfer|payment|purchase|order|receipt|invoice|withdraw|transaction|"
+                           r"delete|promo|discount|coupon|gift|welcome|activate|confirm your (?:email|account)|"
+                           r"sign[- ]?up|regist|תשלום|העברה|איפוס|שחזור|הרשמה|הזמנה", re.IGNORECASE)
+OTHER_USE = re.compile(r"transfer|payment|purchase|withdraw|transaction|(?:reset|change)[^.!?]{0,30}password|"
+                       r"promo|discount|coupon|gift|delete|תשלום|העברה|איפוס", re.IGNORECASE)
+# Not part of a price, date, address or a phone number written in groups.
+NUMBER = re.compile(r"(?<![\w.,:/#$€£₪+@-])(?<!\d[ -])(?:\d{3}[ -]\d{3}(?![ -]\d)|\d{4,8})(?![\w@/%$€£₪]|[-.,:]\d)")
+
+
+def _from_domain(message, domain, recipient):
+    for name in ("From", "To"):
+        headers = message.get_all(name, [])
+        if len(headers) != 1 or getattr(headers[0], "defects", ()) or len(headers[0].addresses) != 1:
+            return False
+        address = headers[0].addresses[0].addr_spec.lower()
+        if name == "To":
+            if address != recipient.lower():
+                return False
+        elif not address.count("@") == 1 or not (
+                (sender := address.rpartition("@")[2]) == domain or sender.endswith("." + domain)):
+            return False
+    return True
+
+
+def website_login_code(raw, source):
+    """The single sign-in code in a message from one website's approved domain.
+
+    Called only while that website's sign-in is waiting, for mail that arrived
+    after it began. A message with two possible codes, or about anything else,
+    supplies nothing. The sender's name alone is not proof of who sent it; the
+    code can be used only on the website the owner linked to this source.
+    """
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_MESSAGE_BYTES:
+        return None
+    try:
+        message = BytesParser(policy=email.policy.default).parsebytes(raw)
+        _validate_tree(message)
+        if not _from_domain(message, source.sender, source.recipient):
+            return None
+        subjects = message.get_all("Subject", [])
+        body = _body(message)
+        if len(subjects) != 1 or not body:
+            return None
+        subject, (kind, text) = " ".join(str(subjects[0]).split()), body
+        if kind == "text/html":
+            parser = MessageHTML()
+            parser.feed(text)
+            parser.close()
+            if parser.ignored:
+                return None
+            text = "".join(parser.text)
+        text = " ".join(text.split())
+        if OTHER_SUBJECT.search(subject) or not SIGN_IN_WORDS.search(subject + " " + text):
+            return None
+        found = set()
+        for part in (subject, text):
+            for match in NUMBER.finditer(part):
+                before, after = part[max(0, match.start() - 160):match.start()], part[match.end():match.end() + 80]
+                nearby = before + " " + after
+                digits = re.sub(r"\D", "", match[0])
+                if (CODE_WORDS.search(nearby) and not OTHER_USE.search(before[-80:] + " " + after)
+                        and not (len(digits) == 4 and digits[:2] in {"19", "20"})):
+                    found.add(digits)
+        usual = {digits for digits in found if len(digits) == 6}
+        choices = usual if len(usual) == 1 else found
+        return next(iter(choices)) if len(choices) == 1 else None
+    except (ValueError, TypeError, AttributeError, LookupError, RecursionError):
+        return None

@@ -55,6 +55,7 @@ NATIVE_CHECKS = {
     "prepared_client_rejects_invalid_enrollment_body",
     "saved_login_export_requires_owner_authorization", "saved_login_forget_is_explicit_restricted_action",
     "standard_site_requires_owner_setup", "standard_site_rejects_extra_authority_and_unsafe_origins",
+    "website_setup_requires_owner_authorization", "website_setup_rejects_unsafe_addresses_and_extra_authority",
     "unused_standard_site_removal_requires_owner_consent", "unused_standard_site_removal_rejects_other_accounts_or_extra_fields",
     "saved_login_routes_require_exact_account_handle",
     "bitwarden_connect_requires_setup_and_bounded_budget",

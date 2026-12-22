@@ -1,0 +1,408 @@
+"""Fast rules for owner-added websites: addresses, imports, permissions and mail codes."""
+
+import json
+import resource
+import socket
+import time
+from email.message import EmailMessage
+from types import SimpleNamespace
+
+import pytest
+from playwright.sync_api import sync_playwright
+
+from account_access import password_import, standard_site, website, website_gate as gate_module
+from account_access.broker import Broker
+from account_access.browser import Browser
+from account_access.email_codes import website_login_code
+from account_access.errors import AccessError
+from account_access.models import BrowserAccount, CodeSource, Configuration
+from account_access.storage import Store, load_key
+from account_access.website_form import find
+from account_access.website_gate import Gate
+from account_access.website_login import remembered
+from account_access.website_network import WebsiteNetwork, encodings, public
+
+LOGIN = "https://shop.fictional-store.com/login"
+
+
+@pytest.fixture
+def store(tmp_path):
+    value = Store(tmp_path, load_key(tmp_path, tmp_path / "test.key", create=True))
+    value.configure(Configuration(accounts={}))
+    value.new_client("test")
+    return value
+
+
+@pytest.mark.parametrize("url,expected", [
+    (LOGIN + "?next=private#token", LOGIN),
+    ("https://fictional-store.com", "https://fictional-store.com/"),
+    ("https://fictional-store.com/wiki/Special:UserLogin", "https://fictional-store.com/wiki/Special:UserLogin"),
+    ("https://fictional-store.com/signup", "https://fictional-store.com/"),
+    ("https://fictional-store.com/reset-password", "https://fictional-store.com/"),
+    ("https://fictional-store.com/login/0123456789abcdef0123", "https://fictional-store.com/"),
+    ("https://fictional-store.com/login/%22x", "https://fictional-store.com/login/%22x"),
+])
+def test_an_export_address_keeps_no_private_query(url, expected):
+    assert website.login_address(url) == expected
+
+
+@pytest.mark.parametrize("url", [
+    "http://fictional-store.com/login", "https://fictional-store.com:8443/login", "https://10.0.0.8/login",
+    "https://[::1]/login", "https://router.local/login", "https://localhost/login", "https://intranet/login",
+    "https://user:secret@fictional-store.com/login", "https://www.harel-group.co.il/login", "https://fnx.co.il/",
+    "https://xn--80ak6aa92e.com/login", "https://fictional-store.example/login", "android://hash@com.example/",
+    "javascript:alert(1)", "", None, 7, "https://fictional-store.com/\u05d0",
+])
+def test_only_public_websites_can_be_added(url):
+    with pytest.raises(ValueError):
+        website.login_address(url)
+
+
+def guard(*approved):
+    network = WebsiteNetwork.__new__(WebsiteNetwork)
+    network.approved, network.test_mode, network.page = frozenset(approved), False, None
+    network.secrets, network.files, network.blocked, network.sealed = set(), {}, {}, False
+    network.unsafe, network.unapproved, network.left, network.missing = False, None, None, 0
+    network.gate = SimpleNamespace(recheck=lambda: None)
+    return network
+
+
+@pytest.mark.parametrize("secret", ["p@ss word+1", "\u05e1\u05d9\u05e1\u05de\u05d4-7", 'quote"back\\slash', "123456"])
+def test_every_common_encoding_of_a_typed_value_stays_on_approved_addresses(secret):
+    network = guard("https://shop.fictional-store.com")
+    network.seal(secret)
+    for form in encodings(secret):
+        for site in ("https://shop.fictional-store.com", "https://other-company.com"):
+            assert network.refuse(site + "/a?q=" + form, "GET", "fetch") == "secret_in_url"
+        assert network.refuse("https://other-company.com/a", "POST", "fetch", "x=" + form) == "unapproved_address"
+        assert network.refuse("https://shop.fictional-store.com/a", "POST", "fetch", "x=" + form) is None
+    assert network.unsafe and network.unapproved == "https://other-company.com"
+
+
+def test_nothing_reaches_another_address_after_typing():
+    network = guard("https://login.fictional-store.com")
+    for address in ("https://other-company.com/", "https://app.fictional-store.com/home"):
+        assert network.refuse(address, "GET", "document") is None
+    network.seal("fictional-password")
+    for address in ("https://other-company.com/", "https://app.fictional-store.com/home"):
+        for kind in ("document", "script", "fetch"):
+            assert network.refuse(address, "GET", kind) == "unapproved_address"
+        # The owner may approve where sign-in continues. The page cannot.
+        assert network.left == network.suggestion() == "https://" + address.split("/")[2]
+    assert network.refuse("https://login.fictional-store.com/home", "GET", "document") is None
+
+
+@pytest.mark.parametrize("first,second,same", [
+    ("https://login.fictional-store.com", "https://app.fictional-store.com", True),
+    ("https://one.github.io", "https://two.github.io", False), ("https://shop.co.il", "https://bad.co.il", False),
+    ("https://one.co.uk", "https://two.co.uk", False), ("https://one.com", "https://two.com", False),
+    ("https://acme.zendesk.com", "https://attacker.zendesk.com", False), ("https://acme.okta.com", "https://other.okta.com", False),
+    ("https://fictional-store.com", "https://notfictional-store.com", False),
+])
+def test_only_hosts_under_one_owned_name_are_related(first, second, same):
+    assert guard(first).related(second) is same
+
+
+def test_nothing_but_page_files_may_load():
+    network = guard("https://shop.fictional-store.com")
+    for kind in ("image", "media", "font", "websocket", "eventsource", "ping", "manifest", "other"):
+        assert network.refuse("https://shop.fictional-store.com/x", "GET", kind) == "unsupported"
+    assert network.refuse("https://files.other-company.com/a.js", "GET", "script") is None
+    assert network.refuse("https://other-company.com/api", "POST", "fetch", "{}") == "unapproved_address"
+    assert not public("https://192.168.1.1/") and not public("https://a.internal/") and public(LOGIN)
+
+
+def test_the_gate_reaches_public_websites_only_and_then_approved_ones_only(monkeypatch):
+    network = guard("https://shop.fictional-store.com")
+    assert network.allows("files.other-company.com", 443) and network.allows("shop.fictional-store.com", 443)
+    for host, port in (("127.0.0.1", 443), ("127.0.0.1", 80), ("10.0.0.8", 443), ("router.local", 443), ("localhost", 443),
+                       ("[::1]", 443), ("shop.fictional-store.com", 22), ("files.other-company.com", 80)):
+        assert not network.allows(host, port), host
+    network.seal()
+    assert network.allows("shop.fictional-store.com", 443) and not network.allows("files.other-company.com", 443)
+
+    def ask(gate, line):
+        with socket.create_connection(("127.0.0.1", gate.server.getsockname()[1]), timeout=5) as link:
+            link.sendall(line.encode() + b"\r\nHost: x\r\n\r\n")
+            return link.recv(100)
+    gate, real = Gate(lambda host, port: True), socket.getaddrinfo
+    try:
+        # A public name that leads into this network goes nowhere.
+        for private in ("127.0.0.1", "192.168.1.1", "169.254.169.254", "::1", "::ffff:10.0.0.8", "fe80::1%en0"):
+            monkeypatch.setattr(gate_module.socket, "getaddrinfo", lambda host, *rest, private=private, **named: (
+                [(0, 0, 0, "", (private, 443))] if host == "rebound.other-company.com" else real(host, *rest, **named)))
+            assert ask(gate, "CONNECT rebound.other-company.com:443 HTTP/1.1").startswith(b"HTTP/1.1 403")
+        # Without a tunnel, a request could be read on its way.
+        assert ask(gate, "GET http://files.other-company.com/ HTTP/1.1").startswith(b"HTTP/1.1 403")
+        assert ask(gate, "nonsense") == b""
+    finally:
+        gate.close()
+
+
+def test_sealing_cuts_connections_that_are_already_open():
+    from websites import server
+    open_to = {"everyone"}
+    with server(lambda request, url, body: request.reply("ok")) as address:
+        port = int(address.rpartition(":")[2])
+        gate = Gate(lambda host, asked: bool(open_to), test_mode=True)
+        try:
+            with socket.create_connection(("127.0.0.1", gate.server.getsockname()[1]), timeout=5) as link:
+                link.sendall(f"CONNECT 127.0.0.1:{port} HTTP/1.1\r\n\r\n".encode())
+                assert link.recv(100).startswith(b"HTTP/1.1 200")
+                link.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+                assert link.recv(1000).startswith(b"HTTP/1.1 200")
+                gate.recheck()
+                open_to.clear()
+                gate.recheck()
+                link.settimeout(5)
+                while link.recv(1000):
+                    pass  # The rest of the first answer, then the end.
+        finally:
+            gate.close()
+
+
+def test_the_owner_chooses_from_checked_mailboxes_only_and_sees_no_password(store):
+    ready = {"label": "Personal", "host": "imap.example.org", "port": 993, "username": "owner@example.org",
+             "password": "fictional-mail-password", "generation": "a" * 32,
+             "connection_check": {"status": "VERIFIED", "checked": time.time()}}
+    store.put("mailbox-profile:mailbox-" + "a" * 24, ready)
+    store.put("mailbox-profile:mailbox-" + "b" * 24, {**ready, "connection_check": {"status": "UNTESTED"}})
+    assert website.mailboxes(store) == [{"id": "mailbox-" + "a" * 24, "label": "Personal", "recipient": "owner@example.org"}]
+
+
+@pytest.mark.parametrize("address,related", [("https://login.fictional-store.com", True), ("https://other-company.com", False)])
+def test_the_owner_is_told_when_a_page_asks_for_a_different_website(store, address, related):
+    account = website.register(store, {"login_url": LOGIN, "consent": True})["account"]
+    store.put("website-review:" + account, {"address": address, "created": time.time()})
+    seen = website.owner_view(store, account, store.config().accounts[account])
+    assert (seen["address_to_review"], seen["address_is_related"]) == (address, related)
+    assert seen["suggested_sender"] == "fictional-store.com"
+
+
+def test_settings_stay_readable_by_the_previous_build_until_an_extra_address_is_approved(store):
+    """An installer rollback must not meet a field that the older program refuses."""
+    account = website.register(store, {"login_url": LOGIN, "consent": True})["account"]
+    assert "login_hosts" not in store.config().model_dump_json()
+    store.put("website-review:" + account, {"address": "https://login.fictional-store.com", "created": time.time()})
+    website.approve_address(store, {"account": account, "address": "https://login.fictional-store.com", "consent": True})
+    assert store.config().accounts[account].login_hosts == ["https://login.fictional-store.com"]
+
+
+def test_a_login_browser_keeps_only_cookies_a_script_could_not_write():
+    trusted, written = {"name": "device", "httpOnly": True}, {"name": "kept", "httpOnly": False}
+    assert remembered({"cookies": [trusted, written], "origins": [{"origin": "x"}]}) == {"cookies": [trusted], "origins": []}
+    assert remembered({"cookies": [written]}) is None and remembered(None) is None
+
+
+def staged(store, *rows):
+    export = "name,url,username,password\n" + "".join(f"Site,{url},{name},fictional-{index}\n"
+                                                      for index, (url, name) in enumerate(rows))
+    return password_import.preview(store, export)
+
+
+def test_one_import_saves_a_hundred_websites_within_the_service_file_limit(store):
+    limit = password_import.MAX_SELECTED
+    preview = staged(store, *((f"https://site{index}.fictional-store.com/login", "one@example.test") for index in range(limit + 1)))
+    chosen = [{"row": row["id"], "account": row["matches"][0]["id"], "operations": ["session"]} for row in preview["rows"]]
+    broker = Broker(store)
+    with pytest.raises(AccessError, match="invalid_import_selection"):
+        password_import.apply(broker, preview["id"], chosen, ["test"])
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    started = time.monotonic()
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))  # What macOS gives a background service.
+        assert len(password_import.apply(broker, preview["id"], chosen[:limit], ["test"])["accounts"]) == limit
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+    print("seconds", time.monotonic() - started)
+    assert time.monotonic() - started < 60
+    assert len(store.config().accounts) == limit
+
+
+def test_an_import_offers_a_website_once_and_saves_only_selected_rows(store):
+    preview = staged(store, (LOGIN, "one@example.test"), ("https://unwanted.com/login", "two@example.test"),
+                     ("https://10.0.0.4/login", "three@example.test"), ("https://pypi.org/account/login/", "four"))
+    shop, other, router, listed = preview["rows"]
+    match, = shop["matches"]
+    assert match["new_website"] and match["login_url"] == LOGIN and other["matches"][0]["new_website"]
+    assert not router["matches"] and not any(item.get("new_website") for item in listed["matches"])
+    assert not store.config().accounts
+    broker = Broker(store)
+    result = password_import.apply(broker, preview["id"], [{"row": shop["id"], "account": match["id"], "operations": ["session"]}],
+                                   ["test"])
+    assert result["accounts"] == [match["id"]] == list(store.config().accounts)
+    assert not store.get("credential:" + other["matches"][0]["id"])
+    spec = store.config().accounts[match["id"]]
+    assert spec.login_url == LOGIN and list(spec.operations) == ["session"] and spec.operations["session"].session_only
+    again = staged(store, (LOGIN, "one@example.test"))["rows"][0]["matches"]
+    assert [item["id"] for item in again] == [match["id"]] and not again[0].get("new_website")
+
+
+def test_an_import_cannot_swap_the_website_it_showed(store):
+    preview = staged(store, (LOGIN, "one@example.test"), ("https://unwanted.com/login", "two@example.test"))
+    first, second = preview["rows"]
+    wrong = {"row": first["id"], "account": second["matches"][0]["id"], "operations": ["session"]}
+    with pytest.raises(AccessError):
+        password_import.apply(Broker(store), preview["id"], [wrong], ["test"])
+    assert not store.config().accounts
+
+
+def added(store, url=LOGIN):
+    return website.register(store, {"login_url": url, "consent": True})["account"]
+
+
+def test_an_address_is_added_once_and_never_over_a_reviewed_website(store):
+    account = added(store)
+    assert website.HANDLE.fullmatch(account)
+    for url, reason in ((LOGIN, "standard_site_in_use"), ("https://shop.fictional-store.com/other", "standard_site_in_use"),
+                        ("https://pypi.org/account/login/", "standard_site_in_use"), (LOGIN + "?x=1", None),
+                        ("https://10.0.0.8/", "unsupported_website")):
+        with pytest.raises(AccessError) as caught:
+            website.register(store, {"login_url": url, "consent": True})
+        assert reason in (None, caught.value.reason)
+    for data in ({"login_url": LOGIN}, {"login_url": LOGIN, "consent": 1}, {"login_url": LOGIN, "consent": True, "x": 1}, None):
+        with pytest.raises(AccessError):
+            website.register(store, data)
+    assert standard_site.remove(store, {"account": account, "consent": True})["status"] == "REMOVED"
+    assert not store.config().accounts
+
+
+@pytest.mark.parametrize("change", [
+    {"ready_selector": "body"}, {"login_hosts": ["http://other-company.com"]}, {"login_hosts": ["https://other-company.com/x"]},
+    {"login_url": "https://other-company.com/login"}, {"login_post_urls": [LOGIN]}, {"label": "Bank"},
+    {"password_import_origins": ["https://other-company.com"]}, {"javascript": False},
+])
+def test_a_changed_profile_is_refused(store, change):
+    account = added(store)
+    data = store.config().model_dump()
+    data["accounts"][account].update(change)
+    with pytest.raises(ValueError):
+        Configuration.model_validate(data)
+
+
+def test_adding_a_method_keeps_the_owners_existing_permission(store):
+    account = added(store)
+    fingerprint = store.config().fingerprint(account)
+    with store.db() as db:
+        db.execute("INSERT INTO grants VALUES ('test',?,'session',?,NULL)", (account, fingerprint))
+    store.put("connection:" + account, {"state": {}, "fingerprint": fingerprint})
+    result = website.connect_method(store, {"account": account, "method": "sms", "consent": True, "sender": "Shop",
+                                            "template": "Your Shop sign-in code is {code}."})
+    changed = store.config().fingerprint(account)
+    with store.db() as db:
+        assert [row["fingerprint"] for row in db.execute("SELECT fingerprint FROM grants")] == [changed] != [fingerprint]
+    assert store.get("connection:" + account)["fingerprint"] == changed
+    assert result == {"status": "SAVED", "account": account, "source": account + "-sms"}
+    second = added(store, "https://second-store.com/login")
+    with pytest.raises(AccessError, match="standard_source_in_use"):
+        website.connect_method(store, {"account": second, "method": "sms", "consent": True, "sender": "Shop",
+                                       "template": "Your Shop sign-in code is {code}."})
+    for template in ("Hello {code} there", "Approve payment with code {code} now", "{code} {code} is your sign-in code",
+                     "Your 482913 sign-in code is {code}"):
+        with pytest.raises(AccessError, match="invalid_login_message"):
+            website.connect_method(store, {"account": second, "method": "sms", "consent": True, "sender": "Other",
+                                           "template": template})
+
+
+def test_existing_websites_keep_their_saved_permission_fingerprints():
+    from account_access.catalog import entries
+    for key, spec in entries().items():
+        if isinstance(spec, BrowserAccount):
+            assert not spec.login_hosts and spec.login_challenge != "website-v1", key
+
+
+SOURCE = CodeSource(kind="imap", host="imap.example.org", sender="fictional-store.com", recipient="owner@example.org",
+                    message_purpose="website-login-code")
+
+
+def mail(body, *, subject="Your sign-in code", sender="Shop <no-reply@mail.fictional-store.com>", to="owner@example.org",
+         html=False):
+    message = EmailMessage()
+    message["From"], message["To"], message["Subject"] = sender, to, subject
+    message.set_content(body, subtype="html" if html else "plain")
+    return message.as_bytes()
+
+
+@pytest.mark.parametrize("raw,expected", [
+    (mail("Your verification code is 482913. It expires in 10 minutes."), "482913"),
+    (mail("Use 482 913 to sign in to Shop. Never share this code."), "482913"),
+    (mail("<p>Your login code</p><h1>482913</h1><p>Order support: +1 555 010 9999, 2026</p>", html=True), "482913"),
+    (mail("Hello", subject="482913 is your Shop verification code"), "482913"),
+    (mail("\u05e7\u05d5\u05d3 \u05d4\u05db\u05e0\u05d9\u05e1\u05d4 \u05e9\u05dc\u05da \u05d4\u05d5\u05d0 482913",
+          subject="\u05e7\u05d5\u05d3 \u05d0\u05d9\u05de\u05d5\u05ea"), "482913"),
+    (mail("Your code is 482913.", sender="Shop <no-reply@fictional-store.com.evil.org>"), None),
+    (mail("Your code is 482913.", sender="Shop <no-reply@notfictional-store.com>"), None),
+    (mail("Your code is 482913.", to="someone@example.org"), None),
+    (mail("Your code is 482913.", subject="Reset your password"), None),
+    (mail("Enter code 482913 to confirm your payment of $20."), None),
+    (mail("Your sign-in code is 482913. Your other sign-in code is 771204."), None),
+    (mail("Thanks for signing in. Order number 482913 has shipped."), None),
+    (mail("Your sign-in code is $482913."), None),
+    (b"", None), (b"\xff\xfe broken", None),
+])
+def test_a_mail_code_is_used_only_when_it_is_the_single_sign_in_code(raw, expected):
+    assert website_login_code(raw, SOURCE) == expected
+
+
+@pytest.mark.parametrize("change", [
+    {"sender": "no-reply@fictional-store.com"}, {"sender": "com"}, {"sender": "*.fictional-store.com"},
+    {"sender": "co.il"}, {"sender": "github.io"}, {"sender": "gmail.com"},
+    {"subject": "Code"}, {"template": "Code {code}"}, {"recipient": "everyone"}, {"kind": "phone_relay"},
+])
+def test_website_mail_needs_one_sender_domain_and_one_mailbox(change):
+    with pytest.raises(ValueError):
+        CodeSource.model_validate({**SOURCE.model_dump(), **change})
+
+
+def test_forms_are_found_by_meaning():
+    pages = {
+        '<form><input type="search" name="q"><button>Go</button></form><form><input name="acct"><input type="password" name="pw">'
+        '<input type="submit" value="login"></form><form><input name="acct"><input type="password" name="pw">'
+        '<input type="submit" value="create account"></form>': ("password", True),
+        '<div><p>Welcome</p><div><input type="email" autocomplete="username"></div><div><input type="password">'
+        '<button type="button">Show password</button></div><button type="button">\u05d4\u05ea\u05d7\u05d1\u05e8\u05d5\u05ea</button></div>':
+            ("password", True),
+        '<form><input type="password" name="p"><button>Log in</button></form>': ("password", False),
+        '<form><input type="password" name="p"><input type="email" name="e"><button>Continue with email</button></form>':
+            ("identity", True),
+        '<form><input autocomplete="username"></form>': ("identity", True),
+        '<h1>Account</h1><a href="/logout">Log out</a><input name="search">': ("none", False),
+        '<p>Making sure you are not a bot!</p>': ("captcha", False),
+        '<h1>Two-step verification</h1><button>Text me</button><button>Use an app</button>': ("choice", False),
+        '<h1>Choose how to get your code</h1><button>Text me</button><a href="/logout">Sign out</a>': ("choice", False),
+        '<h1>Account</h1><p>Set up two-factor authentication</p><a href="/logout">Sign out</a>': ("none", False),
+        '<h1>Welcome</h1><p>Protected by two-factor authentication.</p><a href="/login">Log in</a>': ("none", False),
+        '<form>Old <input type="password" name="old"> New <input type="password" name="new_password"><button>Save</button></form>':
+            ("recovery", False),
+        '<form><p>Enter the promo code</p><input name="promo_code"><button>Apply</button></form>': ("none", False),
+    }
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True, chromium_sandbox=True)
+        page = browser.new_page()
+        for content, (kind, named) in pages.items():
+            page.set_content(content)
+            form = find(page)
+            assert (form.kind, form.username is not None) == (kind, named), content
+            if kind == "password":
+                assert form.password is not None and form.submit is not None
+        page.set_content('<h1>Account</h1><a href="/logout">Log out</a>')
+        assert find(page).member and not find(page).asks
+        browser.close()
+
+
+def test_a_page_that_opens_a_live_connection_cannot_freeze_the_shared_browser(store):
+    from websites import website as local
+    with local("busy") as site, sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True, chromium_sandbox=True)
+        account = website.profile(site.origin + "/users/sign_in", test_mode=True)[1]
+        config = account.model_copy(update={"login_challenge": None, "login_resources": [
+            site.origin + "/users/sign_in"], "javascript": True})
+
+        context = Browser(store, None).context(browser, config)
+        page = context.new_page()
+        started = time.monotonic()
+        page.set_content(f"<script>new WebSocket({json.dumps(site.origin.replace('http', 'ws') + '/live')})</script><p>Ready</p>")
+        page.wait_for_timeout(300)
+        assert page.inner_text("p") == "Ready" and time.monotonic() - started < 20
+        assert not any(path == "/live" for _, path, _ in site.paths)
+        browser.close()

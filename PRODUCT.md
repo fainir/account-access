@@ -35,7 +35,7 @@ Never ask the user to add a private account, resend a code or repeat an import f
 
 ## Non-goals
 
-- Owners can register a compatible website using a reviewed standard form before import. The export alone cannot add destinations. Agent requests are limited to approved domains and operations. Sites with other flows still need a dedicated connector.
+- Owners add public websites by selecting their rows during a password import. Selecting a row approves sign-in at that exact address and nothing else. Account Access does not get past passkeys, CAPTCHAs, bot checks or approvals on another device. Reading data from such a website still needs a dedicated connector.
 - Phoenix sign-in automation is excluded from v1. Harel was reopened on 4 November for email verification first, then SMS. Harel remains unavailable until its fixed provider protocol, local setup and real status-only acceptance pass; the generic engine must continue to refuse its unsafe native GET form.
 - The agent cannot make payments, change policy details, approve account recovery or bypass a site's own owner challenge.
 - Cloud agents cannot reach the local service unless a separately reviewed secure relay is added.
@@ -65,6 +65,8 @@ The product is local-first. The owner app and protected service run on Apple sil
 | Approval and event | account, operation, decision, time, fixed result category | Sanitized local audit data; no password, cookie, message body or code. |
 
 ## Decisions
+
+- 2026-12-22 - Sign in to any ordinary public website from a password export, instead of only those with a fixed form address. Follow the published conventions password managers use ([Chromium](https://chromium.org/developers/design-documents/form-styles-that-chromium-understands), [web.dev](https://web.dev/articles/sign-in-form-best-practices)): find fields by meaning, bind each password to one exact address, never fill a frame ([why](https://www.itpro.com/uk/security/cyber-attacks/370223/four-year-old-iframe-flaw-hackers-steal-bitwarden-passwords)) and never fill without a request. Deviation: a password manager trusts the page after filling. Here no person watches the page, so the browser is cut off from every unapproved address once a password is typed, and a sign-in counts only after a side-by-side check with a stranger's visit.
 
 - 2026-12-17 - Qualify the build 130 to 136 update on the existing Mac. Rehearse with a copy of the public program, controlled accounts and rollback. Use standard macOS Installer with local approval and verify both agents after restart. No second macOS system or external storage is required for this upgrade.
 

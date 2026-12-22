@@ -113,7 +113,10 @@ def test_reviewed_export_alias_matches_without_widening_network_or_using_suffixe
            "http://ap.www.namecheap.com/,wrong,not-retained\n")
     staged = preview(broker.store, csv)
     assert staged["rows"][0]["matches"][0]["id"] == "personal-namecheap"
-    assert not staged["rows"][1]["matches"] and not staged["rows"][2]["matches"]
+    # Another host never matches the connector. It can only be added as itself.
+    other, = staged["rows"][1]["matches"]
+    assert other["new_website"] and other["id"].startswith("website-") and other["label"] == "evil.ap.www.namecheap.com"
+    assert not staged["rows"][2]["matches"]
     apply(broker, staged["id"], [{"row": "0", "account": "personal-namecheap", "operations": ["status"]}], ["test"])
     spec = broker.store.config().accounts["personal-namecheap"]
     assert spec.login_post_urls == [NAMECHEAP_LOGIN]

@@ -356,7 +356,9 @@ class Browser:
                 record_failure(request, url, "transport")
                 route.abort("failed")
         context.route("**/*", guard)
-        context.route_web_socket("**/*", lambda ws: ws.close())
+        # An unanswered socket never reaches its server. Closing it here would
+        # wait for the browser from inside its own event and stop this worker.
+        context.route_web_socket("**/*", lambda ws: None)
         return context
 
     def page(self, context):
@@ -472,6 +474,10 @@ class Browser:
             raise AccessError("DENIED", "connection_revoked")
         if connection and connection["fingerprint"] != self.store.config().fingerprint(account):
             raise AccessError("DENIED", "connection_configuration_changed")
+        if config.login_challenge == "website-v1":
+            from .website_login import read
+            return read(self, account, op, config, connection=connection, authorization=authorization,
+                        secret_values=secret_values, on_attention=on_attention)
         state = connection.get("state") if connection else None
         if config.login_challenge == "standard-v1" and not state:
             from .standard_site import missing_factor
@@ -638,21 +644,24 @@ class Browser:
         return {name: page.locator(selector).first.inner_text(timeout=5000)[:100_000]
                 for name, selector in op.fields.items()}
 
-    def login(self, browser, account, config, state=None, *, secret_values=None, review_failure=None,
-              setup_method=None, on_code_request=None, review_stop=None, authorization=None):
+    def code_locks(self, config, setup_method=None):
         # Source IDs are enrollment names, not proof of separate physical
         # inboxes/phones. Conservatively serialize each message channel too,
         # including owner setup that can request a text before enrollment.
+        sources = self.store.config().code_sources
+        locks = {"code-login:" + source for source in config.login.sources()}
+        for source in config.login.sources():
+            kind = sources[source].kind
+            if kind != "totp":
+                locks.add("code-delivery:" + ("email" if kind in {"imap", "gmail"} else "sms"))
+        if setup_method in {"email", "sms"}:
+            locks.add("code-delivery:" + setup_method)
+        return sorted(locks)
+
+    def login(self, browser, account, config, state=None, *, secret_values=None, review_failure=None,
+              setup_method=None, on_code_request=None, review_stop=None, authorization=None):
         with ExitStack() as held:
-            sources = self.store.config().code_sources
-            locks = {"code-login:" + source for source in config.login.sources()}
-            for source in config.login.sources():
-                kind = sources[source].kind
-                if kind != "totp":
-                    locks.add("code-delivery:" + ("email" if kind in {"imap", "gmail"} else "sms"))
-            if setup_method in {"email", "sms"}:
-                locks.add("code-delivery:" + setup_method)
-            for key in sorted(locks):
+            for key in self.code_locks(config, setup_method):
                 held.enter_context(self.store.lock(key, timeout=0))
             return self._login(browser, account, config, state, secret_values=secret_values,
                                review_failure=review_failure, setup_method=setup_method,
@@ -1201,7 +1210,7 @@ class Browser:
                 or native_form_target(destination["action"]) not in config.login_post_urls):
             raise AccessError("NEEDS_USER", "login_form_destination_changed", "unknown")
 
-    def save(self, account, state, db=None, *, authorization=None):
+    def save(self, account, state, db=None, *, authorization=None, signed_in_url=None):
         authorization = authorization or _PasswordAuthority(self.store, account)
         config = self.store.config()
         from .bitwarden_source import _database
@@ -1209,6 +1218,7 @@ class Browser:
                     else nullcontext(db))
         with authorization.authorize(), database as target:
             self.store.put("connection:" + account, {"state": state,
+                           **({"signed_in_url": signed_in_url} if signed_in_url else {}),
                            "fingerprint": config.fingerprint(account), "generation": str(time.time_ns())}, db=target)
 
     def connect(self, account, *, headless=False, complete=None):
@@ -1216,7 +1226,7 @@ class Browser:
         config = self.store.config().accounts[account]
         if config.login and config.login.identity_contact and config.login.identity_contact.protocol:
             raise AccessError("NEEDS_USER", "harel_native_setup_required", "login")
-        if config.login_challenge == "standard-v1":
+        if config.login_challenge in {"standard-v1", "website-v1"}:
             raise AccessError("NEEDS_USER", "automatic_login_required", "login")
         if config.login_challenge == "pypi-totp-v1":
             raise AccessError("NEEDS_USER", "pypi_manual_setup_unavailable", "unknown")

@@ -410,6 +410,8 @@ class Broker:
         due(self.store)
         from .verification_recovery import recover
         recover(self.store)
+        from .website import methods_ready
+        methods_ready(self.store)
         self.tick_schedules()
         with self.store.db() as db:
             # Rotate the bounded batch so paused sign-ins cannot monopolize it.

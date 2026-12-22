@@ -8,6 +8,7 @@ from .errors import AccessError
 from .models import BrowserAccount, BrowserOperation, CodeSource, Configuration, LoginFactor, LoginForm, origin
 
 POLICY = "standard-v1"
+ADDED = frozenset({POLICY, "website-v1"})  # Every kind of website the owner can add.
 _LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _HOST = re.compile(rf"(?:{_LABEL}\.)+[a-z]{{2,63}}")
 _RESERVED = ("localhost", "local", "localdomain", "internal", "intranet", "corp", "test",
@@ -88,11 +89,15 @@ def validate_configuration(config, account, spec):
 
 def missing_factor(store, spec):
     """An unfinished setup has no website challenge or resumable submission."""
-    if isinstance(spec, BrowserAccount) and spec.login_challenge == POLICY:
+    if isinstance(spec, BrowserAccount) and spec.login_challenge in ADDED:
         for kind, factor in spec.login.factors.items():
             key = factor.code_source
             credential = store.get("source:" + key) or {}
-            if kind == "sms":
+            if kind == "email":
+                # Its mailbox is checked when a sign-in starts.
+                if credential.get("enabled") is not True:
+                    return "mailbox_not_connected"
+            elif kind == "sms":
                 if credential.get("enabled") is not True or not (store.get("phone-pair:" + key) or {}).get("token"):
                     return "phone_not_paired"
             elif not credential.get("seed") or credential.get("enabled") is False:
@@ -117,13 +122,13 @@ def remove(store, data):
     """Correct an unused profile. Never detach saved credentials, grants or factors."""
     from .factors import source_mutation
     if (not isinstance(data, dict) or set(data) != {"account", "consent"} or data["consent"] is not True
-            or not isinstance(data["account"], str) or not re.fullmatch("standard-[a-f0-9]{24}", data["account"])):
+            or not isinstance(data["account"], str) or not re.fullmatch("(?:standard|website)-[a-f0-9]{24}", data["account"])):
         raise AccessError("DENIED", "unsupported_standard_site")
     handle = data["account"]
     with store.lock("account:" + handle), store.lock("catalog"), ExitStack() as held:
         config = store.config()
         profile = config.accounts.get(handle)
-        if not isinstance(profile, BrowserAccount) or profile.login_challenge != POLICY:
+        if not isinstance(profile, BrowserAccount) or profile.login_challenge not in ADDED:
             raise AccessError("DENIED", "unsupported_standard_site")
         for key in profile.login.sources():
             held.enter_context(source_mutation(store, key))

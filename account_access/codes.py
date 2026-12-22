@@ -20,7 +20,7 @@ from email.utils import parsedate_to_datetime
 import pyotp
 
 from .errors import AccessError
-from .email_codes import MAX_MESSAGE_BYTES, login_code as email_login_code
+from .email_codes import MAX_MESSAGE_BYTES, login_code as email_login_code, website_login_code
 from .factors import source_mutation
 from .mailboxes import enrollment
 from .providers import get_json
@@ -114,7 +114,7 @@ class Codes:
         source = config.code_sources.get(source_id)
         if source is None or window.get("source_config") != source.model_dump():
             raise AccessError("DENIED", "login_code_source_changed")
-        if source.message_purpose and not self.device_binding(config, source_id, window["account"]):
+        if source.message_purpose and not self.purpose_binding(config, source, source_id, window["account"]):
             raise AccessError("DENIED", "login_code_source_changed", "email")
         account = self.mailbox_account(source)
         if mailbox_locked is not None and mailbox_locked != account:
@@ -167,7 +167,7 @@ class Codes:
     def resolve(self, source_id, started, used, *, pypi_user=None):
         source, window, credentials = self.check_window(source_id, started)
         config = self.store.config()
-        if source.message_purpose or pypi_user is not None:
+        if (source.message_purpose and source.message_purpose != "website-login-code") or pypi_user is not None:
             from .pypi_device import PURPOSE, user_id
             if (source.message_purpose != PURPOSE or pypi_user is None
                     or not self.device_binding(config, source_id, window["account"])):
@@ -312,7 +312,7 @@ class Codes:
         with self.store.lock("source:" + source_id):
             config = self.store.config()
             source = config.code_sources[source_id]
-            if source.message_purpose and not self.device_binding(config, source_id, account):
+            if source.message_purpose and not self.purpose_binding(config, source, source_id, account):
                 raise AccessError("DENIED", "login_code_source_changed", "email")
             window["source_config"] = source.model_dump()
             credentials = enrollment(self.store, source_id)
@@ -467,8 +467,19 @@ class Codes:
         return (getattr(account, "login_challenge", None) == "pypi-totp-v1"
                 and account.login and account.login.device_email_source == source_id)
 
+    @classmethod
+    def purpose_binding(cls, config, source, source_id, account_id):
+        """A special mail source works only for the one account it was made for."""
+        if source.message_purpose != "website-login-code":
+            return cls.device_binding(config, source_id, account_id)
+        account = config.accounts.get(account_id)
+        return (getattr(account, "login_challenge", None) == "website-v1"
+                and account.login and (factor := account.login.factor("email")) and factor.code_source == source_id)
+
     @staticmethod
     def email_value(raw, source, started, pypi_user):
+        if source.message_purpose == "website-login-code":
+            return website_login_code(raw, source)
         if source.message_purpose:
             from .pypi_device import confirmation_link
             return confirmation_link(raw, source, pypi_user, started)
@@ -485,10 +496,11 @@ class Codes:
                 # Search values are owner-authored, but still quote IMAP metacharacters.
                 def quote(s):
                     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
-                if any("\r" in x or "\n" in x for x in [source.sender, source.recipient, source.subject]):
+                if any("\r" in x or "\n" in x for x in [source.sender, source.recipient, source.subject or ""]):
                     raise AccessError("NEEDS_USER", "invalid_mail_filter", "email")
                 status, data = mailbox.uid("SEARCH", None, "UID", str(window["UIDNEXT"]) + ":*", "FROM", quote(source.sender),
-                                           "TO", quote(source.recipient), "SUBJECT", quote(source.subject))
+                                           "TO", quote(source.recipient),
+                                           *(["SUBJECT", quote(source.subject)] if source.subject else []))
                 if status != "OK":
                     raise AccessError("RETRYABLE", "mailbox_search_failed", "email")
                 if (not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], bytes)):

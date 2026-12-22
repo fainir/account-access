@@ -207,11 +207,11 @@ el("password-file").onchange=async()=>{
  try {if(file.size>4000000)throw new Error("password_file_too_large");let contents;try{contents=new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());}catch{throw new Error("invalid_password_export");}importPreview=await call("/owner/import/preview",{csv:contents});
  const review=el("import-review");review.replaceChildren();review.hidden=false;
  if(!importPreview.rows.some(row=>row.matches.length)){
-  review.append(text("strong","No supported logins found"),text("p","This file has no logins matching a supported website. Nothing was imported. Your saved accounts and verification connections are unchanged."));
+  review.append(text("strong","No supported logins found"),text("p","This file has no logins for public websites. Nothing was imported. Your saved accounts and verification connections are unchanged."));
   const retry=text("button","Choose another password file");retry.type="button";retry.onclick=()=>el("password-file").click();review.append(retry);
   importPreview=null;el("password-file").value="";return;
  }
- review.append(text("p","Select up to 32 logins and approve their reads. Selected saved logins will be replaced. Passwords are hidden."));
+ review.append(text("p","Select up to 100 logins and approve their reads. Selected saved logins will be replaced. Passwords are hidden."));
  const inputs=[];const importAuth=document.createElement("input");importAuth.type="checkbox";const authLabel=text("label","Also enroll included authenticator keys for supported login recovery");authLabel.prepend(importAuth);if(importPreview.rows.some(x=>x.has_authenticator))review.append(authLabel);
  for(const row of importPreview.rows.filter(x=>x.matches.length).slice(0,200)){
   const label=text("label",row.username+" · "+row.website);const check=document.createElement("input");check.type="checkbox";label.prepend(check);

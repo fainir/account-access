@@ -196,6 +196,40 @@ enum GatewayChecks {
             (try? OwnerGatewayRoute("owner/standard-site/remove",
                 body: JSONSerialization.data(withJSONObject: unusedSite.merging(change) { _, new in new }))) == nil
         }
+        let site = "website-" + String(repeating: "a", count: 24)
+        func websiteRoute(_ route: String, _ body: [String: Any]) -> OwnerGatewayRoute? {
+            try? OwnerGatewayRoute(route, body: JSONSerialization.data(withJSONObject: body))
+        }
+        let address: [String: Any] = ["login_url": "https://shop.example.org/users/sign_in", "consent": true]
+        let textMethod: [String: Any] = ["account": site, "method": "sms", "consent": true, "sender": "Example",
+                                         "template": "Your Example code is {code}"]
+        let mailMethod: [String: Any] = ["account": site, "method": "email", "consent": true, "sender": "example.org",
+                                         "mailbox": "mailbox-" + String(repeating: "b", count: 24)]
+        let extra: [String: Any] = ["account": site, "address": "https://login.example.org", "consent": true]
+        result["website_setup_requires_owner_authorization"] = [
+            ("owner/website", address), ("owner/website/method", textMethod), ("owner/website/method", mailMethod),
+            ("owner/website/method", ["account": site, "method": "totp", "consent": true]), ("owner/website/address", extra),
+            ("owner/standard-site/remove", ["account": site, "consent": true])
+        ].allSatisfy { (route: String, body: [String: Any]) in websiteRoute(route, body)?.requiresSetup == true }
+        let unsafeWebsites: [(String, [String: Any], [String: Any])] = [
+            ("owner/website", address, ["login_url": "http://shop.example.org/login"]),
+            ("owner/website", address, ["login_url": "https://shop.example.org/login?token=private"]),
+            ("owner/website", address, ["login_url": "https://shop.example.org:8443/login"]),
+            ("owner/website", address, ["login_url": "https://127.0.0.1/login"]),
+            ("owner/website", address, ["login_url": "https://a@shop.example.org/login"]),
+            ("owner/website", address, ["login_url": "https://shop.example.org"]),
+            ("owner/website", address, ["consent": 1]), ("owner/website", address, ["agents": ["all"]]),
+            ("owner/website/method", textMethod, ["template": "Your code is 482913 {code}"]),
+            ("owner/website/method", textMethod, ["account": "demo-web"]), ("owner/website/method", textMethod, ["method": "email"]),
+            ("owner/website/method", mailMethod, ["sender": "*.example.org"]), ("owner/website/method", mailMethod, ["mailbox": "all"]),
+            ("owner/website/method", mailMethod, ["consent": false]), ("owner/website/method", mailMethod, ["method": "passkey"]),
+            ("owner/website/address", extra, ["address": "https://login.example.org/path"]),
+            ("owner/website/address", extra, ["address": "http://login.example.org"]),
+            ("owner/website/address", extra, ["account": "standard-" + String(repeating: "a", count: 24)]),
+            ("owner/website/address", extra, ["consent": false])]
+        result["website_setup_rejects_unsafe_addresses_and_extra_authority"] = unsafeWebsites.allSatisfy {
+            websiteRoute($0.0, $0.1.merging($0.2) { _, new in new }) == nil
+        }
         let loginExportBody = try JSONSerialization.data(withJSONObject: ["account": "demo-web"])
         let loginExport = try OwnerGatewayRoute("owner/account/export", body: loginExportBody)
         let loginForget = try OwnerGatewayRoute("owner/account/forget", body: loginExportBody)

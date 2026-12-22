@@ -68,7 +68,11 @@ def test_selected_import_has_a_separate_unenrolled_source_and_narrow_grant(env):
 def test_import_aliases_are_exact_and_do_not_widen_browser_authority(env, origin, matched):
     _, broker, _ = env
     staged = preview(broker.store, "url,username,password\n" + origin + "/," + USER + "," + PASSWORD + "\n")
-    assert bool(staged["rows"][0]["matches"]) is matched
+    matches = staged["rows"][0]["matches"]
+    assert any(item["id"] == LEMON_ACCOUNT for item in matches) is matched
+    # Any other public host can only be added as itself, never through this connector.
+    others = [item for item in matches if item["id"] != LEMON_ACCOUNT]
+    assert all(item["new_website"] and item["label"] == origin.removeprefix("https://") for item in others)
     assert origin + "/" not in lemonsqueezy().login_post_urls
 
 

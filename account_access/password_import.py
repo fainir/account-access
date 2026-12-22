@@ -11,12 +11,13 @@ from urllib.parse import urlsplit
 
 from .errors import AccessError
 from .factors import replace_source, source_mutation
-from .models import BrowserAccount, Configuration, origin
+from .models import BrowserAccount, CodeSource, Configuration, origin
 from .account_context import describe
 
 MAX_BYTES = 4_000_000
 MAX_ROWS = 10_000
 MAX_ITEM_URIS = 64
+MAX_SELECTED = 100  # Each selected account is locked while its login is saved.
 SYNC_HINT = "password-sync-hint:"
 ITEM_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -180,6 +181,8 @@ def preview(store, contents):
     specs = {key: spec for key, spec in available(store).items()
              if any(matching_origin(spec, row["url"]) for row in rows)}
     config = store.config()
+    from . import website
+    used, offers = website.used_origins(config), {}
     include_sources(config, specs)
     config.accounts.update(specs)
     config = Configuration.model_validate(config.model_dump())
@@ -200,6 +203,16 @@ def preview(store, contents):
                     "operations": [{"name": n, "description": op.description}
                                    for n, op in spec.operations.items()]}
                    for k, spec in (exact or paths or candidates).items()]
+        login_url = None if matches else website.offer(row["url"], config, used)
+        if login_url:
+            # An offer only. The owner must select this row to add its website.
+            offers[row["id"]] = login_url
+            handle, spec = website.profile(login_url, test_mode=config.test_mode)
+            matches = [{"id": handle, **describe(spec, test_mode=config.test_mode),
+                        "new_website": True, "login_url": login_url, "authenticator_supported": True,
+                        "operations": [{"name": n, "description": op.description}
+                                       for n, op in spec.operations.items()]}]
+            authenticator_sources.add(handle + "-totp")
         public.append({"id": row["id"], "website": origin(row["url"]),
                        "username": row["username"], "matches": matches,
                        "has_authenticator": bool(row.get("totp")),
@@ -224,6 +237,7 @@ def preview(store, contents):
             store.put("password-import:" + ident, {"expires": time.time() + 600,
                       "rows": [r for r in rows if r["id"] in matched],
                       "fingerprints": {k: config.fingerprint(k) for k in specs},
+                      "websites": offers,
                       "source_generations": generations}, db=db)
     return {"status": "PREVIEW", "id": ident, "rows": public,
             "expires_in": 600, "unsupported": sum(not x["matches"] for x in public)}
@@ -233,7 +247,7 @@ def apply(broker, ident, selections, principals):
     from .catalog import entries, include_sources
     store = broker.store
     if (not isinstance(ident, str) or len(ident) != 48 or not isinstance(selections, list)
-            or not 1 <= len(selections) <= 32 or not principals):
+            or not 1 <= len(selections) <= MAX_SELECTED or not principals):
         raise AccessError("DENIED", "invalid_import_selection")
     with store.lock("password-import:" + ident):
         staged = store.get("password-import:" + ident)
@@ -245,7 +259,18 @@ def apply(broker, ident, selections, principals):
         chosen = []
         accounts = set()
         seeds = {}
+        from . import website
+        offers, added = staged.get("websites") or {}, {}
         for selection in selections:
+            login_url = offers.get(selection["row"]) if (
+                isinstance(selection, dict) and isinstance(selection.get("row"), str)) else None
+            if login_url and selection.get("account") == website.handle_for(login_url) and login_url not in added.values():
+                if selection["account"] in specs or website.offer(login_url, config, website.used_origins(config)) != login_url:
+                    raise AccessError("DENIED", "import_connector_changed")
+                added[selection["account"]] = login_url
+                _, specs[selection["account"]] = website.profile(
+                    login_url, ("totp",) if selection.get("include_authenticator") is True else (),
+                    test_mode=config.test_mode)
             if not isinstance(selection, dict) or set(selection) not in [{"row", "account", "operations"}, {"row", "account", "operations", "include_authenticator"}]:
                 raise AccessError("DENIED", "invalid_import_selection")
             row, account, ops = selection["row"], selection["account"], selection["operations"]
@@ -259,7 +284,12 @@ def apply(broker, ident, selections, principals):
             check = config.model_copy(deep=True)
             include_sources(check, {account: spec})
             check.accounts[account] = spec
+            if account in added and spec.login.sources():
+                check.code_sources[account + "-totp"] = CodeSource(kind="totp")
             fingerprint = check.fingerprint(account)
+            if account in added:
+                # The owner approves this new address by selecting its row.
+                staged["fingerprints"][account] = fingerprint
             if staged["fingerprints"].get(account) != fingerprint:
                 raise AccessError("DENIED", "import_connector_changed")
             include = selection.get("include_authenticator", False)
@@ -287,11 +317,20 @@ def apply(broker, ident, selections, principals):
             current = store.config()
             current_specs = {**entries(), **{key: spec for key, spec in current.accounts.items()
                                             if isinstance(spec, BrowserAccount)}}
+            if added and (added.keys() & current_specs.keys()
+                          or {origin(url) for url in added.values()} & website.used_origins(current)):
+                raise AccessError("DENIED", "import_connector_changed")
+            current_specs.update({account: specs[account] for account in added})
             selected = {account: current_specs[account] for account, _, _ in chosen
                         if account in current_specs}
             if len(selected) != len(chosen):
                 raise AccessError("DENIED", "import_connector_changed")
             include_sources(current, selected)
+            for account in added:
+                if specs[account].login.sources():
+                    if account + "-totp" in current.code_sources:
+                        raise AccessError("DENIED", "standard_source_in_use")
+                    current.code_sources[account + "-totp"] = CodeSource(kind="totp")
             current.accounts.update(selected)
             current = Configuration.model_validate(current.model_dump())
             # Waiting for a busy account must not adopt an intervening owner
@@ -310,6 +349,9 @@ def apply(broker, ident, selections, principals):
             store.configure(current)
             with store.db() as db:
                 for account, row, ops in chosen:
+                    previous = store.get("credential:" + account) or {}
+                    if any(previous.get(key) != row[key] for key in ("username", "password")):
+                        website.password_changed(account, db, time.time())
                     store.put("credential:" + account,
                               {"username": row["username"], "password": row["password"]}, db=db)
                     store.put("connection:" + account, None, db=db)

@@ -1,0 +1,242 @@
+"""Owner-added websites: ordinary sign-ins work, and a password stays where it was approved."""
+
+import json
+import time
+
+import pytest
+
+from account_access import authenticator_import, password_import, website as sites, website_login
+from account_access.broker import Broker
+from account_access.demo import DEMO_PASSWORD
+from account_access.models import Configuration
+from account_access.storage import Store, load_key
+from test_authenticator_import import uri
+from websites import USER, website
+
+
+@pytest.fixture
+def broker(tmp_path):
+    store = Store(tmp_path, load_key(tmp_path, tmp_path / "test.key", create=True))
+    store.configure(Configuration(test_mode=True, accounts={}))
+    store.new_client("test")
+    return Broker(store)
+
+
+def add(broker, site, path="/users/sign_in", *, password=DEMO_PASSWORD):
+    """The owner selects one row of a password export. There is no connector code."""
+    export = f"name,url,username,password\nExample,{site.origin}{path}?next=private-value,{USER},{password}\n"
+    preview = password_import.preview(broker.store, export)
+    row, = preview["rows"]
+    match, = row["matches"]
+    assert match["new_website"] and "private-value" not in json.dumps(preview) and password not in json.dumps(preview)
+    assert not broker.store.config().accounts
+    selected = [{"row": row["id"], "account": match["id"], "operations": ["session"]}]
+    assert password_import.apply(broker, preview["id"], selected, ["test"])["accounts"] == [match["id"]]
+    return match["id"]
+
+
+def sign_in(broker, account, *, again=False):
+    if again:
+        broker.store.put("login-attempt:" + account, 0)
+    return broker.run("test", account, "session")
+
+
+def stopped(broker, account, reason):
+    result = sign_in(broker, account)
+    assert (result["status"], result["reason"]) == ("NEEDS_USER", reason), result
+    assert not broker.store.get("connection:" + account)
+    return result
+
+
+def carried(site):
+    return [item for item in site.elsewhere if DEMO_PASSWORD in "".join(item)]
+
+
+@pytest.mark.parametrize("kind,path", [("native", "/users/sign_in"), ("native", "/"), ("script", "/login"),
+                                       ("form-stays", "/users/sign_in")])
+def test_an_export_row_signs_in_reuses_its_session_and_recovers(broker, kind, path):
+    with website(kind) as site:
+        account = add(broker, site, path)
+        assert site.logins == 0
+        first = sign_in(broker, account)
+        assert first["status"] == "COMPLETED" and first["data"] == {"authenticated": True}, first
+        assert site.logins == 1 and sign_in(broker, account)["status"] == "COMPLETED" and site.logins == 1
+        site.sessions.clear()
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 2
+        assert DEMO_PASSWORD not in json.dumps(first) and not any("private" in query for *_, query in site.paths)
+
+
+@pytest.mark.parametrize("kind,path", [("native", "/users/sign_in"), ("script", "/login")])
+def test_authenticator_code_completes_the_sign_in(broker, kind, path):
+    with website(kind, method="totp") as site:
+        account = add(broker, site, path)
+        asked = stopped(broker, account, "browser_totp_required")
+        assert asked["challenge"]["kind"] == "totp" and site.logins == 1 and not site.codes
+        saved = sites.connect_method(broker.store, {"account": account, "method": "totp", "consent": True})
+        broker.tick()
+        assert broker.store.pending(account)  # A method without its key cannot continue the sign-in.
+        review = authenticator_import.batch_preview(broker.store, [uri()])
+        authenticator_import.batch_apply(broker.store, review["id"], [{"source": saved["source"], "index": 0}])
+        broker.tick()
+        assert not broker.store.pending(account)
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED"
+        assert (site.logins, site.codes) == (2, 1)
+
+
+def test_a_third_party_script_cannot_send_the_password_away(broker):
+    with website("widget") as site:
+        account = add(broker, site)
+        result = sign_in(broker, account)
+        assert not carried(site) and all(not body for _, _, body in site.elsewhere), site.elsewhere
+        assert not any("v=" in path or "/c/" in path for _, path, _ in site.elsewhere)
+        assert result["reason"] == "website_form_unsafe" and site.logins == 0
+
+
+def test_an_unknown_encoding_cannot_leave_while_the_password_is_on_the_page(broker):
+    with website("quiet") as site:
+        account = add(broker, site)
+        assert sign_in(broker, account)["status"] == "COMPLETED"
+        assert site.logins == 1 and not site.elsewhere
+
+
+def test_a_copy_kept_by_a_script_cannot_leave_later(broker):
+    """From the login, the check after it, or any later visit with the saved session."""
+    with website("keeps") as site:
+        account = add(broker, site)
+        for _ in range(2):
+            result = sign_in(broker, account, again=True)
+            assert result["status"] == "COMPLETED" and not site.elsewhere, (result, site.elsewhere)
+        assert site.logins == 1
+        assert set(site.asked) == {"/keeps.js"}  # Even its own host receives no new address.
+        for listener in (lambda: site.datagrams.recv(1), site.streams.accept):
+            with pytest.raises(BlockingIOError):
+                listener()
+
+
+@pytest.mark.parametrize("kind,status,reason", [("stuck", "RETRYABLE", "browser_execution_failed"),
+                                                ("stuck-later", "NEEDS_USER", "website_sign_in_unconfirmed")])
+def test_a_page_that_never_stops_cannot_hold_the_shared_worker(broker, monkeypatch, kind, status, reason):
+    monkeypatch.setattr(website_login, "LIMIT_SECONDS", 12)
+    with website(kind) as site:
+        account = add(broker, site)
+        started = time.monotonic()
+        result = sign_in(broker, account)
+        assert (result["status"], result["reason"]) == (status, reason), result
+        assert time.monotonic() - started < 40 and site.logins == 0
+        if status == "RETRYABLE":  # One more try for a slow Mac, then its owner decides.
+            again = sign_in(broker, account, again=True)
+            assert (again["status"], again["reason"]) == ("NEEDS_USER", "website_page_unresponsive"), again
+            assert broker.store.pending(account)
+
+
+def test_a_sign_in_cut_off_after_typing_is_never_repeated_by_itself(broker):
+    with website() as site:
+        account = add(broker, site)
+        # The service ended before it could record why this attempt stopped.
+        broker.store.put(website_login.IN_DOUBT + account, {"started": time.time()})
+        stopped(broker, account, "website_sign_in_unconfirmed")
+        assert site.logins == 0
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 0
+        broker.store.resolve_login(account)  # The owner reviewed it.
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED"
+        assert not broker.store.get(website_login.IN_DOUBT + account)
+
+
+def test_live_connections_do_not_delay_or_freeze_a_sign_in(broker):
+    with website("busy") as site:
+        account = add(broker, site)
+        started = time.monotonic()
+        assert sign_in(broker, account)["status"] == "COMPLETED"
+        # Loose on purpose: a frozen worker never returns, a waiting one takes over 40 seconds.
+        assert time.monotonic() - started < 40
+        assert not any(path == "/live" for _, path, _ in site.paths)
+
+
+def test_a_separate_login_server_needs_the_owners_approval(broker):
+    with website("api") as site:
+        account = add(broker, site, "/login")
+        stopped(broker, account, "website_address_not_approved")
+        assert site.logins == 0
+        spec = broker.store.config().accounts[account]
+        assert sites.owner_view(broker.store, account, spec)["address_to_review"] == site.separate
+        for address in (site.outside, site.separate + "/", "https://example.org"):
+            with pytest.raises(Exception, match="website_address_changed"):
+                sites.approve_address(broker.store, {"account": account, "address": address, "consent": True})
+        sites.approve_address(broker.store, {"account": account, "address": site.separate, "consent": True})
+        assert not broker.store.pending(account)
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 1
+
+
+@pytest.mark.parametrize("kind,reason,attempts", [
+    ("query-form", "website_form_unsafe", 0),
+    ("elsewhere-form", "website_address_not_approved", 0),
+    ("leaves", "website_address_not_approved", 0),
+    ("passed-on", "website_address_not_approved", 1),
+    ("captcha", "browser_captcha_required", 0),
+    ("framed", "website_form_not_recognized", 0),
+    ("sign-up", "website_form_not_recognized", 0),
+    ("newsletter", "website_form_not_recognized", 0),
+    ("passkey", "browser_passkey_required", 1),
+    ("device", "browser_device_required", 1),
+    ("new-password", "browser_recovery_required", 1),
+    ("locked", "website_sign_in_unconfirmed", 1),
+    ("halfway", "website_sign_in_unconfirmed", 1),
+    ("choice", "website_code_method_unknown", 1),
+    ("empty", "website_address_not_approved", 1),  # Its scripts come from an address the owner may review.
+])
+def test_unsafe_or_unknown_pages_stop_without_sharing_the_password(broker, kind, reason, attempts):
+    with website(kind) as site:
+        account = add(broker, site)
+        stopped(broker, account, reason)
+        assert site.logins == attempts and not carried(site)
+        assert not any(DEMO_PASSWORD[::-1] in "".join(item) for item in site.elsewhere)
+        assert not any(DEMO_PASSWORD in query for *_, query in site.paths)
+        # A stopped sign-in is never tried again by itself.
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == attempts
+
+
+def test_a_login_page_that_moved_to_another_website_receives_nothing(broker):
+    with website("moved") as site:
+        account = add(broker, site, "/login")
+        stopped(broker, account, "website_address_not_approved")
+        assert not carried(site) and not any(USER in "".join(item) for item in site.elsewhere)
+
+
+def test_a_wrong_password_is_tried_once_until_the_owner_changes_it(broker):
+    with website() as site:
+        account = add(broker, site, password="fictional-old-password")
+        stopped(broker, account, "website_sign_in_rejected")
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 1
+        export = f"url,username,password\n{site.origin}/users/sign_in,{USER},{DEMO_PASSWORD}\n"
+        preview = password_import.preview(broker.store, export)
+        row, = preview["rows"]
+        password_import.apply(broker, preview["id"], [{"row": row["id"], "account": account, "operations": ["session"]}], ["test"])
+        assert not broker.store.pending(account)
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 2
+
+
+def test_a_maintenance_page_is_never_reported_as_signed_in(broker):
+    with website() as site:
+        account = add(broker, site)
+        assert sign_in(broker, account)["status"] == "COMPLETED"
+        site.down = True
+        result = sign_in(broker, account, again=True)
+        assert result["status"] == "NEEDS_USER" and site.logins == 1
+
+
+def test_waiting_codes_belong_to_one_website(broker, monkeypatch):
+    # Delivery itself is covered by the phone and mailbox tests.
+    with website(method="sms") as site:
+        account = add(broker, site)
+        stopped(broker, account, "browser_sms_required")
+        source = sites.connect_method(broker.store, {"account": account, "method": "sms", "consent": True, "sender": "Example",
+                                                     "template": "Your Example verification code is {code}"})["source"]
+        with broker.store.db() as db:
+            broker.store.put("source:" + source, {"enabled": True}, db=db)
+            broker.store.put("phone-pair:" + source, {"token": "fictional"}, db=db)
+        monkeypatch.setattr(broker.codes, "phone_ready", None)
+        broker.tick()
+        site.deliver = lambda code: broker.store.put("code-window:" + source, {
+            **broker.store.get("code-window:" + source), "incoming": [{"code": code}]})
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.codes == 1
+        assert time.time() - broker.store.get("login-attempt:" + account) < 60

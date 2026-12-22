@@ -15,11 +15,10 @@ If you already approved an account, ask your agent to sign in to that website.
 There is no need to import its unchanged password again. Only set up a method
 the website uses. Each account can sign in independently.
 
-1. Under **Passwords**, import a Chrome password export locally. For a compatible
-   [website outside the list](password-import.md#add-a-website-outside-the-list),
-   save its domain first if **Add a website** is available. Review each
-   selected username and what your agents can do before you save. Skip this
-   step for logins you already imported.
+1. Under **Passwords**, import a Chrome password export locally and select the
+   [websites your agents may sign in to](password-import.md#your-other-websites).
+   Review each selected username before you save. Skip this step for logins you
+   already imported.
 2. Under **Gmail or email**, look for **Mailbox checked**. A checked mailbox
    can be reused. Approve the login messages for the specific website once.
 3. For text messages, choose **Connect my Android phone**. Select the
@@ -53,7 +52,8 @@ The earlier per-website setup-key/QR path remains available under Verification.
 
 The [installed build 137](../qa/phone-recovery-137.md#installed-build-137) includes password import,
 email setup, a standalone Android test and Google Authenticator import.
-**Add a website** and direct pairing from the import summary require the new Mac build.
+Direct pairing from the import summary requires build 138. Signing in to other
+websites from an export requires the build after 138.
 The public 0.7.4 preview has different controls. A saved source
 alone does not confirm that a website has accepted a new sign-in.
 

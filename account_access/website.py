@@ -1,0 +1,306 @@
+"""Websites an owner adds from a password export or by address.
+
+Each one is a single exact HTTPS address with one login. An agent can ask only
+whether it is signed in. Codes come from sources that belong to this website.
+"""
+
+import hashlib
+import re
+import time
+from contextlib import ExitStack
+from urllib.parse import urlsplit
+
+from .errors import AccessError
+from .factors import replace_source, source_mutation
+from .models import BrowserAccount, BrowserOperation, CodeSource, Configuration, LoginFactor, LoginForm, origin
+from .website_network import family, public, shared
+
+POLICY = "website-v1"
+PURPOSE = "website-login-code"
+METHODS = ("email", "sms", "totp")
+HANDLE = re.compile(r"website-[a-f0-9]{24}")
+# Harel and Phoenix keep their own reviewed decisions.
+EXCLUDED = ("harel-group.co.il", "fnx.co.il", "phoenix.co.il")
+_DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+_NOT_LOGIN = re.compile(r"sign.?up|regist|join|creat|reset|recover|forgot|change|settings|profile|checkout", re.IGNORECASE)
+# Anyone can send mail from these, so they cannot stand for one website.
+_MAIL_PROVIDERS = frozenset({"aol.com", "gmail.com", "gmx.com", "googlemail.com", "hotmail.com", "icloud.com", "live.com",
+                             "mail.com", "me.com", "msn.com", "outlook.com", "proton.me", "protonmail.com", "yahoo.com"})
+_CODE_MESSAGE = re.compile(r"\b(?:sign[- ]?in|log[- ]?in|code|passcode|otp|one[- ]time|verification)\b|קוד|כניסה", re.IGNORECASE)
+_OTHER = re.compile(r"reset|recover|transfer|payment|purchase|withdraw|approve|authori[sz]|transaction|"
+                    r"sign[- ]?up|register|תשלום|העברה|איפוס|שחזור|הרשמה", re.IGNORECASE)
+
+
+def refuse(reason):
+    raise AccessError("DENIED", reason)
+
+
+def login_address(url, test_mode=False):
+    """Keep only a public address and path. Queries in exports can hold private values."""
+    if not isinstance(url, str) or not 0 < len(url) <= 4096 or not url.isascii() or not url.isprintable():
+        raise ValueError("Expected a website address")
+    parts = urlsplit(url)
+    if not public(url, test_mode):
+        raise ValueError("Expected a public HTTPS website")
+    host = parts.hostname
+    if (any(host == name or host.endswith("." + name) for name in EXCLUDED)
+            or any(label.startswith("xn--") for label in host.split("."))):
+        raise ValueError("This website needs its own support")
+    path = parts.path or "/"
+    if len(path) > 300 or _NOT_LOGIN.search(path) or re.search(r"[0-9a-fA-F]{16}|[^A-Za-z0-9/._~%:+-]", path):
+        path = "/"  # The website's own sign-in link leads to its form.
+    return origin(url) + path
+
+
+def handle_for(login_url):
+    return "website-" + hashlib.sha256(origin(login_url).encode()).hexdigest()[:24]
+
+
+def profile(login_url, methods=(), hosts=(), test_mode=False):
+    if login_address(login_url, test_mode) != login_url:
+        raise ValueError("Expected a reviewed login address")
+    site, handle = origin(login_url), handle_for(login_url)
+    hosts = sorted(set(hosts) - {site})
+    if any(not public(host, test_mode) or origin(host) != host for host in hosts) or not set(methods) <= set(METHODS):
+        raise ValueError("Expected exact public addresses and known methods")
+    # The form is found on the live page. These names are not page selectors.
+    return handle, BrowserAccount(
+        kind="browser", label=urlsplit(site).netloc, login_url=login_url, login_challenge=POLICY,
+        login_hosts=hosts, javascript=True, ready_selector="website-signed-in",
+        login=LoginForm(username_selector="", password_selector="", submit_selector="website-login-form",
+                        factors={method: LoginFactor(code_selector="website-code", code_submit_selector="website-code-form",
+                                                     code_source=handle + "-" + method) for method in sorted(set(methods))}),
+        operations={"session": BrowserOperation(url=login_url, description="Confirm signed-in status only",
+                                                session_only=True)})
+
+
+def mail_source(source):
+    """One mailbox and one sender domain. The message check is in email_codes."""
+    return (source.kind in {"gmail", "imap"} and source.message_purpose == PURPOSE
+            and isinstance(source.sender, str) and len(source.sender) <= 200 and bool(_DOMAIN.fullmatch(source.sender))
+            and not shared(source.sender) and source.sender not in _MAIL_PROVIDERS
+            and isinstance(source.recipient, str) and bool(re.fullmatch(r"[^\s<>@]+@[^\s<>@]+", source.recipient))
+            and source.subject is None and source.template is None
+            and (bool(source.account) and source.host is None if source.kind == "gmail"
+                 else bool(source.host) and source.account is None))
+
+
+def message_source(sender, template):
+    if (not isinstance(sender, str) or not 1 <= len(sender) <= 100 or not sender.isprintable()
+            or sender.strip() != sender or not isinstance(template, str) or not 10 <= len(template) <= 500
+            or not template.isprintable() or template.strip() != template or template.count("{code}") != 1
+            or re.search(r"[{}]|\d{4}", template.replace("{code}", ""))
+            or not _CODE_MESSAGE.search(template.replace("{code}", "")) or _OTHER.search(template)):
+        raise ValueError("Expected a fixed login message")
+    return CodeSource(kind="phone_relay", sender=sender, recipient="paired-android-phone", template=template)
+
+
+def validate_configuration(config, account, spec):
+    """Refuse edits that add scripts to other connectors, routes or shared codes."""
+    factors = spec.login.factors if spec.login else {}
+    if (account, spec) != profile(spec.login_url, factors, spec.login_hosts, config.test_mode):
+        raise ValueError("An added website requires its fixed profile")
+    for method, factor in factors.items():
+        source = config.code_sources.get(factor.code_source)
+        valid = source is not None and (
+            source == CodeSource(kind="totp") if method == "totp"
+            else mail_source(source) if method == "email"
+            else source == message_source(source.sender, source.template))
+        shared = any(other != account and isinstance(item, BrowserAccount) and item.login
+                     and factor.code_source in item.login.sources() for other, item in config.accounts.items())
+        if not valid or shared:
+            raise ValueError("An added website requires its own verification source")
+
+
+def used_origins(config):
+    """Existing connectors keep their own reviewed rules."""
+    from .catalog import entries
+    result = set()
+    for spec in [*entries().values(), *config.accounts.values()]:
+        urls = [operation.url for operation in spec.operations.values()]
+        if isinstance(spec, BrowserAccount):
+            urls += [spec.login_url, *spec.password_import_origins, *spec.login_post_urls]
+        else:
+            urls += [spec.authorization_url, spec.token_url, *spec.api_origins]
+        result |= {origin(url) for url in urls}
+    return result
+
+
+def offer(url, config, used):
+    """An export row's own login page, for the owner to approve. Nothing is saved."""
+    try:
+        login_url = login_address(url, config.test_mode)
+    except ValueError:
+        return None
+    return None if origin(login_url) in used else login_url
+
+
+def register(store, data):
+    """Save one address. This visits nothing, stores no login and grants nothing."""
+    from .standard_site import _occupied
+    if not isinstance(data, dict) or set(data) != {"login_url", "consent"} or data["consent"] is not True:
+        refuse("unsupported_website")
+    with store.lock("catalog"):
+        config = store.config()
+        try:
+            login_url = login_address(data["login_url"], config.test_mode)
+            handle, spec = profile(login_url, test_mode=config.test_mode)
+        except ValueError:
+            refuse("unsupported_website")
+        if origin(login_url) in used_origins(config):
+            refuse("standard_site_in_use")
+        with store.db() as db:
+            if handle in config.accounts or _occupied(db, handle, [handle + "-" + method for method in METHODS]):
+                refuse("standard_site_in_use")
+        config.accounts[handle] = spec
+        store.configure(Configuration.model_validate(config.model_dump()))
+    return {"status": "ADDED", "account": handle, "login_url": login_url}
+
+
+def _account(config, data, fields):
+    if (not isinstance(data, dict) or set(data) != {"account", "consent"} | fields or data["consent"] is not True
+            or not isinstance(data["account"], str) or not HANDLE.fullmatch(data["account"])):
+        refuse("unsupported_website")
+    spec = config.accounts.get(data["account"])
+    if not isinstance(spec, BrowserAccount) or spec.login_challenge != POLICY:
+        refuse("unsupported_website")
+    return data["account"], spec
+
+
+def _publish(store, previous, updated, account, db):
+    """Carry the owner's existing permissions to the change they just approved."""
+    before, after = previous.fingerprint(account), updated.fingerprint(account)
+    db.execute("UPDATE grants SET fingerprint=? WHERE account=? AND fingerprint=?", (after, account, before))
+    for prefix in ("connection:", "password-link:", "password-sync-hint:"):
+        row = db.execute("SELECT value FROM records WHERE id=?", (prefix + account,)).fetchone()
+        value = store.unseal(prefix + account, row[0]) if row else None
+        if isinstance(value, dict) and value.get("fingerprint") == before:
+            store.put(prefix + account, {**value, "fingerprint": after}, db=db)
+
+
+def connect_method(store, data):
+    """Add one code source to one website after the owner reviews it."""
+    method = data.get("method") if isinstance(data, dict) else None
+    fields = {"totp": set(), "sms": {"sender", "template"}, "email": {"mailbox", "sender"}}.get(method)
+    if fields is None:
+        refuse("unsupported_website")
+    account, _ = _account(store.config(), data, fields | {"method"})
+    source_id = account + "-" + method
+    with ExitStack() as held:
+        for key in ["account:" + account, "catalog", "mailbox-profiles"]:
+            held.enter_context(store.lock(key, timeout=2))
+        held.enter_context(source_mutation(store, source_id))
+        previous = store.config()
+        _, spec = _account(previous, data, fields | {"method"})
+        credential = None
+        if method == "email":
+            from .device_email_setup import _profile
+            mailbox = _profile(store, data["mailbox"])
+            common = {"recipient": mailbox["username"], "sender": data["sender"], "message_purpose": PURPOSE}
+            gmail = mailbox.get("kind") == "gmail"
+            definition = ({"kind": "gmail", "account": mailbox["account"], **common} if gmail
+                          else {"kind": "imap", "host": mailbox["host"], "port": mailbox["port"], **common})
+            credential = ({"enabled": True, "gmail_mailbox": data["mailbox"], "gmail_generation": mailbox["generation"],
+                           "gmail_authorization": mailbox["authorization_id"]} if gmail
+                          else {"enabled": True, "mailbox": data["mailbox"]})
+        try:
+            source = (CodeSource(kind="totp") if method == "totp"
+                      else message_source(data["sender"], data["template"]) if method == "sms"
+                      else CodeSource(**definition))
+        except ValueError:
+            refuse("invalid_login_message" if method == "sms" else "invalid_login_sender")
+        if method == "sms" and any(
+                key != source_id and item.kind == "phone_relay" and item.sender == source.sender
+                and item.template == source.template for key, item in previous.code_sources.items()):
+            refuse("standard_source_in_use")
+        updated = previous.model_copy(deep=True)
+        changed = updated.code_sources.get(source_id) != source
+        updated.code_sources[source_id] = source
+        _, updated.accounts[account] = profile(spec.login_url, {*spec.login.factors, method}, spec.login_hosts,
+                                               previous.test_mode)
+        updated = Configuration.model_validate(updated.model_dump())
+        store.configure(updated)
+        with store.db() as db:
+            _publish(store, previous, updated, account, db)
+            if credential:
+                replace_source(store, source_id, credential, db=db)
+            elif changed and source_id in previous.code_sources:
+                # A changed SMS filter needs a new pairing on the phone.
+                replace_source(store, source_id, {"enabled": False}, db=db)
+                store.put("phone-pair:" + source_id, None, db=db)
+    store.audit("owner", account, "", "website_method_connected", method)
+    return {"status": "CONNECTED" if credential else "SAVED", "account": account, "source": source_id}
+
+
+def approve_address(store, data):
+    """Let one more exact address receive this website's login."""
+    account, _ = _account(store.config(), data, {"address"})
+    with store.lock("account:" + account, timeout=2), store.lock("catalog", timeout=2):
+        previous = store.config()
+        _, spec = _account(previous, data, {"address"})
+        review = store.get("website-review:" + account) or {}
+        address = data["address"]
+        # The app can approve only the address a stopped sign-in reported.
+        if not isinstance(address, str) or review.get("address") != address:
+            refuse("website_address_changed")
+        updated = previous.model_copy(deep=True)
+        try:
+            _, updated.accounts[account] = profile(spec.login_url, spec.login.factors, {*spec.login_hosts, address},
+                                                   previous.test_mode)
+            updated = Configuration.model_validate(updated.model_dump())
+        except ValueError:
+            refuse("unsupported_website")
+        store.configure(updated)
+        with store.db() as db:
+            _publish(store, previous, updated, account, db)
+            store.put("website-review:" + account, None, db=db)
+            store.resolve_login(account, db=db)
+    store.audit("owner", account, "", "website_address_approved")
+    return {"status": "APPROVED", "account": account, "address": address}
+
+
+def password_changed(account, db, now):
+    """A different saved password repairs only a refused password."""
+    db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL "
+               "AND kind='login' AND reason='website_sign_in_rejected'", (now, account))
+
+
+def methods_ready(store):
+    """Continue a stopped sign-in once the code source it asked for is connected.
+
+    The website still decides. This only ends the setup stop for that method.
+    """
+    from .standard_site import missing_factor
+    with store.db() as db:
+        waiting = db.execute("SELECT id,account,kind FROM challenges WHERE resolved IS NULL AND kind IN ('email','sms','totp') "
+                             "AND reason='browser_' || kind || '_required' AND account LIKE 'website-%'").fetchall()
+    config = store.config() if waiting else None
+    for challenge in waiting:
+        spec = config.accounts.get(challenge["account"])
+        if (not isinstance(spec, BrowserAccount) or spec.login_challenge != POLICY
+                or challenge["kind"] not in spec.login.factors or missing_factor(store, spec)):
+            continue
+        with store.db() as db:
+            db.execute("UPDATE challenges SET resolved=? WHERE id=? AND resolved IS NULL", (time.time(), challenge["id"]))
+        store.audit("service", challenge["account"], "", "website_method_ready", challenge["kind"])
+
+
+def mailboxes(store):
+    """Mailboxes the owner already connected and checked, for one website's codes."""
+    from .harel_setup import available
+    from .mailbox_oauth import profiles
+    return [*available(store), *({key: item[key] for key in ("id", "label", "recipient")} for item in profiles(store))]
+
+
+def owner_view(store, account, spec):
+    """What the setup screen may offer next. No page content or saved value."""
+    if spec.login_challenge != POLICY:
+        return {}
+    review = store.get("website-review:" + account) or {}
+    address = review.get("address")
+    return {"website": True, "login_url": spec.login_url, "methods": sorted(spec.login.factors),
+            "approved_addresses": [origin(spec.login_url), *spec.login_hosts],
+            "suggested_sender": family(spec.login_url),
+            # The page chose this address. Say plainly when it is not the same website.
+            **({"address_to_review": address, "address_is_related": family(address) == family(spec.login_url)}
+               if isinstance(address, str) else {})}

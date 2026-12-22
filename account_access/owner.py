@@ -368,13 +368,15 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 state["browser_session_requests"] = requests(broker, owner=True)
                 if guided:
                     from .catalog import view
-                    from .standard_site import removable
+                    from .standard_site import ADDED, removable
+                    from .website import owner_view as website_view
                     state["standard_site_available"] = True
                     state["catalog"] = view()
                     present = {item["id"] for item in state["catalog"]}
                     state["catalog"] += [{"id": key, **describe(spec, test_mode=config.test_mode), "url": spec.login_url,
                                           **({"standard_site": True, "standard_site_removable": removable(broker.store, key, spec)}
-                                             if spec.login_challenge == "standard-v1" else {}),
+                                             if spec.login_challenge in ADDED else {}),
+                                          **website_view(broker.store, key, spec),
                                           "operations": [{"name": n, "description": op.description}
                                                          for n, op in spec.operations.items()]}
                                          for key, spec in config.accounts.items()
@@ -437,6 +439,9 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                                                        if isinstance(spec, BrowserAccount) and spec.login
                                                        and key in spec.login.sources()]})
                 state["code_sources"] = source_views
+                if guided:
+                    from .website import mailboxes as website_mailboxes
+                    state["website_mailboxes"] = website_mailboxes(broker.store)
                 if guided and server_socket is not None and not local_host_actions:
                     from .harel_setup import available, _vacant
                     state["harel_email_setup"] = {"available": _vacant(broker.store, config),
@@ -775,7 +780,7 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     for account in result["accounts"]:
                         # Registered websites sign in at the agent's first request.
                         # Import can precede phone pairing and authenticator transfer.
-                        if imported.accounts[account].login_challenge == "standard-v1":
+                        if imported.accounts[account].login_challenge in {"standard-v1", "website-v1"}:
                             continue
                         ident = new_job(account)
                         threading.Thread(target=verify, args=(account, ident), daemon=True).start()
@@ -797,6 +802,12 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 if guided and self.path == "/owner/standard-site":
                     from .standard_site import register
                     self.send(200, register(broker.store, data))
+                    return
+                if guided and self.path in {"/owner/website", "/owner/website/method", "/owner/website/address"}:
+                    from .website import approve_address, connect_method, register as add_website
+                    change = {"/owner/website": add_website, "/owner/website/method": connect_method,
+                              "/owner/website/address": approve_address}[self.path]
+                    self.send(200, change(broker.store, data))
                     return
                 if guided and self.path == "/owner/standard-site/remove":
                     from .standard_site import remove
@@ -920,6 +931,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                                 broker.store.put("password-link:" + account, None, db=db)
                                 from .password_import import SYNC_HINT
                                 broker.store.put(SYNC_HINT + account, None, db=db)
+                                from .website import password_changed
+                                password_changed(account, db, time.time())
                                 if previous_link:
                                     # Replacing this source repairs its own
                                     # prerequisite, not website authentication.

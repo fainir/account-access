@@ -18,7 +18,7 @@ def environment(spec, *, test_mode=False):
     urls = [operation.url for operation in spec.operations.values()]
     if isinstance(spec, BrowserAccount):
         urls += [spec.login_url, *spec.read_resources, *spec.login_resources,
-                 *spec.login_assets, *spec.login_post_urls, *spec.password_import_origins]
+                 *spec.login_assets, *spec.login_post_urls, *spec.login_hosts, *spec.password_import_origins]
     else:
         urls += [spec.authorization_url, spec.token_url, *spec.api_origins]
         if spec.revoke_url:

@@ -266,7 +266,7 @@ remain separate acceptance steps.
 | What you see | What to do |
 | --- | --- |
 | Agent cannot find Account Access | Start a fresh session. See [automatic setup](docs/automatic-sessions.md). |
-| Imported entry is unsupported | A reviewed website connector is required; importing alone cannot add one. |
+| Imported entry is left out | It is an app, a local address or a website that needs its own support. See [your other websites](docs/password-import.md#your-other-websites). |
 | Password saved, account not connected | Open **Review sign-in help** for connection and verification options. This version cannot open a visible sign-in window. |
 | `NEEDS_USER` | Complete the specific owner step locally. Keep the same task; do not send secrets in chat. |
 | `DENIED` | Review account permissions locally. The agent must respect the denial. |

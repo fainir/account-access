@@ -140,12 +140,19 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
             reply(200, Data("{\"status\":\"REMOVED\"}".utf8))
             return
         }
-        if route == "owner/standard-site" {
+        if route.hasPrefix("owner/website") {
             let input = try! JSONSerialization.jsonObject(with: body!) as! [String: Any]
             sourceRequestLock.withLock { websiteRequestLog.append(input) }
-            let id = "standard-" + String(repeating: "f", count: 24)
-            if !omitNewWebsite { state["catalog"] = [["id": id, "standard_site": true, "label": "Fixture website"]] }
-            reply(200, try! JSONSerialization.data(withJSONObject: ["status": "ADDED", "account": id]))
+            let id = "website-" + String(repeating: "f", count: 24)
+            var status = "ADDED"
+            if route == "owner/website" {
+                if !omitNewWebsite { state["catalog"] = [["id": id, "standard_site": true, "website": true, "label": "Fixture website"]] }
+            } else {
+                status = route == "owner/website/address" ? "APPROVED" : input["method"] as? String == "email" ? "CONNECTED" : "SAVED"
+                state["catalog"] = (state["catalog"] as? [[String: Any]] ?? []).map { $0.filter { $0.key != "address_to_review" } }
+                state["accounts"] = (state["accounts"] as? [[String: Any]] ?? []).map { $0.merging(["challenges": [[String: Any]]()]) { _, new in new } }
+            }
+            reply(200, try! JSONSerialization.data(withJSONObject: ["status": status, "account": id]))
             return
         }
         if route.hasPrefix("owner/harel/") {
@@ -563,79 +570,214 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         owner.accept(channel.state)
         owner.showAutomaticSetup()
         buttons().first { $0.title == "Add a website" }!.performClick(nil)
-        let form = owner.standardSiteForm!
-        precondition(!form.submit.isEnabled && !form.consent.isEnabled && form.smsViews.allSatisfy { $0.isHidden })
-        precondition(labels().contains { $0.contains("/login/totp") && $0.contains("/login/sms") && $0.contains("/account") })
+        let form = owner.websiteForm!
+        precondition(!form.submit.isEnabled && !form.consent.isEnabled)
+        precondition(labels().contains { $0.contains("passkey") && $0.contains("CAPTCHA") })
         precondition(!views(owner.stack).contains { $0 is NSSecureTextField })
-        for bad in ["https://app.example.com", "app.example.com/path", "foo:443", "192.0.2.1", "App.example.com",
-                    "app.example.com:443", "xn--fixture.com", "one..com", "app.example.com@another.com", "a" + String(repeating: "b", count: 64) + ".com"] {
-            form.domain.stringValue = bad
-            owner.standardSiteInputChanged()
-            precondition(!form.consent.isEnabled && !form.submit.isEnabled)
+        for bad in ["", "http://app.example.com/login", "https://foo:443/", "https://192.0.2.1/login", "https://app.example.com:8443/login",
+                    "https://xn--fixture.com/login", "https://one..com/", "https://someone@app.example.com/login", "https://localhost/login",
+                    "https://app.example.com/a b", "javascript:alert(1)"] {
+            form.address.stringValue = bad
+            owner.websiteInputChanged()
+            precondition(!form.consent.isEnabled && !form.submit.isEnabled, bad)
         }
-        form.domain.stringValue = "  app.example.com  "
-        owner.standardSiteInputChanged()
-        precondition(form.consent.isEnabled && !form.submit.isEnabled && form.hint.stringValue.contains("https://app.example.com/login"))
-        owner.saveStandardSite(form.submit)
+        form.address.stringValue = "  https://App.example.com/users/sign_in?token=private#part  "
+        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: form.address))
+        precondition(form.loginURL == "https://app.example.com/users/sign_in" && form.consent.isEnabled && !form.submit.isEnabled)
+        precondition(form.hint.stringValue.contains("https://app.example.com/users/sign_in") && !form.hint.stringValue.contains("private"))
+        owner.saveWebsite(form.submit)
         precondition(channel.websiteRequests.isEmpty && !owner.busy)
         form.consent.performClick(nil)
         precondition(form.submit.isEnabled)
-        form.method.selectItem(at: 2)
-        owner.standardSiteInputChanged()
-        precondition(!form.submit.isEnabled && form.consent.state == .off && form.smsViews.allSatisfy { !$0.isHidden })
-        form.sender.stringValue = "Fixture"
-        for bad in ["Login message", "Login {code}{code}", "Login {code} {}", "Login {code} 0000", "Login reset {code}",
-                    "Login purchase {code}", "Recovery {code}", "Payment {code}", "Login {code}\n"] {
-            form.template.stringValue = bad
-            owner.standardSiteInputChanged()
-            precondition(!form.consent.isEnabled && !form.submit.isEnabled)
-        }
-        form.template.stringValue = "Example sign-in: {code}"
-        owner.standardSiteInputChanged()
-        precondition(form.hint.stringValue.contains("/login/sms"))
-        form.consent.performClick(nil)
-        form.sender.stringValue = " New Sender"
-        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: form.sender))
-        precondition(form.consent.state == .off && !form.submit.isEnabled)
-        form.sender.stringValue = "New Sender"
-        owner.standardSiteInputChanged()
+        form.address.stringValue = "app.example.com"
+        owner.websiteInputChanged()
+        precondition(form.loginURL == "https://app.example.com/" && form.consent.state == .off && !form.submit.isEnabled)
         form.consent.performClick(nil)
         form.submit.performClick(nil)
-        owner.saveStandardSite(form.submit)
+        owner.saveWebsite(form.submit)
         awaitResponse()
         precondition(channel.websiteRequests.count == 1 && owner.section == "automatic-setup")
         let message = channel.websiteRequests[0]
-        precondition(message.count == 5 && message["method"] as? String == "sms" && message["consent"] as? Bool == true)
-        precondition(message["website"] as? String == "https://app.example.com")
-        precondition(message["sender"] as? String == "New Sender" && message["template"] as? String == "Example sign-in: {code}")
-        precondition(owner.standardSiteForm == nil && owner.accounts.isEmpty && owner.catalog.count == 1)
+        precondition(message.count == 2 && message["login_url"] as? String == "https://app.example.com/" && message["consent"] as? Bool == true)
+        precondition(owner.websiteForm == nil && owner.accounts.isEmpty && owner.catalog.count == 1)
         precondition(labels().contains { $0.contains("Website saved") } && buttons().contains { $0.title == "Import my passwords" })
         owner.connections()
         precondition(!buttons().contains { $0.title == "Connect" } && !views(owner.stack).contains { $0 is NSSecureTextField })
-        for (index, method) in ["password", "totp"].enumerated() {
-            owner.showStandardSite()
-            let current = owner.standardSiteForm!
-            current.domain.stringValue = "fixture\(index).example.com"
-            current.method.selectItem(at: 2)
-            current.sender.stringValue = "Unused"
-            current.template.stringValue = "Unused login {code}"
-            current.method.selectItem(at: index)
-            owner.standardSiteInputChanged()
-            precondition(current.sender.stringValue.isEmpty && current.template.stringValue.isEmpty)
-            current.consent.performClick(nil)
-            if index == 1 {
-                channel.omitNewWebsite = true
-                channel.state["catalog"] = []
-            }
-            current.submit.performClick(nil)
-            awaitResponse()
-            precondition(channel.websiteRequests.count == index + 2)
-            let body = channel.websiteRequests[index + 1]
-            precondition(body.count == 3 && body["method"] as? String == method && body["consent"] as? Bool == true)
-        }
+        owner.showStandardSite()
+        channel.omitNewWebsite = true
+        channel.state["catalog"] = []
+        owner.websiteForm!.address.stringValue = "https://other.example.com/login"
+        owner.websiteInputChanged()
+        owner.websiteForm!.consent.performClick(nil)
+        owner.websiteForm!.submit.performClick(nil)
+        awaitResponse()
         precondition(labels().contains { $0.contains("not confirmed") })
         precondition(channel.verificationRequestCount == 0 && channel.sourceRequests.isEmpty)
-        print("PASS: adding a standard website requires a reviewed exact domain and sign-in method, sends SMS settings only for SMS and checks the import list without logging in")
+        print("PASS: adding a website requires a reviewed public address, drops private query details and checks the import list without logging in")
+        checkWebsiteReview(owner, channel)
+        checkWebsiteImport(owner)
+    }
+
+    static func checkWebsiteReview(_ owner: AccountAccess, _ channel: NativeOwnerScreenFixture) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func buttons() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        func awaitResponse() {
+            let deadline = Date().addingTimeInterval(5)
+            while owner.busy && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
+            precondition(!owner.busy)
+        }
+        let id = "website-" + String(repeating: "c", count: 24)
+        let mailbox = "mailbox-" + String(repeating: "b", count: 24)
+        let extra = "https://login.example.org"
+        func reset(_ reason: String, _ kind: String, address: Bool = false) {
+            var site: [String: Any] = ["id": id, "label": "shop.example.com", "standard_site": true, "website": true, "methods": [String](),
+                "login_url": "https://shop.example.com/login", "approved_addresses": ["https://shop.example.com"], "suggested_sender": "example.com"]
+            if address { site["address_to_review"] = extra; site["address_is_related"] = false }
+            channel.state["catalog"] = [site]
+            channel.state["website_mailboxes"] = [["id": mailbox, "label": "Checked fixture mailbox", "recipient": "fixture@example.test"]]
+            channel.state["accounts"] = [["account": id, "label": "shop.example.com", "environment": "live", "saved_login_available": true,
+                "portable_ready": true, "connected": false, "challenges": [["reason": reason, "kind": kind]]]]
+            owner.accept(channel.state)
+        }
+        let start = channel.websiteRequests.count
+        reset("website_address_not_approved", "login", address: true)
+        owner.ready()
+        precondition(labels().contains { $0.contains("not approved") } && !buttons().contains { $0.title == "Reconnect" })
+        buttons().first { $0.title == "Review this website" }!.performClick(nil)
+        precondition(labels().contains { $0.contains(extra) } && !buttons().contains { $0.title == "Check this sign-in now" })
+        precondition(labels().contains { $0.contains("That is a different website") })
+        buttons().first { $0.title == "Allow " + extra }!.performClick(nil)
+        awaitResponse()
+        var sent = channel.websiteRequests[start]
+        precondition(sent.count == 3 && sent["account"] as? String == id && sent["address"] as? String == extra && sent["consent"] as? Bool == true)
+        precondition(labels().contains { $0.contains("Address allowed") } && !buttons().contains { $0.title.hasPrefix("Allow ") })
+
+        reset("browser_email_required", "email")
+        owner.showWebsite(id)
+        precondition(labels().contains { $0.contains("Connect that method below") })
+        buttons().first { $0.title == "Connect a verification method" }!.performClick(nil)
+        var form = owner.websiteMethodForm!
+        precondition(form.selected == "email" && form.domain.stringValue == "example.com" && form.consent.isEnabled && !form.submit.isEnabled)
+        for bad in ["", "shop", "*.example.com", "news@example.com", "Example.com"] {
+            form.domain.stringValue = bad
+            owner.websiteInputChanged()
+            precondition(!form.consent.isEnabled, bad)
+        }
+        form.domain.stringValue = "example.com"
+        owner.websiteInputChanged()
+        form.consent.performClick(nil)
+        form.submit.performClick(nil)
+        awaitResponse()
+        sent = channel.websiteRequests[start + 1]
+        precondition(sent.count == 5 && sent["method"] as? String == "email" && sent["mailbox"] as? String == mailbox && sent["sender"] as? String == "example.com")
+
+        reset("browser_sms_required", "sms")
+        owner.showWebsite(id)
+        buttons().first { $0.title == "Connect a verification method" }!.performClick(nil)
+        form = owner.websiteMethodForm!
+        precondition(form.selected == "sms" && form.views["sms"]!.allSatisfy { !$0.isHidden } && form.views["email"]!.allSatisfy { $0.isHidden })
+        form.sender.stringValue = "Fixture"
+        for bad in ["Hello {code} there", "Login {code}{code}", "Login {code} {}", "Login code {code} 0000", "Reset code {code}",
+                    "Payment code {code}", "Login {code}\n"] {
+            form.template.stringValue = bad
+            owner.websiteInputChanged()
+            precondition(!form.consent.isEnabled && !form.submit.isEnabled, bad)
+        }
+        form.template.stringValue = "Your Example code is {code}"
+        owner.websiteInputChanged()
+        form.consent.performClick(nil)
+        form.sender.stringValue = " Fixture"
+        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: form.sender))
+        precondition(form.consent.state == .off && !form.submit.isEnabled)
+        form.sender.stringValue = "Fixture"
+        owner.websiteInputChanged()
+        form.consent.performClick(nil)
+        form.submit.performClick(nil)
+        awaitResponse()
+        sent = channel.websiteRequests[start + 2]
+        precondition(sent.count == 5 && sent["method"] as? String == "sms" && sent["template"] as? String == "Your Example code is {code}")
+
+        reset("browser_totp_required", "totp")
+        owner.showWebsite(id)
+        buttons().first { $0.title == "Connect a verification method" }!.performClick(nil)
+        form = owner.websiteMethodForm!
+        precondition(form.selected == "totp" && form.views.values.joined().allSatisfy { $0.isHidden } && form.consent.isEnabled)
+        form.consent.performClick(nil)
+        form.submit.performClick(nil)
+        awaitResponse()
+        sent = channel.websiteRequests[start + 3]
+        precondition(sent.count == 3 && sent["method"] as? String == "totp" && channel.websiteRequests.count == start + 4)
+        for reason in ["website_form_not_recognized", "website_refused_automatic_login", "website_form_unsafe", "website_sign_in_rejected",
+                       "website_sign_in_unconfirmed", "website_page_unresponsive", "website_code_method_unknown", "browser_passkey_required", "verification_code_rejected"] {
+            let text = owner.websiteStopMessage(["reason": reason])
+            precondition(text.count > 60 && !text.contains("_"), reason)
+        }
+        precondition(channel.verificationRequestCount == 0)
+        print("PASS: an added website shows why it stopped and sends only the reviewed address or verification method")
+    }
+
+    // Render-only examples for a visual check. Nothing is sent.
+    static func websitePreview(_ owner: AccountAccess, _ mode: String) {
+        let id = "website-" + String(repeating: "c", count: 24)
+        owner.standardSiteAvailable = true
+        owner.websiteMailboxes = [["id": "mailbox-" + String(repeating: "b", count: 24), "label": "Checked fixture mailbox", "recipient": "fixture@example.test"]]
+        owner.catalog = [["id": id, "label": "shop.example.com", "standard_site": true, "website": true, "methods": ["totp"],
+            "login_url": "https://shop.example.com/login", "approved_addresses": ["https://shop.example.com"], "suggested_sender": "example.com",
+            "address_to_review": "https://login.example.org"]]
+        owner.accounts = [["account": id, "label": "shop.example.com", "environment": "live", "saved_login_available": true, "portable_ready": true,
+            "challenges": [["reason": mode == "website-method" ? "browser_email_required" : "website_address_not_approved", "kind": mode == "website-method" ? "email" : "login"]]]]
+        if mode == "website-import" {
+            let names = ["bank.example.net", "books.example.com", "community.example.org", "photos.example.com", "shop.example.com", "travel.example.org"]
+            owner.reviewImport(["id": String(repeating: "a", count: 48), "unsupported": 2, "rows": names.enumerated().map { index, name -> [String: Any] in
+                ["id": "\(index)", "username": "owner@example.test", "website": "https://" + name, "matches": [["id": "website-\(index)", "label": name,
+                    "new_website": true, "operations": [["name": "session", "description": "Confirm signed-in status only"]]]]]
+            }])
+        } else {
+            owner.showWebsite(id)
+            if mode == "website-method" {
+                let button = NSButton(title: "", target: nil, action: nil)
+                button.identifier = NSUserInterfaceItemIdentifier(id)
+                owner.showWebsiteMethod(button)
+            }
+        }
+    }
+
+    static func checkWebsiteImport(_ owner: AccountAccess) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        func site(_ index: Int, host: Int? = nil) -> [String: Any] {
+            let name = "site\(host ?? index).example.com"
+            return ["id": "\(index)", "username": "user\(index)", "website": "https://" + name, "matches": [[
+                "id": "website-\(host ?? index)", "label": name, "new_website": true, "login_url": "https://" + name + "/login",
+                "operations": [["name": "session", "description": "Confirm signed-in status only"]]]]]
+        }
+        let listed: [String: Any] = ["id": "1000", "username": "listed", "website": "https://listed.example.com", "matches": [[
+            "id": "listed", "label": "Listed", "operations": [["name": "projects", "description": "Read projects"]]]]]
+        owner.reviewImport(["id": String(repeating: "a", count: 48), "unsupported": 3,
+                            "rows": (0..<200).map { site($0) } + [listed, site(200, host: 7), ["id": "1001", "matches": [[String: Any]]()]]])
+        let added = owner.importRows.filter { $0.isNew }
+        precondition(owner.importRows.count == 202 && added.count == 201 && owner.importRows.first?.id == "1000")
+        precondition(owner.importRows.allSatisfy { $0.check.state == .off } && added.filter { !$0.check.isHidden }.count == AccountAccess.importShown)
+        precondition(labels().contains { $0.contains("Search to find the others") } && labels().contains { $0.contains("Left out: 3") })
+        owner.importSearch!.stringValue = " SITE7.example "
+        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: owner.importSearch!))
+        let pair = added.filter { !$0.check.isHidden }
+        precondition(pair.count == 2 && Set(pair.map { $0.id }) == ["7", "200"])
+        pair[0].check.performClick(nil)
+        pair[1].check.performClick(nil)
+        precondition(pair[0].check.state == .off && pair[1].check.state == .on) // One login for each website.
+        owner.importSearch!.stringValue = ""
+        owner.filterImport()
+        precondition(!pair[1].check.isHidden)
+        owner.selectShownImports()
+        var chosen = added.filter { $0.check.state == .on }
+        precondition(chosen.count == AccountAccess.importShown + 1 && pair[0].check.state == .off)
+        precondition(owner.importRows[0].check.state == .off) // Matching accounts keep their own reviewed choice.
+        for row in added where row.check.state == .off && row.id != pair[0].id && Int(row.id)! < 190 { row.check.performClick(nil) }
+        chosen = added.filter { $0.check.state == .on }
+        precondition(chosen.count == AccountAccess.importLimit && Set(chosen.map { $0.entry["id"] as! String }).count == chosen.count)
+        print("PASS: a long password export is searchable, starts with nothing selected and keeps one login for each website")
     }
 
     static func checkPendingWebsite(_ owner: AccountAccess) {
@@ -689,7 +831,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         while owner.busy && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
         precondition(!owner.busy && channel.removals.count == 1 && channel.removals[0].count == 2)
         precondition(channel.removals[0]["account"] as? String == draft && channel.removals[0]["consent"] as? Bool == true)
-        precondition(owner.catalog.count == 2 && owner.standardSiteForm != nil && owner.removableStandardSites.isEmpty)
+        precondition(owner.catalog.count == 2 && owner.websiteForm != nil && owner.removableStandardSites.isEmpty)
         precondition(channel.verificationRequestCount == 0 && channel.sourceRequests.isEmpty)
         print("PASS: only unused websites can be removed with confirmation. Transfers exclude unimported logins and pending imports offer the exact missing method without starting a login")
     }
@@ -931,6 +1073,8 @@ final class AuthenticatorBatchPreviewAction: NSObject {
                 owner.showAutomaticSetup()
                 owner.window.contentView?.layoutSubtreeIfNeeded()
                 if mode == "automatic-methods", let last = owner.stack.arrangedSubviews.last { last.scrollToVisible(last.bounds) }
+            } else if mode.hasPrefix("website-") {
+                websitePreview(owner, mode)
             } else if mode == "standard-signin" {
                 owner.standardSiteAvailable = true
                 owner.showStandardSite()

@@ -1,0 +1,570 @@
+"""Sign in to a website its owner added, and prove it with a side-by-side check.
+
+The page chooses only which visible fields to use. This module checks the
+address before each value is typed and stops on anything it does not know.
+"""
+
+import os
+import signal
+import threading
+import time
+from contextlib import ExitStack, contextmanager
+from urllib.parse import urlsplit, urlunsplit
+
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
+
+from .errors import AccessError
+from .models import origin
+from .website_form import SIGN_IN, Form, find
+from .website_network import WebsiteNetwork, public
+
+LOAD_SECONDS = 15
+RESULT_SECONDS = 20
+LIMIT_SECONDS = 300  # Above every ordinary wait, including two minutes for a code.
+IN_DOUBT = "website-attempt:"
+SLOW = "website-unresponsive:"
+# Every connection must pass the gate, also from parts of the browser that page rules do not see.
+LAUNCH = ["--disable-shared-workers", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
+STOPS = frozenset({"captcha", "passkey", "device", "recovery"})
+SMS_KINDS = frozenset({"phone_relay"})
+MAIL_KINDS = frozenset({"gmail", "imap"})
+
+
+def stop(reason, kind="unknown"):
+    raise AccessError("NEEDS_USER", reason, kind)
+
+
+def plain(url):
+    """An address without its query, which can hold a private or one-time value."""
+    parts = urlsplit(url)
+    route = parts.fragment if parts.fragment.startswith("/") and not set("=?&") & set(parts.fragment) else ""
+    return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", "", route))
+
+
+class WebsiteLogin:
+    def __init__(self, browser, chromium, account, spec, authorization, secret_values):
+        self.browser, self.store, self.codes = browser, browser.store, browser.codes
+        self.chromium, self.account, self.spec = chromium, account, spec
+        self.authorization, self.secret_values = authorization, secret_values
+        self.test_mode = self.store.config().test_mode
+        self.approved = frozenset({origin(spec.login_url), *spec.login_hosts})
+        self.network = self.page = None
+        self.details = {}
+        self.form_url = None
+        self.before = 0, 0
+        self.next = None         # Where the website continues after sign-in, if not approved yet.
+        self.submitted = False   # The last typed value was sent.
+        self.typed = False       # A password or code was typed, so the outcome matters.
+
+    def open(self, state=None, *, files=None, sealed=False):
+        network = WebsiteNetwork(self.chromium, self.approved, state=state, files=files, sealed=sealed,
+                                 test_mode=self.test_mode, authorization=self.authorization)
+        try:
+            return network, network.open()
+        except Exception:
+            network.close()
+            raise
+
+    # Reading the page
+
+    def gate(self, network, form):
+        if network.verification or form.captcha:
+            stop("browser_captcha_required", "captcha")
+        if form.kind == "choice":
+            stop("website_code_method_unknown", "method")
+        if form.kind in STOPS:
+            stop("browser_" + form.kind + "_required", form.kind)
+
+    def visit(self, network, page, url, *, settle=4, seconds=LOAD_SECONDS):
+        """Wait for a sign-in form, or for a page that finished without one. Also say if it finished."""
+        page.goto(url, timeout=LOAD_SECONDS * 1000, wait_until="domcontentloaded")
+        started = time.monotonic()
+        seen = None
+        while True:
+            self.authorization.check()
+            form = find(page)
+            waited = time.monotonic() - started
+            if network.verification or form.captcha or waited >= seconds:
+                return form, waited, False
+            if form.kind == "none":
+                # A page that offers a sign-in link has drawn enough to follow it.
+                quiet = min(settle, 1.5) if form.link is not None else settle
+                if network.idle(quiet) and waited >= quiet:
+                    return form, waited, True
+            elif form.kind != "loading":
+                # Pages can draw a password before its name. Look twice, longer without a name.
+                look = form.kind, form.signature, form.username is None
+                if seen is None or seen[0] != look:
+                    seen = look, time.monotonic()
+                elif time.monotonic() - seen[1] >= (2 if form.kind == "password" and form.username is None else 0.2):
+                    return form, waited, True
+            page.wait_for_timeout(100)
+
+    def confirm(self, state, address):
+        """The same address must ask a stranger to sign in, and must not ask this session."""
+        network, page = self.open()
+        try:
+            anonymous, waited, _ = self.visit(network, page, address)
+            self.gate(network, anonymous)
+            if not anonymous.asks and (anonymous.link is None or anonymous.member) or (network.status or 0) >= 500:
+                return None
+            asked_at, files = plain(page.url), network.files
+        finally:
+            network.close()
+        # Website storage can hold a copy of a typed password, so this browser starts sealed.
+        network, page = self.open(state, files=files, sealed=True)
+        try:
+            # Give a script-drawn form more time than it needed for a stranger.
+            form, _, finished = self.visit(network, page, address, settle=max(1.5, min(12, 2 * waited)))
+            self.gate(network, form)
+            if (not finished or form.kind != "none" or form.asks or form.link is not None or network.checking
+                    or (network.status or 0) >= 400 or origin(page.url) not in self.approved):
+                return None
+            # No form is not enough. The website must also answer in its own way.
+            if not form.member and (not anonymous.asks or plain(page.url) == asked_at):
+                return None
+            # A page without its scripts can be empty at any address.
+            if not form.member and form.size < (200 if network.missing else 10):
+                return None
+            return network.context.storage_state(indexed_db=True)
+        except (PlaywrightError, ValueError):
+            if network.left is None:
+                raise
+            return None
+        finally:
+            # One more address of this website may be all that is missing. Its owner decides.
+            self.next = network.left or network.suggestion() or self.next
+            network.close()
+
+    # Saved sessions
+
+    def saved(self, connection):
+        state = connection.get("state")
+        address = connection.get("signed_in_url") or self.spec.login_url
+        if not state or not (state.get("cookies") or state.get("origins")):
+            return None
+        return self.confirm(state, address)
+
+    def save(self, state, address):
+        """Keep only the address that passed the side-by-side check."""
+        self.browser.save(self.account, state, authorization=self.authorization, signed_in_url=address)
+
+    # Typing
+
+    def approved_page(self, form):
+        site = origin(self.page.url)
+        if site not in self.approved:
+            self.review(site)
+        return form
+
+    def review(self, address):
+        """Remember one public address for the owner. The agent sees only the reason."""
+        if address and public(address, self.test_mode) and origin(address) == address:
+            self.store.put("website-review:" + self.account, {"address": address, "created": time.time()})
+        stop("website_address_not_approved", "login")
+
+    def type(self, field, value, *, secret=True):
+        if field is None:
+            stop("website_form_not_recognized")
+        # The last check and the first keystroke happen on the same page.
+        if origin(self.page.url) not in self.approved or field.owner_frame() != self.page.main_frame:
+            stop("website_form_changed")
+        if secret:
+            self.seal(value)
+        with self.authorization.authorize():
+            field.fill(value, timeout=3000)
+        if field.input_value(timeout=2000) != value:
+            stop("website_form_changed")
+
+    def seal(self, *values):
+        self.before = self.network.started, self.network.sent
+        self.submitted, self.typed, self.network.left = False, True, None
+        self.network.seal(*values)
+
+    def submitted_itself(self, form):
+        """Many pages send a code as soon as its last digit is typed."""
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            self.page.wait_for_timeout(100)
+            current = find(self.page)
+            if self.network.started > self.before[0] or (current.kind, current.signature) != (form.kind, form.signature):
+                self.submitted = True
+                return True
+        return False
+
+    def submit(self, form, field):
+        self.authorization.check()
+        self.sent_wrongly()  # A page that already tried to share the value gets no submission.
+        self.submitted = True
+        if origin(self.page.url) not in self.approved:
+            stop("website_form_changed")
+        try:
+            if form.submit is None:
+                raise PlaywrightError("no button")
+            form.submit.click(trial=True, timeout=2000)
+        except PlaywrightError:
+            field.press("Enter", timeout=5000, no_wait_after=True)
+            return
+        form.submit.click(timeout=5000, no_wait_after=True)
+
+    def sent_wrongly(self):
+        if self.network.unsafe:
+            stop("website_form_unsafe")
+        if self.network.unapproved or self.network.left and not self.submitted:
+            self.review(self.network.unapproved or self.network.left)
+
+    def rejected(self, form):
+        """Blame the password only when the website received it or said so."""
+        if not self.network.sent:
+            address = self.network.suggestion()
+            if address:
+                self.review(address)
+            if not form.error:
+                stop("website_sign_in_unconfirmed")
+        stop("website_sign_in_rejected", "login")
+
+    def after(self, previous, expected):
+        """Follow one submission until the page asks for something else or finishes."""
+        started = time.monotonic()
+        sent = self.before[1]
+        form = previous
+        while time.monotonic() - started < RESULT_SECONDS:
+            self.page.wait_for_timeout(150)
+            self.authorization.check()
+            self.sent_wrongly()
+            if self.network.left:
+                return Form("none")  # Sign-in continues at another address. The check below decides.
+            form = find(self.page)
+            waited = time.monotonic() - started
+            if form.kind == "loading":
+                continue
+            same = form.signature == previous.signature and form.kind == previous.kind
+            if self.network.verification or form.captcha and not same:
+                stop("browser_captcha_required", "captcha")
+            if form.kind in STOPS | {"choice"} and self.network.idle(1):
+                self.gate(self.network, form)
+            if form.kind in expected and not same:
+                return form
+            if same and waited >= 1 and self.network.idle(1) and (form.error or self.network.sent > sent and waited >= 4):
+                return form
+            if form.kind == "none" and waited >= 1 and self.network.idle(1.5):
+                return form
+        return form
+
+    # The sign-in
+
+    def first_form(self):
+        form, _, _ = self.visit(self.network, self.page, self.spec.login_url)
+        for _ in range(3):  # A click before the page is ready does nothing, so one may repeat.
+            # Follow the website's own "Log in", then "Log in with email". Nothing is typed yet.
+            if form.kind != "none" or form.link is None or self.network.verification:
+                break
+            try:
+                form.link.click(timeout=3000, no_wait_after=True)
+            except PlaywrightError:
+                stop("website_form_not_recognized")
+            seen, deadline = form, time.monotonic() + LOAD_SECONDS
+            while time.monotonic() < deadline:
+                self.page.wait_for_timeout(150)
+                form = find(self.page)
+                if form.captcha or self.network.verification or form.kind not in {"none", "loading"}:
+                    self.page.wait_for_timeout(300)  # Let the rest of the form appear.
+                    form = find(self.page)
+                    break
+                if form.kind == "none" and (form.asks and not seen.asks
+                                            or self.network.idle(3) and time.monotonic() > deadline - LOAD_SECONDS + 4):
+                    break
+        self.gate(self.network, form)
+        status = self.network.status or 0
+        if status >= 500:
+            raise AccessError("RETRYABLE", "website_unavailable")
+        if form.kind not in SIGN_IN and (status in {401, 403, 429} or self.network.checking):
+            stop("website_refused_automatic_login")
+        if form.kind not in SIGN_IN:
+            stop("website_form_not_recognized")
+        self.approved_page(form)
+        self.form_url = self.page.url
+        return form
+
+    def begin_sources(self, started):
+        """Prepare codes before a password can trigger their delivery."""
+        errors = {}
+        for method, factor in self.spec.login.factors.items():
+            try:
+                self.codes.begin(factor.code_source, self.account, started)
+            except AccessError as error:
+                error.source_id = factor.code_source
+                errors[method] = error
+        if errors and len(errors) == len(self.spec.login.factors):
+            raise next(iter(errors.values()))
+        return errors
+
+    def method(self, form, completed, errors):
+        """Use the one code this page names. Never guess between two."""
+        configured = set(self.spec.login.factors)
+        named = set(form.methods)
+        if len(named) == 1:
+            method = next(iter(named))
+            if method not in configured:
+                stop("browser_" + method + "_required", method)
+        elif len(named & configured) == 1:
+            method = next(iter(named & configured))
+        elif not named and len(configured) == 1:
+            method = next(iter(configured))
+        else:
+            stop("website_code_method_unknown", "method")
+        if method in completed:
+            stop("verification_code_rejected", method)
+        if method in errors:
+            raise errors[method]
+        return method
+
+    def code(self, method, started, used):
+        source_id = self.spec.login.factors[method].code_source
+        kind = self.store.config().code_sources[source_id].kind
+        if kind not in {"totp": {"totp"}, "sms": SMS_KINDS, "email": MAIL_KINDS}[method]:
+            stop("factor_type_changed", method)
+        deadline = time.monotonic() + min(self.spec.login.code_wait_ms / 1000, max(0, started + 120 - time.time()))
+        while time.monotonic() < deadline:
+            self.authorization.check()
+            try:
+                value = self.codes.resolve(source_id, started, used.setdefault(source_id, set()))
+            except AccessError as error:
+                error.source_id = source_id
+                raise
+            if value:
+                if self.secret_values is not None:
+                    self.secret_values.add(value)
+                return source_id, value
+            self.page.wait_for_timeout(1000)
+        stop("login_code_not_received", method)
+
+    def enter_code(self, form, value):
+        fields = form.code
+        if len(fields) > 1:
+            if len(fields) != len(value):
+                stop("website_code_length_changed")
+            # Some pages submit by themselves after the last box.
+            for index, (field, digit) in enumerate(zip(fields, value)):
+                if origin(self.page.url) not in self.approved:
+                    stop("website_form_changed")
+                if not index:
+                    self.seal(value)
+                try:
+                    field.fill(digit, timeout=3000)
+                except PlaywrightError:
+                    if index + 1 < len(fields):
+                        raise
+            return fields[-1]
+        self.type(fields[0], value)
+        return fields[0]
+
+    def run(self, state):
+        from .password_sync import refresh
+        refresh(self.store, self.account, force=True)
+        self.authorization.check()
+        credential = self.store.get("credential:" + self.account) or {}
+        if not self.spec.login.credential_ready(credential):
+            stop("password_not_connected")
+        if self.secret_values is not None:
+            self.secret_values.add(credential["password"])
+        if time.time() - self.store.get("login-attempt:" + self.account, 0) < 60:
+            raise AccessError("RETRYABLE", "login_retry_cooldown")
+        self.settled()
+        self.network, self.page = self.open(remembered(state))
+        started = None
+        try:
+            form = self.first_form()
+            started = time.time()
+            errors = self.begin_sources(started)
+            named = form.kind == "identity"
+            if named:
+                # A failed first step also counts, so a page cannot be hammered.
+                self.store.put("login-attempt:" + self.account, time.time())
+                self.type(form.username, credential["username"], secret=False)
+                self.submit(form, form.username)
+                previous, form = form, None
+                form = self.after(previous, {"password", "code"})
+                if form.kind == "identity":
+                    self.rejected(form)
+                self.approved_page(form)
+            if form.kind == "password":
+                self.password(form, credential, named=named)
+                form = self.after(form, {"code", "password", "identity"})
+                if form.kind in SIGN_IN:
+                    if origin(self.page.url) not in self.approved:
+                        self.review(origin(self.page.url))
+                    self.rejected(form)
+            completed, used = [], {}
+            while form.kind == "code":
+                self.approved_page(form)
+                method = self.method(form, completed, errors)
+                source_id, value = self.code(method, started, used)
+                current = find(self.page)  # A page can change while a message is on its way.
+                if current.kind != "code" or current.signature != form.signature:
+                    stop("verification_page_changed")
+                self.codes.check_window(source_id, started)
+                field = self.enter_code(current, value)
+                if not self.submitted_itself(current):
+                    self.submit(current, field)
+                completed.append(method)
+                form = self.after(current, {"code", "password", "identity"})
+                if form.kind in SIGN_IN or form.kind == "code" and form.signature == current.signature:
+                    stop("verification_code_rejected", method)
+            self.sent_wrongly()
+            self.gate(self.network, form)
+            if form.kind != "none":
+                stop("website_sign_in_unconfirmed")
+            self.finish(completed)
+            self.store.put(IN_DOUBT + self.account, None)
+        except PlaywrightError:
+            self.authorization.check()
+            self.sent_wrongly()
+            if self.typed:
+                stop("website_sign_in_unconfirmed")  # Trying again could lock the account.
+            raise
+        except AccessError as error:
+            if self.typed and error.status == "RETRYABLE":
+                stop("website_sign_in_unconfirmed")
+            if error.status == "NEEDS_USER" and not self.page.is_closed():
+                from .browser_diagnostics import capture
+                try:
+                    self.details = capture(self.page, self.spec)
+                except Exception:
+                    pass  # Diagnostics never replace the original stop.
+            raise
+        finally:
+            if started is not None:
+                for source_id in self.spec.login.sources():
+                    self.codes.finish(source_id, started)
+            self.network.close()
+
+    def settled(self):
+        """Never repeat a typed password unless its owner has seen how the last one ended."""
+        doubt = self.store.get(IN_DOUBT + self.account)
+        if not doubt:
+            return
+        with self.store.db() as db:
+            seen = db.execute("SELECT 1 FROM challenges WHERE account=? AND created>=? AND resolved IS NOT NULL LIMIT 1",
+                              (self.account, doubt["started"])).fetchone()
+        if not seen:
+            stop("website_sign_in_unconfirmed")
+
+    def password(self, form, credential, *, named):
+        if form.username is None and not named:
+            stop("website_form_not_recognized")  # Never send a password without its name.
+        if form.username is not None and form.username.input_value(timeout=2000) != credential["username"]:
+            if form.username.is_editable():
+                self.type(form.username, credential["username"], secret=False)
+        current = find(self.page)  # Typing a name can redraw the form.
+        if current.kind != "password" or current.signature != form.signature:
+            stop("website_form_changed")
+        if current.captcha:
+            stop("browser_captcha_required", "captcha")
+        self.store.put("login-attempt:" + self.account, time.time())
+        self.store.put(IN_DOUBT + self.account, {"started": time.time()})
+        self.type(current.password, credential["password"])
+        self.submit(current, current.password)
+
+    def finish(self, completed):
+        state = self.network.context.storage_state(indexed_db=True)
+        self.next = self.network.left
+        # A saved home page may show no form, so also try the page that did.
+        addresses = [self.spec.login_url]
+        for url in [self.form_url, self.page.url]:
+            address = plain(url or "")
+            if public(address, self.test_mode) and address not in addresses:
+                addresses.append(address)
+        if not (state.get("cookies") or state.get("origins")):
+            stop("website_sign_in_unconfirmed")
+        for address in addresses:
+            confirmed = self.confirm(state, address)
+            if confirmed:
+                self.save(confirmed, address)
+                self.store.resolve_login(self.account)
+                self.store.audit("service", self.account, "", "login_recovered")
+                for method in completed:
+                    self.store.audit("service", self.account, "", "login_factor_completed", method)
+                return
+        if self.next:
+            self.review(self.next)
+        stop("website_sign_in_unconfirmed")
+
+
+def remembered(state):
+    """Cookies only the server could set, such as a trusted device. Scripts never reach these."""
+    cookies = [cookie for cookie in (state or {}).get("cookies", []) if cookie.get("httpOnly")]
+    return {"cookies": cookies, "origins": []} if cookies else None
+
+
+@contextmanager
+def deadline(chromium, seconds):
+    """A page can keep its own scripts running forever. End the browser, never this service."""
+    session = chromium.new_browser_cdp_session()
+    ident, = [item["id"] for item in session.send("SystemInfo.getProcessInfo")["processInfo"] if item["type"] == "browser"]
+    ended = threading.Event()
+
+    def end():
+        ended.set()
+        os.kill(ident, signal.SIGKILL)
+    timer = threading.Timer(seconds, end)
+    timer.daemon = True
+    timer.start()
+    try:
+        yield ended
+    finally:
+        timer.cancel()
+
+
+def read(browser, account, operation, spec, *, connection, authorization, secret_values=None, on_attention=None):
+    from .website import POLICY
+    if spec.login_challenge != POLICY or operation.url != spec.login_url or not operation.session_only:
+        raise AccessError("DENIED", "unsupported_website")
+    store = browser.store
+    stage = "playwright_start"
+    try:
+        with sync_playwright() as driver, ExitStack() as held:
+            stage = "browser_launch"
+            chromium = driver.chromium.launch(headless=True, chromium_sandbox=True, args=LAUNCH)
+            ended = held.enter_context(deadline(chromium, LIMIT_SECONDS))
+            login = WebsiteLogin(browser, chromium, account, spec, authorization, secret_values)
+            try:
+                stage = "authentication_check"
+                state = login.saved(connection or {})
+                if state:
+                    login.save(state, connection.get("signed_in_url") or spec.login_url)
+                    return {"authenticated": True}
+                from .standard_site import missing_factor
+                reason = missing_factor(store, spec)
+                if reason:
+                    # Finish setup before a password can request a code.
+                    raise AccessError("DENIED", reason)
+                for key in browser.code_locks(spec):
+                    held.enter_context(store.lock(key, timeout=0))
+                stage = "login_flow"
+                login.run((connection or {}).get("state"))
+                return {"authenticated": True}
+            except (AccessError, PlaywrightError) as error:
+                if ended.is_set() and isinstance(error, PlaywrightError):
+                    # A slow Mac may need one more try. A page that never answers needs its owner.
+                    previous = store.get(SLOW + account) or 0
+                    store.put(SLOW + account, time.time())
+                    if time.time() - previous < 3600:
+                        error = AccessError("NEEDS_USER", "website_page_unresponsive")
+                if isinstance(error, AccessError) and on_attention:
+                    on_attention(error.status, error.reason, error.kind, login.details)
+                raise error
+            finally:
+                chromium.close()
+    except PlaywrightError:
+        authorization.check()
+        store.audit("service", account, "", "browser_execution_failed", stage)
+        raise AccessError("RETRYABLE", "browser_execution_failed") from None
+    except AccessError:
+        raise
+    except Exception:
+        if stage != "playwright_start":
+            raise
+        store.audit("service", account, "", "browser_execution_failed", stage)
+        raise AccessError("RETRYABLE", "browser_driver_unavailable") from None

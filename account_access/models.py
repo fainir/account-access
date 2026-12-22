@@ -216,7 +216,11 @@ class BrowserAccount(StrictModel):
     login_resources: list[str] = Field(default_factory=list, max_length=100)
     login_assets: list[str] = Field(default_factory=list, max_length=150)
     login_asset_discovery: Literal["github"] | None = None
-    login_challenge: Literal["pypi-totp-v1", "standard-v1"] | None = None
+    login_challenge: Literal["pypi-totp-v1", "standard-v1", "website-v1"] | None = None
+    # Exact extra addresses the owner approved to receive this website's login.
+    # Left out while empty: existing fingerprints stay the same, and the previous
+    # build can still read these settings if an update is rolled back.
+    login_hosts: list[str] = Field(default_factory=list, max_length=4, exclude_if=lambda hosts: not hosts)
     browser_channel: Literal["chrome"] | None = None
     login_post_urls: list[str] = Field(default_factory=list, max_length=32)
     javascript: bool = False
@@ -234,7 +238,7 @@ class BrowserAccount(StrictModel):
 
 class CodeSource(StrictModel):
     kind: Literal["totp", "gmail", "twilio", "imap", "mac_messages", "phone_relay", "google_messages"]
-    message_purpose: Literal["pypi-device-confirmation"] | None = None
+    message_purpose: Literal["pypi-device-confirmation", "website-login-code"] | None = None
     account: Handle | None = None
     sender: str | None = Field(default=None, max_length=200)
     recipient: str | None = Field(default=None, max_length=200)
@@ -246,6 +250,11 @@ class CodeSource(StrictModel):
 
     @model_validator(mode="after")
     def requirements(self):
+        if self.message_purpose == "website-login-code":
+            from .website import mail_source
+            if not mail_source(self):
+                raise ValueError("Website login mail requires one approved sender domain and mailbox")
+            return self
         if self.message_purpose:
             if (self.kind not in {"gmail", "imap"} or self.sender != "noreply@pypi.org"
                     or self.subject != "[PyPI] Unrecognized login to your PyPI account"
@@ -285,9 +294,14 @@ class Configuration(StrictModel):
                 if account.login_challenge == "standard-v1":
                     from .standard_site import validate_configuration
                     validate_configuration(self, handle, account)
+                elif account.login_challenge == "website-v1":
+                    from .website import validate_configuration
+                    validate_configuration(self, handle, account)
                 elif account.login_challenge == "pypi-totp-v1":
                     from .pypi_challenge import validate_configuration
                     validate_configuration(account, self.test_mode)
+                if account.login_hosts and account.login_challenge != "website-v1":
+                    raise ValueError("Extra login addresses require an owner-added website")
                 for alias in account.password_import_origins:
                     validate_url(alias, self.test_mode)
                     if alias != origin(alias):
@@ -334,8 +348,10 @@ class Configuration(StrictModel):
                     kinds = {"totp": {"totp"}, "email": {"imap", "gmail"},
                              "sms": {"twilio", "mac_messages", "phone_relay", "google_messages"}}
                     for kind, factor in account.login.factors.items():
+                        purpose = ("website-login-code" if account.login_challenge == "website-v1" and kind == "email"
+                                   else None)
                         if (self.code_sources[factor.code_source].kind not in kinds[kind]
-                                or self.code_sources[factor.code_source].message_purpose):
+                                or self.code_sources[factor.code_source].message_purpose != purpose):
                             raise ValueError("Verification method and source kind must match")
                     for choice in account.login.choices:
                         factor = account.login.factor(choice.kind)

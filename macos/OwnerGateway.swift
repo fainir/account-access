@@ -177,6 +177,7 @@ struct OwnerGatewayRoute {
     static let writes: Set<String> = [
         "owner/credential", "owner/grant", "owner/revoke", "owner/add", "owner/verify",
         "owner/standard-site", "owner/standard-site/remove",
+        "owner/website", "owner/website/method", "owner/website/address",
         "owner/import/preview", "owner/import/apply", "owner/authenticator/preview",
         "owner/authenticator/apply", "owner/authenticator/batch-preview", "owner/authenticator/batch-apply",
         "owner/authenticator/discard", "owner/source",
@@ -195,6 +196,46 @@ struct OwnerGatewayRoute {
         "owner/device-email/discard", "owner/device-email/remove", "owner/bitwarden/disconnect", "owner/account/forget",
         "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
 
+    private static func approved(_ value: [String: Any]) -> Bool {
+        guard let consent = value["consent"] as? NSNumber else { return false }
+        return CFGetTypeID(consent) == CFBooleanGetTypeID() && consent.boolValue
+    }
+
+    private static func loginMessage(_ value: [String: Any]) -> Bool {
+        guard let sender = value["sender"] as? String, (1...100).contains(sender.unicodeScalars.count),
+              let template = value["template"] as? String, (10...500).contains(template.unicodeScalars.count) else { return false }
+        return [sender, template].allSatisfy({ $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                && $0.rangeOfCharacter(from: .controlCharacters) == nil })
+            && template.components(separatedBy: "{code}").count == 2
+            && template.replacingOccurrences(of: "{code}", with: "")
+                .range(of: #"[{}]|\d{4}"#, options: .regularExpression) == nil
+    }
+
+    // One public HTTPS address, one website, and only the fields its step needs.
+    private static func website(_ route: String, _ value: [String: Any]) -> Bool {
+        func matches(_ field: String, _ pattern: String) -> Bool {
+            guard let text = value[field] as? String, text.utf8.count <= 600 else { return false }
+            return text.range(of: "^" + pattern + "\\z", options: .regularExpression) != nil
+        }
+        let host = #"(?:(?!xn--)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}"#
+        guard approved(value) else { return false }
+        if route == "owner/website" {
+            return Set(value.keys) == ["login_url", "consent"]
+                && matches("login_url", "https://" + host + "/[A-Za-z0-9/._~%:+-]{0,300}")
+        }
+        guard matches("account", "website-[a-f0-9]{24}") else { return false }
+        if route == "owner/website/address" {
+            return Set(value.keys) == ["account", "address", "consent"] && matches("address", "https://" + host)
+        }
+        switch value["method"] as? String {
+        case "totp": return Set(value.keys) == ["account", "method", "consent"]
+        case "sms": return Set(value.keys) == ["account", "method", "consent", "sender", "template"] && loginMessage(value)
+        case "email": return Set(value.keys) == ["account", "method", "consent", "sender", "mailbox"]
+            && matches("sender", host) && matches("mailbox", "(?:gmail-)?mailbox-[a-f0-9]{24}")
+        default: return false
+        }
+    }
+
     init(_ route: String, body: Data?) throws {
         var browserNeedsSetup: Bool?
         if body == nil {
@@ -211,30 +252,26 @@ struct OwnerGatewayRoute {
             if route == "owner/standard-site/remove" {
                 guard Set(value.keys) == ["account", "consent"],
                       let account = value["account"] as? String,
-                      account.range(of: #"^standard-[a-f0-9]{24}\z"#, options: .regularExpression) != nil,
+                      account.range(of: #"^(?:standard|website)-[a-f0-9]{24}\z"#, options: .regularExpression) != nil,
                       let consent = value["consent"] as? NSNumber,
                       CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
                     throw OwnerGatewayError.invalidPolicy
                 }
+            }
+            if route == "owner/website" || route.hasPrefix("owner/website/") {
+                guard Self.website(route, value) else { throw OwnerGatewayError.invalidPolicy }
             }
             if route == "owner/standard-site" {
                 guard let method = value["method"] as? String, ["password", "sms", "totp"].contains(method),
                       let website = value["website"] as? String, website.utf8.count <= 108,
                       website.range(of: #"^https://(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"#,
                                     options: .regularExpression) != nil,
-                      let consent = value["consent"] as? NSNumber,
-                      CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                      Self.approved(value) else {
                     throw OwnerGatewayError.invalidPolicy
                 }
                 if method == "sms" {
                     guard Set(value.keys) == ["website", "method", "consent", "sender", "template"],
-                          let sender = value["sender"] as? String, (1...100).contains(sender.unicodeScalars.count),
-                          let template = value["template"] as? String, (10...500).contains(template.unicodeScalars.count),
-                          [sender, template].allSatisfy({ $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
-                              && $0.rangeOfCharacter(from: .controlCharacters) == nil }),
-                          template.components(separatedBy: "{code}").count == 2,
-                          template.replacingOccurrences(of: "{code}", with: "")
-                              .range(of: #"[{}]|\d{4}"#, options: .regularExpression) == nil else {
+                          Self.loginMessage(value) else {
                         throw OwnerGatewayError.invalidPolicy
                     }
                 } else if Set(value.keys) != ["website", "method", "consent"] {
