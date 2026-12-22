@@ -16,6 +16,14 @@ The [offline review](../scripts/review_first_installer.py) expanded the package 
 
 The first two builds stopped because the disk filled. The packager now makes its private copy with [`copyfile` cloning](../macos/system_package.py), which uses no extra space on APFS until a file changes.
 
+## Release files
+
+On December 22 the 137 first installer, the three 138 update packages and the installed app all passed signature, ticket and Gatekeeper checks again. Both agent launchers reported `READY`. Each completed one live Betterloop check with the saved session: `ee5d4e4c9ed8328c33e1bf3b69e5e086` from Claude and `2184f7cfb38fc722c0b5b280529848f8` from Codex. These reused a session, so they do not show a fresh sign-in after expiry.
+
+## Local CI
+
+The full run on `0484cc0` did not finish. It was stopped at 469 MB of free disk while swap grew. Lint, the dependency audit and the locked requirements passed. The three test parts had reached 28%, 47% and 68%. Two owner-review tests in `tests/test_multifactor.py` had failed by then. All 41 tests in that file passed when run alone, so the cause is not confirmed. A complete run is still needed.
+
 ## Still open
 
 - The [empty-target exercise](../scripts/check_clean_install.py) with `--candidate-138` has not passed yet. One attempt was stopped after four seconds at 178 MB of free disk, before it installed anything. It needs about 1.6 GB while it runs.
