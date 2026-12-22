@@ -49,7 +49,7 @@ The first full run on `0484cc0` was stopped at 469 MB of free disk. Two owner-re
 - The offline build could not find `hatchling` because the local package listing had been cleared. One online build restored it. The offline build and the wheel check pass again.
 - macOS ended the native screen checks because the phone pairing screen started real Bluetooth in a test program that declares no reason for it. The installed app declares one. The [test build](../macos/AccountAccess.swift) now leaves Bluetooth off and all 74 groups pass. The code compiled into the app is unchanged.
 
-A complete run on the corrected commit is still needed.
+The complete run on `44cbbc0` passed all 28 stages in 2,104 seconds: 5,857 tests passed, 6 were skipped and all 74 native screen groups passed. GitHub shows the `local-ci` success for that commit. Real signing, the privileged Installer, physical phones and private verification codes are outside this run.
 
 ## Still open
 
