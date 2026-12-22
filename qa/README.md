@@ -4,6 +4,8 @@ Keep it small: overwrite superseded screenshots. Never store secrets or real use
 
 For [restart and setup](agent-startup-137.md), run `pytest -q tests/test_agent_readiness.py tests/test_agent_upgrade_guidance.py`. Check both installed clients using read-only discovery before any authorized site check. Startup readiness alone cannot confirm a website session.
 
+For the [138 first installer](first-install-138.md), use the same command with `--candidate-138`. It needs about 1.6 GB of free disk while it runs.
+
 For the [137 first installer](first-install-137.md), run `.venv/bin/python -E -B -s -u -m scripts.check_clean_install --candidate-137` on the staged unsigned package. Use `--notarized-137` to compare the signed package with the review copy. Use `--delivery-137 "$delivery"` with the absolute path to the [private delivery folder](first-install-137.md#verification-from-the-delivery-folder) to check the matching source and test repair from a separate extraction. All three modes use an isolated folder. The original 136 exercise remains the default.
 
 For [website sign-in](site-signin-2026-12-16.md), run `pytest -q tests/test_site_signin.py` with the local fixture browser. Only synthetic providers may clear their sessions. Confirm a permitted live read separately through the installed launcher.
