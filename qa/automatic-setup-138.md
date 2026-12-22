@@ -97,3 +97,11 @@ When the selected sender is available, start the test and have them send the exa
 At 21:36 the owner-started test reached **Waiting for your test message** after Mac approval. At 21:38:19 the Mac reported **Test message was not confirmed**. I returned to **Start message test** without changing the pairing or starting another timer. Android still reported the association and notification permission.
 
 Earlier instructions omitted the required final period. I corrected them and [tested both versions](../tests/test_phone_connection_test.py) with a synthetic sender in a temporary home using the installed build 138 runtime. The missing period caused a mismatch and the test stayed waiting. The complete public example reached **COMPLETED** in the same window. This reproduces a possible cause of the timeout. The actual message and sender remain private, so the physical delivery result is still unverified.
+
+## December 22 restart
+
+After the 13:37 Mac restart, the [upgrade check](../scripts/check_signin_upgrade.py) confirmed a new boot, the installed build 138 image and the app and broker signatures. Both installed agents reported READY before the app opened. At the time of the check Betterloop was the only available live site. Codex started one status check and Claude Code resumed the same task. It completed with authentication confirmed during the task and reused the saved session. This does not measure startup time or prove fresh MFA.
+
+The [installed runtime](../scripts/build_signin_update_image.py) passed the offline browser check and the [import, email, SMS and authenticator journey](../tests/test_verification_journey.py) directly, after worker restart and through the two launchers. The 45 setup and sign-in checks and 15 SMS recovery checks passed in temporary homes. The [site tests](../tests/test_standard_site_journey.py) exercised password, SMS and authenticator sign-in after one setup, reuse by the second agent, a fresh sign-in after session expiry and refusal after revocation.
+
+The Mac reported **Mailbox checked** and **Pairing prepared**. The private Wi-Fi listener returned. **Continue Android setup** opened the saved pairing with **Start message test** enabled. No new timer was started. The Mac had no confirmed carrier receipt. Personal SMS and authenticator sign-ins remain unverified.
