@@ -65,10 +65,22 @@ verification requirements; copying an authenticator key does not replace them.
 
 ## Android connection test
 
-If your Mac shows **Pairing prepared**, keep the current pairing. **Saved test sender**
-must match the name or number shown at the top of an incoming SMS notification
-on your Android phone. Wait until that sender is ready, then click **Start message
-test** and approve the Mac prompt if it appears.
+This optional test checks the phone connection. For a website you already
+paired, ask your agent to sign in by name. Switching to a test sender would
+replace that website’s pairing.
+
+| What the Mac shows under **Automatic sign-in** | What to do |
+| --- | --- |
+| **Pairing prepared** | If you already scanned the QR, keep the pairing. Choose **Continue Android setup** to return to the saved test. |
+| **Test message received** | The phone delivered the test text. You can skip the test after a restart. A website still needs its own approved SMS source. |
+| **SMS source saved** | Finish pairing on the phone if needed. The next approved sign-in that requests an SMS checks delivery. |
+| **SMS delivery verified** | Use the approved login by name. Keep the phone on the same private Wi-Fi as the Mac. |
+
+Before starting the timer, open Account Access Phone on Android. Wait for
+**Notifications connected** and check that both devices use the same private
+Wi-Fi. On the Mac, **Saved test sender** must match the name or number shown
+at the top of the phone's SMS notification. When that sender is ready,
+click **Start message test** and approve the Mac prompt if it appears.
 
 Once the Mac shows **Waiting for your test message**, the sender has two minutes
 to text this public test message to the paired phone. Include the final period.
