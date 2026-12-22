@@ -68,6 +68,27 @@ prefetch reached the outside server while every page rule was active.
   recognized. WordPress.com, GitLab and Bitbucket refused automated browsers.
   Wikipedia moved its login to another address, which needs the owner's approval.
 
+- The full local run passed all 28 stages on `1fa551f`: 5,977 tests, 6 skipped, and
+  the native checks for both processor types with warnings as errors.
+
+## Build 139
+
+The Mac app and program file were built from `1fa551f`. The program file is the same
+on a second build. The app has both processor types and its bundle check passes.
+Nothing is signed for release yet.
+
+- All 120 website checks passed with the Python 3.12, libraries and browser of the
+  signed 138 image. The other tests run on Python 3.13, so this is a separate check.
+- An unsigned rehearsal put the new app into a copy of the 138 image. The
+  [update rules](../macos/direct_runtime_upgrade_plan.py) accept it: 27 changed files,
+  5 of them new, all program files. The changed settings file needs no extra step.
+- The installation folder on this Mac still has the identity recorded for 138.
+- The [publisher](../scripts/build_signin_update_image.py) repeats the packaged browser,
+  phone, standard website and added website checks before it shows the approval. An
+  approval for another build, or an incomplete run, [cannot sign it](../tests/test_signin_release139.py).
+
+Still open: the owner's signature, the installer, Apple's check and the installation.
+
 ## Defect found in build 138
 
 A page that opens a live connection can freeze the shared browser worker in the
