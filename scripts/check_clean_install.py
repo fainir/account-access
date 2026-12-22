@@ -1,4 +1,4 @@
-"""Exercise the notarized 136 installer, or the reviewed or notarized 137 installer.
+"""Exercise the notarized 136 installer, or the reviewed or notarized 137 or 138 installer.
 
 Ordinary user only. No Installer transaction, system registration, owner data,
 or existing Mac permissions. Only the isolated test worker is ever stopped.
@@ -19,6 +19,11 @@ PACKAGE = ROOT / 'dist/agent-signin-release136/first-install-136/Account-Access-
 DIGEST = 'f0d0c7cc4ffe62626ea1c1e82a353bca29e3c07e2153a74b07d1d732570e774d'
 BASE = Path('Library/Application Support/Account Access')
 COUNTS = dict(files=25229, directories=2312, aliases=21)
+# Build 138 adds one program file.
+COUNTS138 = dict(COUNTS, files=25230)
+MANIFESTS = {136: '6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5',
+             137: 'd21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64',
+             138: '8e9e91b0201d4473d83c16b2663cb0bcfb6470ea1dd6e72d379c7dad2a64a194'}
 # The final, stapled pair is distinct from the build folder's review inputs.
 DELIVERY_PACKAGE = 'Account-Access-0.8.0-build137-Mac-arm64.pkg'
 DELIVERY_DIGEST = '1e108006a52deaece002f1eecc4ce1658dba7d607fe520f18f7b5cb7347a92f8'
@@ -40,12 +45,16 @@ def verify_choices(raw):
             and paths[0].endswith('#payload.pkg'), 'wrong_component')
 
 
+def counts(build):
+    return COUNTS138 if build == 138 else COUNTS
+
+
 def materialize(work, *, repair, build=136):
     from account_access import install_image as image
 
     uid = os.getuid()
     require(uid == os.geteuid() != 0, 'ordinary_user_only')
-    require(type(build) is int and build in (136, 137), 'unknown_install_image')
+    require(type(build) is int and build in MANIFESTS, 'unknown_install_image')
     scripts = work / 'expanded/payload.pkg/Scripts'
     source = scripts / 'PublicImage'
     dest = work / 'empty'
@@ -58,9 +67,7 @@ def materialize(work, *, repair, build=136):
         applications.mkdir()
         journal.mkdir(mode=0o700)
     # The disposable interpreter has no dependencies on the packaging scripts.
-    expected = ('6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5' if build == 136 else
-                'd21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64')
-    manifest = image.ImageManifest((scripts / 'RecoveryManifest.json').read_bytes(), expected)
+    manifest = image.ImageManifest((scripts / 'RecoveryManifest.json').read_bytes(), MANIFESTS[build])
     with ExitStack() as stack:
         def folder(path):
             require(path.resolve(strict=True) == path and path.is_relative_to(work), 'unsafe_test_path')
@@ -74,7 +81,7 @@ def materialize(work, *, repair, build=136):
         with image.ImageRecovery(inputs, folder(journal), targets, manifest, uid, object_uid=uid) as job:
             proof = job.materialize()
             require(job.was_complete is repair and proof['status'] == 'VERIFIED'
-                    and all(proof[k] == v for k, v in COUNTS.items()), 'wrong_install_phase')
+                    and all(proof[k] == v for k, v in counts(build).items()), 'wrong_install_phase')
             job.publish_verification(proof)
             if not repair:
                 job.mark_complete()
@@ -226,16 +233,17 @@ def selected_package(mode, delivery=None):
     elif mode == '136':
         package, digest, release = PACKAGE, DIGEST, builder.RELEASE136
     else:
-        require(mode in ('--candidate-137', '--notarized-137'), 'unknown_install_image')
-        plan = review.candidate(137)
+        action, _, number = mode.rpartition('-')
+        require(action in ('--candidate', '--notarized') and number in ('137', '138'), 'unknown_install_image')
+        build, release = int(number), builder.RELEASES[number]
+        plan = review.candidate(build)
         review.pinned(plan.source, plan.digest)
-        if mode == '--candidate-137':
+        if action == '--candidate':
             # Only the local pinned archive is eligible. Its package scripts
             # are never installed or executed by this exercise.
-            return plan.source, plan.digest, builder.RELEASE137
+            return plan.source, plan.digest, release
         package = plan.work / 'Account-Access-arm64-notarized.pkg'
-        digest = review.verify_signed(package, plan.inventory(plan.source, plan.digest), build=137)
-        release = builder.RELEASE137
+        digest = review.verify_signed(package, plan.inventory(plan.source, plan.digest), build=build)
     require(package.resolve(strict=True) == package and package.is_file()
             and builder.file_digest(package) == digest, 'unexpected_release_package')
     require(builder.verify_notarized_installer(command, package, release) == digest,
@@ -300,7 +308,7 @@ def run(work, mode='136', delivery=None):
     verify_choices(builder.checked(['/usr/sbin/installer', '-showChoicesXML', '-pkg', package, '-target', '/']))
     expanded = work / 'expanded'
     manifest, raw = expand_checked(package, digest, release, expanded)
-    label = 'Unsigned first installer' if mode == '--candidate-137' else 'Notarized first installer'
+    label = 'Unsigned first installer' if mode.startswith('--candidate-') else 'Notarized first installer'
     print(label, build, 'verified Installer selection and native manifest.', flush=True)
     check = work / 'check'
     builder.checked(['/usr/bin/xcrun', 'swiftc', '-O', '-parse-as-library', '-warnings-as-errors',
@@ -316,7 +324,7 @@ def run(work, mode='136', delivery=None):
 
     def verify():
         got = json.loads(builder.checked([check, '--public-image', manifest, target], timeout=480))
-        require(got == dict(status='VERIFIED', **COUNTS), 'native_target_check_failed')
+        require(got == dict(status='VERIFIED', **counts(build)), 'native_target_check_failed')
         return check_files(base, target / 'Applications/Account Access.app', json.loads(raw)['roots'], os.getuid())
 
     if delivery is not None:
@@ -350,7 +358,7 @@ def run(work, mode='136', delivery=None):
 def main():
     args = sys.argv[1:]
     delivery = len(args) == 2 and args[0] == '--delivery-137' and Path(args[1]).is_absolute()
-    require((delivery or args in ([], ['--candidate-137'], ['--notarized-137']))
+    require((delivery or args in ([], *([f'--{kind}-{build}'] for kind in ('candidate', 'notarized') for build in (137, 138))))
             and sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0,
             'ordinary_mac_test_only')
     with tempfile.TemporaryDirectory(prefix='aa-', dir='/private/tmp') as folder:

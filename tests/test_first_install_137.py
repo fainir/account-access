@@ -24,7 +24,7 @@ def test_first_install_uses_only_the_qualified_137_image(tmp_path):
         system_package.preassembled_manifest(manifest, expected)
 
 
-@pytest.mark.parametrize("build", [True, 136.0, 132, 138, "137", None])
+@pytest.mark.parametrize("build", [True, 136.0, 132, 139, "137", None])
 def test_new_install_review_does_not_accept_arbitrary_builds(build):
     with pytest.raises(ValueError, match="unknown_first_installer"):
         first.candidate(build)
@@ -166,7 +166,7 @@ def test_signed_137_requires_identical_files_and_apple_validation(staged137, mon
             clean.selected_package("--notarized-137")
 
 
-@pytest.mark.parametrize("arg", ["--candidate-136", "--target", "--sign-and-submit", "--notarized-138"])
+@pytest.mark.parametrize("arg", ["--candidate-136", "--target", "--sign-and-submit", "--notarized-139"])
 def test_exercise_accepts_no_other_package_target_or_signing_option(monkeypatch, arg):
     monkeypatch.setattr(clean.sys, "argv", ["check", arg])
     monkeypatch.setattr(clean, "run", lambda *_: pytest.fail("unexpected test"))
