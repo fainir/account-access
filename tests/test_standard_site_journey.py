@@ -3,8 +3,10 @@
 from contextlib import contextmanager
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
 from pathlib import Path
 import secrets
+import sys
 import tempfile
 import threading
 import time
@@ -180,6 +182,10 @@ def installed(monkeypatch):
     # A short path for the real service socket, with no pre-existing accounts or grants.
     with tempfile.TemporaryDirectory(prefix="aastd-", dir="/tmp") as temporary:
         root = Path(temporary)
+        # Playwright looks for its browsers under HOME. Keep the installed ones when this file runs alone.
+        if not os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+            cache = Path.home() / ("Library/Caches" if sys.platform == "darwin" else ".cache")
+            monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(cache / "ms-playwright"))
         monkeypatch.setenv("HOME", str(root))
         monkeypatch.delenv("CODEX_HOME", raising=False)
         store = Store(root, load_key(root, root / "demo.key", create=True))

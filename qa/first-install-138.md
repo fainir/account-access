@@ -1,6 +1,6 @@
 # Account Access 0.8.0 build 138 for a new Mac
 
-December 22, 2026. The Mac runs [build 138](automatic-setup-138.md#installed-build-138), while the signed installer for new Macs was still [build 137](first-install-137.md). This page tracks the matching 138 package.
+December 22, 2026. The Mac runs [build 138](automatic-setup-138.md#installed-build-138), and the signed installer for new Macs is now the same build. The previous one was [build 137](first-install-137.md).
 
 ## Package
 
@@ -20,12 +20,36 @@ The first two builds stopped because the disk filled. The packager now makes its
 
 On December 22 the 137 first installer, the three 138 update packages and the installed app all passed signature, ticket and Gatekeeper checks again. Both agent launchers reported `READY`. Each completed one live Betterloop check with the saved session: `ee5d4e4c9ed8328c33e1bf3b69e5e086` from Claude and `2184f7cfb38fc722c0b5b280529848f8` from Codex. These reused a session, so they do not show a fresh sign-in after expiry.
 
+## Empty-target exercise
+
+The [exercise](../scripts/check_clean_install.py) passed twice on December 22, with `--candidate-138` on the unsigned package (431 seconds) and with `--notarized-138` on the signed one (541 seconds). Each run used a new empty folder and passed the native file checks. It completed one setup, eight synthetic logins, two worker restarts, a repair while tasks were queued and a revocation. System Installer registration, the production vault and live verification codes were not exercised.
+
+## Notarized delivery
+
+The publisher approved the package in the Account Access Publisher window. It was signed at 17:10:12 UTC. Apple accepted submission `eeef351c-c7d8-49c5-a4db-119514789562` with no issues. The stapled package passed the signature, ticket and Gatekeeper checks.
+
+The package and its corresponding source are together in `release-138/first-install-138`, next to the earlier releases outside the checkout. All 21,913 Bitwarden entries are identical in 137 and 138, so the same source archive applies.
+
+| File | SHA-256 |
+|---|---|
+| `Account-Access-0.8.0-build138-Mac-arm64.pkg` | `15820ef6b621ff28d60906bb9846383ee1104f918e6628b2687aad0e381b4373` |
+| `account-access-bitwarden-2026.10.0-corresponding-source.tar.gz` | `8d31c19571b032bfd557716b4b7c124f6a4624b917eca25cda359944c1fe2753` |
+
+Do not sign or submit this package again.
+
+## After the Mac restart
+
+The Mac restarted at 18:38. The sign-in service reported `READY` and one live Betterloop check completed with the saved session, task `f4e248d89d7422631b78bf779a26e50a`. No setup was repeated.
+
 ## Local CI
 
-The full run on `0484cc0` did not finish. It was stopped at 469 MB of free disk while swap grew. Lint, the dependency audit and the locked requirements passed. The three test parts had reached 28%, 47% and 68%. Two owner-review tests in `tests/test_multifactor.py` had failed by then. All 41 tests in that file passed when run alone, so the cause is not confirmed. A complete run is still needed.
+The first full run on `0484cc0` was stopped at 469 MB of free disk. Two owner-review tests in `tests/test_multifactor.py` failed in that run and passed in the next one. The next one, on `ea7404d`, completed all three test parts: 5,853 tests passed, 6 were skipped and 4 failed. Two causes were found:
+
+- The four tests in [test_standard_site_journey.py](../tests/test_standard_site_journey.py) move `HOME` to a temporary folder, so Playwright could not find its browser when the file ran without the rest of the suite. The fixture now keeps the installed browser folder. All four pass.
+- The offline build could not find `hatchling` because the local package listing had been cleared. One online build restored it. The offline build and the wheel check pass again.
+
+A complete run on the corrected commit is still needed.
 
 ## Still open
 
-- The [empty-target exercise](../scripts/check_clean_install.py) with `--candidate-138` has not passed yet. One attempt was stopped after four seconds at 178 MB of free disk, before it installed anything. It needs about 1.6 GB while it runs.
-- Signing and Apple submission need the publisher's own approval. Run `.venv/bin/python -E -B -s -m scripts.review_first_installer --build 138 --sign-and-submit` after the exercise passes.
-- System registration on a separate clean Mac.
+- System registration and repair on a separate clean Mac.
