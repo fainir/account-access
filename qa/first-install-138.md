@@ -43,10 +43,11 @@ The Mac restarted at 18:38. The sign-in service reported `READY` and one live Be
 
 ## Local CI
 
-The first full run on `0484cc0` was stopped at 469 MB of free disk. Two owner-review tests in `tests/test_multifactor.py` failed in that run and passed in the next one. The next one, on `ea7404d`, completed all three test parts: 5,853 tests passed, 6 were skipped and 4 failed. Two causes were found:
+The first full run on `0484cc0` was stopped at 469 MB of free disk. Two owner-review tests in `tests/test_multifactor.py` failed in that run and passed in the next one. The next one, on `ea7404d`, completed all three test parts: 5,853 tests passed, 6 were skipped and 4 failed. Three causes were found, none in the installed app:
 
 - The four tests in [test_standard_site_journey.py](../tests/test_standard_site_journey.py) move `HOME` to a temporary folder, so Playwright could not find its browser when the file ran without the rest of the suite. The fixture now keeps the installed browser folder. All four pass.
 - The offline build could not find `hatchling` because the local package listing had been cleared. One online build restored it. The offline build and the wheel check pass again.
+- macOS ended the native screen checks because the phone pairing screen started real Bluetooth in a test program that declares no reason for it. The installed app declares one. The [test build](../macos/AccountAccess.swift) now leaves Bluetooth off and all 74 groups pass. The code compiled into the app is unchanged.
 
 A complete run on the corrected commit is still needed.
 

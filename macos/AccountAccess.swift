@@ -22,7 +22,10 @@ final class PhonePairingAdvertiser: NSObject, CBPeripheralManagerDelegate {
         self.service = service
         self.update = update
         super.init()
+        #if !ACCOUNT_ACCESS_UI_CHECKS
+        // Screen checks never use this Mac's Bluetooth. macOS ends an unbundled program that asks for it.
         manager = CBPeripheralManager(delegate: self, queue: .main)
+        #endif
         expiry = Timer.scheduledTimer(withTimeInterval: 300, repeats: false) { [weak self] _ in
             guard let self else { return }
             self.stop()
