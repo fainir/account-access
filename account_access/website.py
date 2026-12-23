@@ -262,11 +262,12 @@ def approve_address(store, data):
 def remove(store, data):
     """Delete a website the owner added: its login, session, codes, AI permission and entry.
 
-    The time of the last sign-in stays, so adding the website again cannot skip the wait between attempts.
+    Two times stay. The last sign-in, so adding the website again cannot skip the wait between attempts, and
+    this removal, so a task from before it can never sign in to a website that was added again.
     """
     with ExitStack() as held:
         account, _ = _account(store.config(), data, set())
-        for key in ["account:" + account, "catalog"]:
+        for key in ["account:" + account, "browser-session:" + account, "catalog", "schedules"]:
             held.enter_context(store.lock(key))
         updated = store.config().model_copy(deep=True)
         _, spec = _account(updated, data, set())
@@ -277,16 +278,26 @@ def remove(store, data):
         del updated.accounts[account]
         updated = Configuration.model_validate(updated.model_dump())
         records = [prefix + account for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:",
-                                                   "browser-session-request:", "website-review:")]
+                                                   "browser-session-request:", "browser-diagnostics:", "website-review:",
+                                                   "website-attempt:", "website-unresponsive:")]
         records += [prefix + source for source in sources for prefix in (
             "source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:")]
         # Secrets and permission go first. The entry remains if this stops, so the owner can repeat it.
         with store.db() as db:
             db.execute("PRAGMA secure_delete=ON")
             db.executemany("DELETE FROM records WHERE id=?", ((key,) for key in records))
+            db.execute("DELETE FROM records WHERE id IN (SELECT 'source-recovery:' || id FROM challenges WHERE account=?)", (account,))
+            # An export the owner opened but has not imported can hold this login too.
+            db.execute("DELETE FROM records WHERE id LIKE 'password-import:%' OR id LIKE 'authenticator-import:%'")
             db.execute("DELETE FROM grants WHERE account=?", (account,))
+            for (ident,) in db.execute("SELECT id FROM schedules WHERE enabled=1").fetchall():
+                steps = (store.get("schedule:" + ident) or {}).get("steps", [])
+                if any(step["account"] == account for step in steps):
+                    db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (ident,))
+            store.put("website-removed:" + account, time.time(), db=db)
             db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL", (time.time(), account))
         store.configure(updated)
+        store.put("website-removed:" + account, time.time())  # Also covers a task accepted during the removal.
     store.audit("owner", account, "", "website_removed")
     return {"status": "REMOVED", "account": account}
 

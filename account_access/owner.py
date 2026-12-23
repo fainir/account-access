@@ -917,6 +917,9 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     if not all(isinstance(v, str) and 0 < len(v) <= 4096 for v in value.values()):
                         raise ValueError()
                     with broker.store.lock("account:" + account):
+                        # The owner may have removed or changed this account while we waited.
+                        if broker.store.config().accounts.get(account) != config.accounts[account]:
+                            raise AccessError("DENIED", "owner_configuration_changed")
                         with broker.store.db() as db:
                             previous = broker.store.get("credential:" + account)
                             previous_link = broker.store.get("password-link:" + account)

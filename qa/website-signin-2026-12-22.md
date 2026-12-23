@@ -156,12 +156,27 @@ button that removes it.
 
 The next build adds **Remove this website** to every added website. It deletes the login,
 session, code connections, agent permission and entry in one step, after a screen that
-names the website. Only the time of the last attempt stays, so adding the website again
-cannot skip the wait between sign-ins. The older confirmation now names its account too.
+names the website. The older confirmation now names its account too. Two times stay: the
+last attempt, so adding the website again cannot skip the wait between sign-ins, and the
+removal, so an older task cannot sign in to a website that was added again.
+
+An independent check of the first version failed it. All of these are fixed and tested:
+
+- An older task waiting to retry signed in after the website was removed and imported
+  again. Tasks from before the removal are now refused. Schedules that use it stop.
+- Diagnostics, attempt markers and an opened export preview with the password remained.
+- A password or permission change that waited behind a removal could leave an orphan.
+
+The check also led to an older fault, present in 139: an export that was opened but not
+imported stayed encrypted in the vault after its 10 minutes, until the next preview. The
+service now deletes expired previews by itself, within about 30 seconds.
+
+Each of six protections was switched off in a copy, and a test failed every time.
 
 | Check | Result |
 | --- | --- |
-| Removal, refusals, interruption, waiting tasks and re-adding, `tests/test_website_rules.py` | passed |
+| Removal, refusals, interruption, old tasks, races, re-adding and expired previews, `tests/test_website_rules.py` | passed |
+| Related import, owner, worker and site tests | 453 passed |
 | Screens, 76 groups, including review, cancel, confirm and the exact request | passed |
 | Native gateway with the new route, 94 checks | passed |
 

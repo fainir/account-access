@@ -36,6 +36,7 @@ class Broker:
         self.worker_health = WorkerHealth()
         self.browser_health = BrowserHealth()
         self._last_job_row = 0
+        self._staged_checked = 0
         self.store = store
         self.oauth = OAuth(store)
         self.codes = Codes(store, self.oauth)
@@ -63,10 +64,13 @@ class Broker:
             raise AccessError("DENIED", "owner_configuration_changed")
 
     def grant(self, principal, account, operations, expires=None):
-        config = self.store.config()
-        if not operations or not set(operations) <= config.accounts[account].operations.keys():
-            raise AccessError("DENIED", "unknown_operation")
         with self.store.lock("account:" + account):
+            # The owner may have removed or changed this account while we waited.
+            config = self.store.config()
+            if account not in config.accounts:
+                raise AccessError("DENIED", "unknown_account")
+            if not operations or not set(operations) <= config.accounts[account].operations.keys():
+                raise AccessError("DENIED", "unknown_operation")
             with self.store.db() as db:
                 db.execute("DELETE FROM grants WHERE principal=? AND account=?", (principal, account))
                 for operation in operations:
@@ -387,7 +391,10 @@ class Broker:
             self.save_job(job)
             while len(job["completed"]) < len(job["steps"]):
                 step = job["steps"][len(job["completed"])]
-                if step["operation"] == "@session":
+                if job["created"] <= (self.store.get("website-removed:" + step["account"]) or 0):
+                    # The owner removed this website later. Adding it again does not approve this task.
+                    result = {"status": "DENIED", "reason": "unknown_account_or_operation", "account": step["account"]}
+                elif step["operation"] == "@session":
                     session = step["session"]
                     result = self.run(job["principal"], step["account"], session["operation"], session=session)
                 else:
@@ -412,6 +419,10 @@ class Broker:
         recover(self.store)
         from .website import methods_ready
         methods_ready(self.store)
+        if not 0 <= time.monotonic() - self._staged_checked < 30:
+            from .password_import import discard_expired
+            discard_expired(self.store)
+            self._staged_checked = time.monotonic()
         self.tick_schedules()
         with self.store.db() as db:
             # Rotate the bounded batch so paused sign-ins cannot monopolize it.

@@ -243,6 +243,28 @@ def preview(store, contents):
             "expires_in": 600, "unsupported": sum(not x["matches"] for x in public)}
 
 
+def discard_expired(store):
+    """Delete exports the owner opened but did not import in time. They hold passwords and authenticator keys."""
+    def finished(row):
+        try:
+            value = store.unseal(row["id"], row["value"])
+        except AccessError:
+            return True  # Nobody can import an unreadable copy.
+        return not value or value["expires"] <= time.time()
+
+    for prefix, lock in (("password-import:", "password-import-staging"), ("authenticator-import:", "authenticator-import")):
+        try:
+            with store.lock(lock, timeout=0), store.db() as db:
+                rows = db.execute("SELECT id,value FROM records WHERE id LIKE ?", (prefix + "%",)).fetchall()
+                expired = [(row["id"],) for row in rows if finished(row)]
+                if expired:
+                    db.execute("PRAGMA secure_delete=ON")
+                    db.executemany("DELETE FROM records WHERE id=?", expired)
+        except AccessError as exc:
+            if exc.reason != "account_busy":
+                raise
+
+
 def apply(broker, ident, selections, principals):
     from .catalog import entries, include_sources
     store = broker.store

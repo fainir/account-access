@@ -5,6 +5,7 @@ import resource
 import socket
 import threading
 import time
+from contextlib import contextmanager
 from email.message import EmailMessage
 from types import SimpleNamespace
 
@@ -12,7 +13,7 @@ import httpx2 as httpx
 import pytest
 from playwright.sync_api import sync_playwright
 
-from account_access import password_import, standard_site, website, website_gate as gate_module
+from account_access import browser_diagnostics, password_import, standard_site, verification_recovery, website, website_gate as gate_module
 from account_access.broker import Broker
 from account_access.browser import Browser
 from account_access.email_codes import website_login_code
@@ -22,7 +23,7 @@ from account_access.owner import make_owner_server
 from account_access.storage import Store, load_key
 from account_access.website_form import find
 from account_access.website_gate import Gate
-from account_access.website_login import remembered
+from account_access.website_login import IN_DOUBT, SLOW, remembered
 from account_access.website_network import WebsiteNetwork, encodings, public
 
 LOGIN = "https://shop.fictional-store.com/login"
@@ -277,7 +278,7 @@ def used(store, url):
                                    "template": "Your Shop sign-in code is {code}."})
     fingerprint, source = store.config().fingerprint(account), account + "-sms"
     for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:", "browser-session-request:",
-                   "website-review:"):
+                   "website-review:", browser_diagnostics.PREFIX, IN_DOUBT, SLOW):
         store.put(prefix + account, {"private": "value " + account, "fingerprint": fingerprint, "next_at": time.time() + 9999})
     for prefix in ("source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:"):
         store.put(prefix + source, {"private": "value " + account})
@@ -297,11 +298,26 @@ def test_removing_a_website_deletes_everything_it_saved_and_nothing_else(store):
     account, other = used(store, LOGIN), used(store, "https://second-store.com/login")
     broker = Broker(store)
     task = broker.submit("test", TaskRequest.model_validate({"key": "one", "steps": [{"account": account, "operation": "session"}]}))
-    store.challenge(account, "login", "website_address_not_approved")
+    stop = store.challenge(account, "login", "website_address_not_approved")["id"]
+    kept = store.challenge(other, "login", "website_address_not_approved")["id"]
+    for ident in (stop, kept):
+        store.put(verification_recovery.PREFIX + ident, {"source": "private"})
+    for ident, target in (("old", account), ("else", other)):
+        store.put("schedule:" + ident, {"steps": [{"account": target, "operation": "session"}]})
+        with store.db() as db:
+            db.execute("INSERT INTO schedules VALUES (?,'test',3600,?,1)", (ident, time.time() + 9999))
+    staged(store, ("https://third-store.com/login", "owner"))
+    store.put("authenticator-import:" + "a" * 48, {"expires": time.time() + 600, "items": ["private"]})
     before = saved(store, other)
     assert website.remove(store, {"account": account, "consent": True}) == {"status": "REMOVED", "account": account}
-    # Only the time of the last attempt stays, so adding it again cannot skip the wait.
-    assert saved(store, account) == ({"login-attempt:" + account}, 0)
+    # Only two times stay: the last attempt, for the wait between attempts, and the removal, to end older tasks.
+    left = {"login-attempt:" + account, "website-removed:" + account}
+    assert saved(store, account) == (left, 0) and all(isinstance(store.get(key), float) for key in left)
+    with store.db() as db:
+        names = {row[0] for row in db.execute("SELECT id FROM records")}
+        assert dict(db.execute("SELECT id,enabled FROM schedules").fetchall()) == {"old": 0, "else": 1}
+    assert not [name for name in names if name.startswith(("password-import:", "authenticator-import:"))]
+    assert {name for name in names if name.startswith("source-recovery:")} == {"source-recovery:" + kept}
     assert saved(store, other) == before and store.config().accounts.keys() == {other}
     assert store.config().code_sources.keys() == {other + "-sms"} and not store.pending(account)
     with pytest.raises(AccessError, match="unknown_account_or_operation"):
@@ -313,7 +329,7 @@ def test_removing_a_website_deletes_everything_it_saved_and_nothing_else(store):
         website.remove(store, {"account": account, "consent": True})
     # Adding it again starts from nothing: no permission, login or code connection.
     assert added(store) == account
-    assert saved(store, account) == ({"login-attempt:" + account}, 0) and not store.config().accounts[account].login.factors
+    assert saved(store, account) == (left, 0) and not store.config().accounts[account].login.factors
     with pytest.raises(AccessError, match="standing_permission_missing"):
         broker.permit("test", account, "session")
 
@@ -326,6 +342,95 @@ def test_a_website_is_removed_only_by_an_exact_owner_request(store, change):
     with pytest.raises(AccessError, match="unsupported_website"):
         website.remove(store, {"account": account, "consent": True, **change})
     assert saved(store, account) == before and account in store.config().accounts
+
+
+def imported(store, broker, url=LOGIN):
+    preview = staged(store, (url, "owner"))
+    row = preview["rows"][0]
+    password_import.apply(broker, preview["id"], [{"row": row["id"], "account": row["matches"][0]["id"],
+                                                   "operations": ["session"]}], ["test"])
+    return row["matches"][0]["id"]
+
+
+@pytest.mark.parametrize("status", ["QUEUED", "RUNNING", "RETRYABLE", "NEEDS_USER"])
+def test_an_old_task_never_signs_in_to_a_website_added_again(store, monkeypatch, status):
+    broker = Broker(store)
+    reads = []
+    monkeypatch.setattr(broker.browser, "read", lambda account, *_, **__: reads.append(account) or {"authenticated": True})
+    account = imported(store, broker)
+
+    def ask(key):
+        return broker.submit("test", TaskRequest.model_validate({"key": key, "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+    old = ask("before")
+    broker.save_job({**store.get("job:" + old), "status": status}, time.time() + 0.2)
+    website.remove(store, {"account": account, "consent": True})
+    assert imported(store, broker) == account
+    time.sleep(0.25)
+    broker.tick()
+    assert not reads and store.get("job:" + old)["status"] == "DENIED"
+    assert broker.task("test", old)["blocked"]["reason"] == "unknown_account_or_operation"
+    new = ask("after")
+    broker.tick()
+    assert reads == [account] and broker.task("test", new)["status"] == "COMPLETED"
+
+
+@pytest.mark.parametrize("route,body", [("/owner/credential", {"username": "owner", "password": "late password"}),
+                                        ("/owner/grant", {"principal": "test", "operations": ["session"]})])
+def test_a_change_waiting_behind_a_removal_leaves_nothing(store, monkeypatch, route, body):
+    broker = Broker(store)
+    account = imported(store, broker)
+    waiting, removed, lock = threading.Event(), threading.Event(), store.lock
+    main = threading.current_thread()
+
+    @contextmanager
+    def late(key, timeout=10):
+        if key == "account:" + account and threading.current_thread() is not main:
+            waiting.set()
+            assert removed.wait(10)
+        with lock(key, timeout):
+            yield
+    monkeypatch.setattr(store, "lock", late)
+    server, token = make_owner_server(broker, guided=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    replies = []
+    try:
+        request = threading.Thread(target=lambda: replies.append(httpx.post(
+            base + route, headers={"Authorization": "Bearer " + token, "Origin": base}, json={"account": account, **body},
+            trust_env=False, timeout=30)))
+        request.start()
+        assert waiting.wait(10)
+        website.remove(store, {"account": account, "consent": True})
+        removed.set()
+        request.join(20)
+        assert replies[0].status_code == 403 and replies[0].json()["status"] == "DENIED"
+    finally:
+        removed.set()
+        server.shutdown()
+        server.server_close()
+    assert saved(store, account) == ({"website-removed:" + account}, 0)
+    assert added(store) == account
+
+
+def test_an_export_that_was_not_imported_in_time_is_deleted_without_another_import(store, monkeypatch):
+    ready = staged(store, (LOGIN, "owner"))["id"]
+    store.put("authenticator-import:" + "a" * 48, {"expires": time.time() + 600, "items": ["private"]})
+
+    def held():
+        with store.db() as db:
+            return {row[0] for row in db.execute("SELECT id FROM records WHERE id LIKE '%-import:%'")}
+    assert held() == {"password-import:" + ready, "authenticator-import:" + "a" * 48}
+    Broker(store).tick()
+    assert len(held()) == 2
+    now = time.time()
+    monkeypatch.setattr(password_import.time, "time", lambda: now + 601)
+    with store.lock("password-import-staging"):
+        password_import.discard_expired(store)  # A busy import is left for the next check.
+    assert held() == {"password-import:" + ready}
+    with store.db() as db:
+        db.execute("INSERT INTO records VALUES (?,?)", ("password-import:" + "b" * 48, b"damaged record"))
+    Broker(store).tick()
+    assert not held()
 
 
 def test_the_owner_app_can_remove_a_website_and_agents_cannot(store):
@@ -353,7 +458,8 @@ def test_an_interrupted_removal_leaves_no_login_and_can_be_repeated(store, monke
         patch.setattr(store, "configure", lambda _: (_ for _ in ()).throw(OSError("disk full")))
         with pytest.raises(OSError):
             website.remove(store, {"account": account, "consent": True})
-    assert saved(store, account) == ({"login-attempt:" + account}, 0) and account in store.config().accounts
+    assert saved(store, account) == ({"login-attempt:" + account, "website-removed:" + account}, 0)
+    assert account in store.config().accounts
     assert website.remove(store, {"account": account, "consent": True})["status"] == "REMOVED"
     assert not store.config().accounts and not store.config().code_sources
 
