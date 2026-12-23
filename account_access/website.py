@@ -259,6 +259,38 @@ def approve_address(store, data):
     return {"status": "APPROVED", "account": account, "address": address}
 
 
+def remove(store, data):
+    """Delete a website the owner added: its login, session, codes, AI permission and entry.
+
+    The time of the last sign-in stays, so adding the website again cannot skip the wait between attempts.
+    """
+    with ExitStack() as held:
+        account, _ = _account(store.config(), data, set())
+        for key in ["account:" + account, "catalog"]:
+            held.enter_context(store.lock(key))
+        updated = store.config().model_copy(deep=True)
+        _, spec = _account(updated, data, set())
+        sources = sorted(spec.login.sources())
+        for source in sources:
+            held.enter_context(source_mutation(store, source))
+            del updated.code_sources[source]
+        del updated.accounts[account]
+        updated = Configuration.model_validate(updated.model_dump())
+        records = [prefix + account for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:",
+                                                   "browser-session-request:", "website-review:")]
+        records += [prefix + source for source in sources for prefix in (
+            "source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:")]
+        # Secrets and permission go first. The entry remains if this stops, so the owner can repeat it.
+        with store.db() as db:
+            db.execute("PRAGMA secure_delete=ON")
+            db.executemany("DELETE FROM records WHERE id=?", ((key,) for key in records))
+            db.execute("DELETE FROM grants WHERE account=?", (account,))
+            db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL", (time.time(), account))
+        store.configure(updated)
+    store.audit("owner", account, "", "website_removed")
+    return {"status": "REMOVED", "account": account}
+
+
 def password_changed(account, db, now):
     """A different saved password repairs only a refused password."""
     db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL "

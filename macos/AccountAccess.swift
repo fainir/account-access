@@ -2619,7 +2619,23 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             primary("Check this sign-in now", #selector(checkWebsite)).identifier = NSUserInterfaceItemIdentifier(account)
         }
         action("Import a changed password", #selector(importPasswords))
+        action("Remove this website", #selector(reviewWebsiteRemoval)).identifier = NSUserInterfaceItemIdentifier(account)
         action("Back to my accounts", #selector(showReady))
+    }
+
+    @objc func reviewWebsiteRemoval(_ sender: NSButton) {
+        guard !busy, let account = sender.identifier?.rawValue, let site = website(account) else { return }
+        section = "accounts"
+        let name = site["label"] as? String ?? "this website"
+        page("Remove " + name + "?", "Account Access deletes its copy of this login, the website session and any code connection for this website. Your AI can no longer use it.")
+        label("Your account at the website, its password and your password manager do not change. To use it here again, import it again.", 15)
+        action("Cancel", #selector(reviewAccount)).identifier = NSUserInterfaceItemIdentifier(account)
+        primary("Remove website", #selector(removeWebsite)).identifier = NSUserInterfaceItemIdentifier(account)
+    }
+
+    @objc func removeWebsite(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack), let account = sender.identifier?.rawValue, website(account) != nil else { return }
+        changeWebsite("owner/website/remove", ["account": account, "consent": true], confirmed: "REMOVED") { self.showReady() }
     }
 
     @objc func checkWebsite(_ sender: NSButton) {
@@ -5204,6 +5220,10 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     inspect.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
                     body.addArrangedSubview(inspect)
                 }
+            } else if added {
+                let review = NSButton(title: "Review this website", target: self, action: #selector(reviewAccount))
+                review.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
+                body.addArrangedSubview(review)
             }
         }
         let example = card("Try asking your AI", requestText)
@@ -5271,7 +5291,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         guard !busy, let account = sender.identifier?.rawValue,
               account.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil else { return }
         let confirmation = NSAlert()
-        confirmation.messageText = "Forget this saved login and website session?"
+        let name = accounts.first { $0["account"] as? String == account }?["label"] as? String
+        confirmation.messageText = "Forget the saved login and website session" + (name.map { " for " + $0 } ?? "") + "?"
         confirmation.informativeText = "Account Access will remove this account’s locally saved username, password, website session, and password-source link. Its approved AI reads and shared email, SMS, or authenticator setups stay in place. This does not change the password at the website."
         confirmation.addButton(withTitle: "Forget Saved Login")
         confirmation.addButton(withTitle: "Cancel")

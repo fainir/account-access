@@ -803,10 +803,11 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     from .standard_site import register
                     self.send(200, register(broker.store, data))
                     return
-                if guided and self.path in {"/owner/website", "/owner/website/method", "/owner/website/address"}:
-                    from .website import approve_address, connect_method, register as add_website
+                if guided and self.path in {"/owner/website", "/owner/website/method", "/owner/website/address", "/owner/website/remove"}:
+                    from .website import approve_address, connect_method, register as add_website, remove as remove_website
                     change = {"/owner/website": add_website, "/owner/website/method": connect_method,
-                              "/owner/website/address": approve_address}[self.path]
+                              "/owner/website/address": approve_address,
+                              "/owner/website/remove": remove_website}[self.path]
                     self.send(200, change(broker.store, data))
                     return
                 if guided and self.path == "/owner/standard-site/remove":

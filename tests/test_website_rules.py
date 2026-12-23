@@ -3,10 +3,12 @@
 import json
 import resource
 import socket
+import threading
 import time
 from email.message import EmailMessage
 from types import SimpleNamespace
 
+import httpx2 as httpx
 import pytest
 from playwright.sync_api import sync_playwright
 
@@ -15,7 +17,8 @@ from account_access.broker import Broker
 from account_access.browser import Browser
 from account_access.email_codes import website_login_code
 from account_access.errors import AccessError
-from account_access.models import BrowserAccount, CodeSource, Configuration
+from account_access.models import BrowserAccount, CodeSource, Configuration, TaskRequest
+from account_access.owner import make_owner_server
 from account_access.storage import Store, load_key
 from account_access.website_form import find
 from account_access.website_gate import Gate
@@ -265,6 +268,94 @@ def test_an_address_is_added_once_and_never_over_a_reviewed_website(store):
             website.register(store, data)
     assert standard_site.remove(store, {"account": account, "consent": True})["status"] == "REMOVED"
     assert not store.config().accounts
+
+
+def used(store, url):
+    """A website with a login, a session, a code source, a permission, a stop and a waiting task."""
+    account = added(store, url)
+    website.connect_method(store, {"account": account, "method": "sms", "consent": True, "sender": "Shop " + account[-4:],
+                                   "template": "Your Shop sign-in code is {code}."})
+    fingerprint, source = store.config().fingerprint(account), account + "-sms"
+    for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:", "browser-session-request:",
+                   "website-review:"):
+        store.put(prefix + account, {"private": "value " + account, "fingerprint": fingerprint, "next_at": time.time() + 9999})
+    for prefix in ("source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:"):
+        store.put(prefix + source, {"private": "value " + account})
+    store.put("login-attempt:" + account, 1234.5)
+    with store.db() as db:
+        db.execute("INSERT INTO grants VALUES ('test',?,'session',?,NULL)", (account, fingerprint))
+    return account
+
+
+def saved(store, account):
+    with store.db() as db:
+        return ({row[0] for row in db.execute("SELECT id FROM records WHERE id LIKE ?", ("%" + account + "%",))},
+                db.execute("SELECT COUNT(*) FROM grants WHERE account=?", (account,)).fetchone()[0])
+
+
+def test_removing_a_website_deletes_everything_it_saved_and_nothing_else(store):
+    account, other = used(store, LOGIN), used(store, "https://second-store.com/login")
+    broker = Broker(store)
+    task = broker.submit("test", TaskRequest.model_validate({"key": "one", "steps": [{"account": account, "operation": "session"}]}))
+    store.challenge(account, "login", "website_address_not_approved")
+    before = saved(store, other)
+    assert website.remove(store, {"account": account, "consent": True}) == {"status": "REMOVED", "account": account}
+    # Only the time of the last attempt stays, so adding it again cannot skip the wait.
+    assert saved(store, account) == ({"login-attempt:" + account}, 0)
+    assert saved(store, other) == before and store.config().accounts.keys() == {other}
+    assert store.config().code_sources.keys() == {other + "-sms"} and not store.pending(account)
+    with pytest.raises(AccessError, match="unknown_account_or_operation"):
+        broker.task("test", task["task_id"])
+    broker.tick()
+    with store.db() as db:
+        assert db.execute("SELECT status FROM jobs").fetchone()[0] == "DENIED"
+    with pytest.raises(AccessError, match="unsupported_website"):
+        website.remove(store, {"account": account, "consent": True})
+    # Adding it again starts from nothing: no permission, login or code connection.
+    assert added(store) == account
+    assert saved(store, account) == ({"login-attempt:" + account}, 0) and not store.config().accounts[account].login.factors
+    with pytest.raises(AccessError, match="standing_permission_missing"):
+        broker.permit("test", account, "session")
+
+
+@pytest.mark.parametrize("change", [{"consent": 1}, {"consent": False}, {"all": True}, {"account": "demo-web"}, {"account": None},
+                                    {"account": "standard-" + "a" * 24}, {"account": "website-" + "0" * 24}])
+def test_a_website_is_removed_only_by_an_exact_owner_request(store, change):
+    account = used(store, LOGIN)
+    before = saved(store, account)
+    with pytest.raises(AccessError, match="unsupported_website"):
+        website.remove(store, {"account": account, "consent": True, **change})
+    assert saved(store, account) == before and account in store.config().accounts
+
+
+def test_the_owner_app_can_remove_a_website_and_agents_cannot(store):
+    account = used(store, LOGIN)
+    server, token = make_owner_server(Broker(store), guided=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base, body = f"http://127.0.0.1:{server.server_port}", {"account": account, "consent": True}
+    try:
+        with httpx.Client(base_url=base, trust_env=False) as client:
+            assert client.post("/owner/website/remove", headers={"Origin": base}, json=body).status_code in {401, 403}
+            assert account in store.config().accounts
+            headers = {"Authorization": "Bearer " + token, "Origin": base}
+            assert client.post("/owner/website/remove", headers=headers, json={"account": account}).status_code == 403
+            assert client.post("/owner/website/remove", headers=headers, json=body).json()["status"] == "REMOVED"
+            state = client.get("/owner/state", headers=headers).json()
+            assert account not in json.dumps(state)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_an_interrupted_removal_leaves_no_login_and_can_be_repeated(store, monkeypatch):
+    account = used(store, LOGIN)
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "configure", lambda _: (_ for _ in ()).throw(OSError("disk full")))
+        with pytest.raises(OSError):
+            website.remove(store, {"account": account, "consent": True})
+    assert saved(store, account) == ({"login-attempt:" + account}, 0) and account in store.config().accounts
+    assert website.remove(store, {"account": account, "consent": True})["status"] == "REMOVED"
+    assert not store.config().accounts and not store.config().code_sources
 
 
 @pytest.mark.parametrize("change", [

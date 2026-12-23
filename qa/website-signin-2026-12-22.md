@@ -147,6 +147,24 @@ A page that opens a live connection can freeze the shared browser worker in the
 build 138. The cause is fixed in [browser.py](../account_access/browser.py) with a
 regression test. Build 139 brought the fix to this Mac.
 
+## Removing a website
+
+The owner asked to remove the mistaken import from installed 139. **Forget saved login**
+deleted the login and session. Both agent commands then refused the website with
+`connection_unavailable`. An empty entry with its name stayed in the app, and 139 has no
+button that removes it.
+
+The next build adds **Remove this website** to every added website. It deletes the login,
+session, code connections, agent permission and entry in one step, after a screen that
+names the website. Only the time of the last attempt stays, so adding the website again
+cannot skip the wait between sign-ins. The older confirmation now names its account too.
+
+| Check | Result |
+| --- | --- |
+| Removal, refusals, interruption, waiting tasks and re-adding, `tests/test_website_rules.py` | passed |
+| Screens, 76 groups, including review, cancel, confirm and the exact request | passed |
+| Native gateway with the new route, 94 checks | passed |
+
 ## Not covered
 
 No real account was used with this engine. A real Gmail code, SMS code and

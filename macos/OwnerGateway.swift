@@ -177,7 +177,7 @@ struct OwnerGatewayRoute {
     static let writes: Set<String> = [
         "owner/credential", "owner/grant", "owner/revoke", "owner/add", "owner/verify",
         "owner/standard-site", "owner/standard-site/remove",
-        "owner/website", "owner/website/method", "owner/website/address",
+        "owner/website", "owner/website/method", "owner/website/address", "owner/website/remove",
         "owner/import/preview", "owner/import/apply", "owner/authenticator/preview",
         "owner/authenticator/apply", "owner/authenticator/batch-preview", "owner/authenticator/batch-apply",
         "owner/authenticator/discard", "owner/source",
@@ -194,7 +194,7 @@ struct OwnerGatewayRoute {
     static let restrictions: Set<String> = ["owner/stop", "owner/revoke", "owner/source/revoke",
         "owner/mailbox/remove", "owner/mailbox/oauth/cancel", "owner/password-sync/disconnect", "owner/authenticator/discard",
         "owner/device-email/discard", "owner/device-email/remove", "owner/bitwarden/disconnect", "owner/account/forget",
-        "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
+        "owner/website/remove", "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
 
     private static func approved(_ value: [String: Any]) -> Bool {
         guard let consent = value["consent"] as? NSNumber else { return false }
@@ -224,6 +224,7 @@ struct OwnerGatewayRoute {
                 && matches("login_url", "https://" + host + "/[A-Za-z0-9/._~%:+-]{0,300}")
         }
         guard matches("account", "website-[a-f0-9]{24}") else { return false }
+        if route == "owner/website/remove" { return Set(value.keys) == ["account", "consent"] }
         if route == "owner/website/address" {
             return Set(value.keys) == ["account", "address", "consent"] && matches("address", "https://" + host)
         }

@@ -148,9 +148,14 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
             if route == "owner/website" {
                 if !omitNewWebsite { state["catalog"] = [["id": id, "standard_site": true, "website": true, "label": "Fixture website"]] }
             } else {
-                status = route == "owner/website/address" ? "APPROVED" : input["method"] as? String == "email" ? "CONNECTED" : "SAVED"
+                status = route == "owner/website/remove" ? "REMOVED" : route == "owner/website/address" ? "APPROVED" : input["method"] as? String == "email" ? "CONNECTED" : "SAVED"
                 state["catalog"] = (state["catalog"] as? [[String: Any]] ?? []).map { $0.filter { $0.key != "address_to_review" } }
                 state["accounts"] = (state["accounts"] as? [[String: Any]] ?? []).map { $0.merging(["challenges": [[String: Any]]()]) { _, new in new } }
+                if status == "REMOVED" {
+                    for (list, key) in [("catalog", "id"), ("accounts", "account")] {
+                        state[list] = (state[list] as? [[String: Any]] ?? []).filter { $0[key] as? String != input["account"] as? String }
+                    }
+                }
             }
             reply(200, try! JSONSerialization.data(withJSONObject: ["status": status, "account": id]))
             return
@@ -713,6 +718,26 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             let text = owner.websiteStopMessage(["reason": reason])
             precondition(text.count > 60 && !text.contains("_"), reason)
         }
+
+        // A working website can be removed too, and only after the owner confirms its name.
+        reset("website_address_not_approved", "login")
+        channel.state["accounts"] = (channel.state["accounts"] as! [[String: Any]]).map {
+            $0.merging(["challenges": [[String: Any]](), "connection_state": "login_recovery_ready"]) { _, new in new }
+        }
+        owner.accept(channel.state)
+        owner.ready()
+        precondition(buttons().filter { $0.title == "Review this website" }.count == 1)
+        buttons().first { $0.title == "Review this website" }!.performClick(nil)
+        buttons().first { $0.title == "Remove this website" }!.performClick(nil)
+        precondition(labels().contains("Remove shop.example.com?") && channel.websiteRequests.count == start + 4)
+        buttons().first { $0.title == "Cancel" }!.performClick(nil)
+        precondition(labels().contains("shop.example.com") && channel.websiteRequests.count == start + 4)
+        buttons().first { $0.title == "Remove this website" }!.performClick(nil)
+        buttons().first { $0.title == "Remove website" }!.performClick(nil)
+        awaitResponse()
+        sent = channel.websiteRequests[start + 4]
+        precondition(sent.count == 2 && sent["account"] as? String == id && sent["consent"] as? Bool == true)
+        precondition(channel.websiteRequests.count == start + 5 && owner.website(id) == nil && !labels().contains("shop.example.com"))
         precondition(channel.verificationRequestCount == 0)
         print("PASS: an added website shows why it stopped and sends only the reviewed address or verification method")
     }
@@ -735,11 +760,10 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             }])
         } else {
             owner.showWebsite(id)
-            if mode == "website-method" {
-                let button = NSButton(title: "", target: nil, action: nil)
-                button.identifier = NSUserInterfaceItemIdentifier(id)
-                owner.showWebsiteMethod(button)
-            }
+            let button = NSButton(title: "", target: nil, action: nil)
+            button.identifier = NSUserInterfaceItemIdentifier(id)
+            if mode == "website-method" { owner.showWebsiteMethod(button) }
+            if mode == "website-remove" { owner.reviewWebsiteRemoval(button) }
         }
     }
 

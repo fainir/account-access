@@ -206,6 +206,8 @@ enum GatewayChecks {
         let mailMethod: [String: Any] = ["account": site, "method": "email", "consent": true, "sender": "example.org",
                                          "mailbox": "mailbox-" + String(repeating: "b", count: 24)]
         let extra: [String: Any] = ["account": site, "address": "https://login.example.org", "consent": true]
+        let removal: [String: Any] = ["account": site, "consent": true]
+        result["website_removal_only_reduces_access"] = websiteRoute("owner/website/remove", removal)?.requiresSetup == false
         result["website_setup_requires_owner_authorization"] = [
             ("owner/website", address), ("owner/website/method", textMethod), ("owner/website/method", mailMethod),
             ("owner/website/method", ["account": site, "method": "totp", "consent": true]), ("owner/website/address", extra),
@@ -226,7 +228,10 @@ enum GatewayChecks {
             ("owner/website/address", extra, ["address": "https://login.example.org/path"]),
             ("owner/website/address", extra, ["address": "http://login.example.org"]),
             ("owner/website/address", extra, ["account": "standard-" + String(repeating: "a", count: 24)]),
-            ("owner/website/address", extra, ["consent": false])]
+            ("owner/website/address", extra, ["consent": false]),
+            ("owner/website/remove", removal, ["consent": 1]), ("owner/website/remove", removal, ["account": "demo-web"]),
+            ("owner/website/remove", removal, ["account": "standard-" + String(repeating: "a", count: 24)]),
+            ("owner/website/remove", removal, ["all": true])]
         result["website_setup_rejects_unsafe_addresses_and_extra_authority"] = unsafeWebsites.allSatisfy {
             websiteRoute($0.0, $0.1.merging($0.2) { _, new in new }) == nil
         }
