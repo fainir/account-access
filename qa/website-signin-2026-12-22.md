@@ -132,7 +132,14 @@ with `"checkpoint":"complete"` and the Mac started again at 11:11:18.
 The live check reused a saved session, so it does not show a fresh sign-in. No password
 was entered and no account was changed.
 
-Still open: a first real website with the new sign-in.
+The owner then opened a real Chrome export in the installed app. It listed 686 logins for
+ordinary websites and left out 137 that cannot be added. Nothing was selected in advance.
+One login was imported and both the app and the agent command showed it as ready to sign
+in on request. It was the wrong site, so its sign-in was cancelled before it started. No
+request was sent to that website. The intended site was Betterloop, which has its own
+connection and completed another live check under heavy load.
+
+Still open: a first real website with the new sign-in. Betterloop does not cover this.
 
 ## Defect found in build 138
 
