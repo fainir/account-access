@@ -281,6 +281,39 @@ now continues, only through changes the owner approved for that website.
 SMS still needs its own setup for each website, because the phone app forwards one exact
 message pattern at a time.
 
+## Signed 140 update
+
+The owner approved the app at 19:05 on December 23 and the installer at about 19:13, each
+in its own window. The publisher first repeated 231 checks inside the packaged app: 15 phone
+recovery, 45 standard website and 171 added website checks, next to the browser, restart and
+agent journeys. All used temporary accounts.
+
+| File | Value |
+| --- | --- |
+| Update for a Mac on 139 | `Account-Access-0.8.0-build-140-update-from-139.pkg`, 6,502,565 bytes |
+| SHA-256 | `36ac0cbc47416241d7c918c6631b4673eb41b860790b0c51cb665ff3929b2542` |
+| Apple submission | `8dd82cbd-f8ef-4d2b-ab5a-b036f82d2fa5`, Accepted |
+| Program image | `50e34c5feb6a9c52342b7405cb459ee7e1e397f4ad3f00df4457fa02710a5cdf` |
+| Update plan | `14717d4150d1fe7f1012fbd0903ec8c198bba32ea67bb2f27efb196394e75337`, 12 operations, 24 files |
+| Source | `1b8881d`, program from `2090031` |
+
+- The delivered copy passed the signature, ticket and Gatekeeper checks.
+- All three native probes passed, including 72 runtime checks. The native check of the
+  package's own files passed against the 12 operations and 24 changes.
+- The [pre-install check](../scripts/check_signin_upgrade.py) matched every public file,
+  both signatures and the running service on this Mac to 139. The app was closed.
+- After the restart, run the same check with
+  `--after 64fdaa51-cdb0-425a-ab60-e46c12c06242 928234084 556369026`.
+- Both agents have the startup helper and the sign-in command files of 140, and reported
+  `READY` on 139. The helper alone was not enough: 140 changes the command files too, so
+  the helper refused the 139 files until it was run once. The [guide](../docs/mac-agent-setup.md)
+  now says so.
+- This exact package has not run on a copy of the Mac. The native probes test update and
+  rollback with synthetic files.
+
+The package, helper, baseline, plan and source are in the `release-140` delivery folder
+outside the checkout. Do not sign or submit this update again.
+
 ## Not covered
 
 No real account was used with this engine. A real Gmail code, SMS code and

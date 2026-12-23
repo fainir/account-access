@@ -38,7 +38,7 @@ files. It adds website instructions beside a matching older block and preserves
 custom text. If a destination has unknown content, it stops. It leaves the
 native Account Access launchers and command permissions in place.
 
-On builds 136 through 139, maintainers can place the matching reviewed archive in a
+On builds 136 through 140, maintainers can place the matching reviewed archive in a
 private, permanent location to enable the startup check. With an existing
 user-owned `~/.local/bin` directory and no earlier file at this path, run
 these two commands from the checkout instead of running the temporary copy.
@@ -52,7 +52,9 @@ Before updating an existing Mac to a new build, such as from 138 to 139, update 
 startup archive first. The older archive cannot recognize the new program. Confirm that the
 installed archive matches the saved release copy, keep that copy, and replace
 only the matching user-owned file with the reviewed new archive in the same
-private location. Keep its mode at 0600. Leave custom files and the agents'
+private location. Keep its mode at 0600. Then run it once without arguments, as in the
+second command above. A new build can bring new sign-in command files, and until they
+are updated the new archive answers `UNAVAILABLE`. Leave custom files and the agents'
 permissions alone. Check both clients before the update and again after it.
 
 ```sh
