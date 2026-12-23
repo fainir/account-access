@@ -56,6 +56,9 @@ def enrollment(store, source_id):
     credential = store.get("source:" + source_id) or {}
     if credential.get("enabled") is False:
         return credential
+    from .website import choice_ended
+    if choice_ended(store, credential):
+        raise AccessError("NEEDS_USER", "mailbox_not_connected", "email")
     source = store.config().code_sources[source_id]
     if source.kind == "gmail" and credential.get("enabled") is not True:
         raise AccessError("NEEDS_USER", "mailbox_not_connected", "email")
@@ -174,6 +177,8 @@ def remove(store, ident):
     with store.lock("mailbox-profiles"):
         get(store, ident)
         store.put(PREFIX + ident, None)
+        if (store.get("website-mailbox") or {}).get("id") == ident:
+            store.put("website-mailbox", None)
     # Existing source references remain visible for repair. Every new or
     # pending code read rechecks that the mailbox still exists.
     store.audit("owner", "", "", "mailbox_disconnected")

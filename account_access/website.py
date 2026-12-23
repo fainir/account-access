@@ -5,19 +5,23 @@ whether it is signed in. Codes come from sources that belong to this website.
 """
 
 import hashlib
+import json
+import random
 import re
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from urllib.parse import urlsplit
 
 from .errors import AccessError
 from .factors import replace_source, source_mutation
 from .models import BrowserAccount, BrowserOperation, CodeSource, Configuration, LoginFactor, LoginForm, origin
-from .website_network import family, public, shared
+from .website_network import family, mail_domain, public, shared
 
 POLICY = "website-v1"
 PURPOSE = "website-login-code"
 METHODS = ("email", "sms", "totp")
+MAILBOX = "website-mailbox"
+MOVED = "website-mailbox-moved"  # The choice that every earlier website already follows.
 HANDLE = re.compile(r"website-[a-f0-9]{24}")
 # Harel and Phoenix keep their own reviewed decisions.
 EXCLUDED = ("harel-group.co.il", "fnx.co.il", "phoenix.co.il")
@@ -112,18 +116,19 @@ def validate_configuration(config, account, spec):
             raise ValueError("An added website requires its own verification source")
 
 
+def spec_origins(spec):
+    urls = [operation.url for operation in spec.operations.values()]
+    if isinstance(spec, BrowserAccount):
+        urls += [spec.login_url, *spec.password_import_origins, *spec.login_post_urls]
+    else:
+        urls += [spec.authorization_url, spec.token_url, *spec.api_origins]
+    return {origin(url) for url in urls}
+
+
 def used_origins(config):
     """Existing connectors keep their own reviewed rules."""
     from .catalog import entries
-    result = set()
-    for spec in [*entries().values(), *config.accounts.values()]:
-        urls = [operation.url for operation in spec.operations.values()]
-        if isinstance(spec, BrowserAccount):
-            urls += [spec.login_url, *spec.password_import_origins, *spec.login_post_urls]
-        else:
-            urls += [spec.authorization_url, spec.token_url, *spec.api_origins]
-        result |= {origin(url) for url in urls}
-    return result
+    return set().union(*map(spec_origins, [*entries().values(), *config.accounts.values()]))
 
 
 def offer(url, config, used):
@@ -176,10 +181,20 @@ def _publish(store, previous, updated, account, db):
         value = store.unseal(prefix + account, row[0]) if row else None
         if isinstance(value, dict) and value.get("fingerprint") == before:
             store.put(prefix + account, {**value, "fingerprint": after}, db=db)
+    # A request that waits for this change continues, so the agent does not have to ask again.
+    earlier = store.get("website-carried:" + account) or {}
+    known = earlier.get("before", []) if earlier.get("after") == before else []
+    store.put("website-carried:" + account, {"before": [*known, before][-20:], "after": after}, db=db)
 
 
-def connect_method(store, data):
-    """Add one code source to one website after the owner reviews it."""
+def carried(store, account, fingerprint, current):
+    """Whether only owner-approved changes separate a waiting request from the current website."""
+    record = store.get("website-carried:" + account) or {}
+    return record.get("after") == current and fingerprint in record.get("before", [])
+
+
+def connect_method(store, data, *, choice=None):
+    """Add one code source to one website after the owner reviews it, or through their one choice for every website."""
     method = data.get("method") if isinstance(data, dict) else None
     fields = {"totp": set(), "sms": {"sender", "template"}, "email": {"mailbox", "sender"}}.get(method)
     if fields is None:
@@ -192,6 +207,8 @@ def connect_method(store, data):
         held.enter_context(source_mutation(store, source_id))
         previous = store.config()
         _, spec = _account(previous, data, fields | {"method"})
+        if choice is not None and (store.get(MAILBOX) != choice or not _follows_choice(store, account, spec, choice)):
+            refuse("website_mailbox_changed")
         credential = None
         if method == "email":
             from .device_email_setup import _profile
@@ -203,6 +220,8 @@ def connect_method(store, data):
             credential = ({"enabled": True, "gmail_mailbox": data["mailbox"], "gmail_generation": mailbox["generation"],
                            "gmail_authorization": mailbox["authorization_id"]} if gmail
                           else {"enabled": True, "mailbox": data["mailbox"]})
+            if choice is not None:
+                credential["website_choice"] = choice["exact"]
         try:
             source = (CodeSource(kind="totp") if method == "totp"
                       else message_source(data["sender"], data["template"]) if method == "sms"
@@ -219,8 +238,7 @@ def connect_method(store, data):
         _, updated.accounts[account] = profile(spec.login_url, {*spec.login.factors, method}, spec.login_hosts,
                                                previous.test_mode)
         updated = Configuration.model_validate(updated.model_dump())
-        store.configure(updated)
-        with store.db() as db:
+        with store.configuring(updated) as db:
             _publish(store, previous, updated, account, db)
             if credential:
                 replace_source(store, source_id, credential, db=db)
@@ -228,8 +246,115 @@ def connect_method(store, data):
                 # A changed SMS filter needs a new pairing on the phone.
                 replace_source(store, source_id, {"enabled": False}, db=db)
                 store.put("phone-pair:" + source_id, None, db=db)
-    store.audit("owner", account, "", "website_method_connected", method)
+    store.audit("service" if choice else "owner", account, "", "website_method_connected", method)
     return {"status": "CONNECTED" if credential else "SAVED", "account": account, "source": source_id}
+
+
+def _exact(store, ident):
+    """One mailbox as the owner chose it. Another address, server or authorization needs a new choice."""
+    from .device_email_setup import _profile
+    mailbox = _profile(store, ident)
+    parts = [ident, mailbox["username"].lower(), *(mailbox.get(key) for key in ("host", "port", "authorization_id"))]
+    if mailbox.get("kind") == "gmail":
+        parts.append(mailbox["generation"])
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def choice_ended(store, credential):
+    """Whether a code source came from the owner's one choice, and that choice no longer stands."""
+    choice = credential.get("website_choice")
+    return choice is not None and (store.get(MAILBOX) or {}).get("exact") != choice
+
+
+def _follows_choice(store, account, spec, choice):
+    """Only a website without its own email method, or with an earlier shared one, follows the choice."""
+    factor = spec.login.factors.get("email")
+    earlier = (store.get("source:" + factor.code_source) or {}).get("website_choice") if factor else None
+    return factor is None or earlier not in (None, choice["exact"])
+
+
+def _choice_works(store, spec):
+    """Whether this website's codes come from the owner's one choice, and its mailbox can be read now."""
+    from .mailboxes import enrollment
+    source_id = spec.login.factors["email"].code_source
+    try:
+        return "website_choice" in (store.get("source:" + source_id) or {}) and enrollment(store, source_id).get("enabled") is True
+    except AccessError:
+        return False
+
+
+def choose_mailbox(store, data):
+    """One approval for the emailed codes of every added website. Each still accepts only its own sender.
+
+    Every website connected this way checks the choice whenever it reads mail, so ending it ends all of them at once.
+    """
+    if not isinstance(data, dict) or set(data) != {"mailbox", "consent"} or data["consent"] is not True:
+        refuse("unsupported_website")
+    chosen = data["mailbox"]
+    with store.lock("mailbox-profiles", timeout=2):
+        if chosen is not None and all(item["id"] != chosen for item in mailboxes(store)):
+            refuse("mailbox_not_connected")
+        store.put(MAILBOX, {"id": chosen, "exact": _exact(store, chosen)} if chosen else None)
+        store.put(MOVED, None)
+    store.audit("owner", "", "", "website_mailbox_chosen" if chosen else "website_mailbox_cleared")
+    connect_waiting(store)
+    methods_ready(store)  # A website that used this mailbox before is ready again.
+    return {"status": "CONNECTED" if chosen else "DISCONNECTED"}
+
+
+def _choice(store):
+    choice = store.get(MAILBOX)
+    try:
+        return choice if choice and _exact(store, choice["id"]) == choice["exact"] else None
+    except AccessError:
+        return None
+
+
+def chosen_mailbox(store):
+    return (_choice(store) or {}).get("id")
+
+
+def connect_chosen_mailbox(store, account):
+    """Give a website its email codes when its sign-in asks for one. True when the sign-in can continue."""
+    spec, choice = store.config().accounts.get(account), _choice(store)
+    if (choice is None or not isinstance(spec, BrowserAccount) or spec.login_challenge != POLICY
+            or not _follows_choice(store, account, spec, choice)):
+        return False
+    try:
+        connect_method(store, {"account": account, "method": "email", "mailbox": choice["id"],
+                               "sender": mail_domain(spec.login_url), "consent": True}, choice=choice)
+    except AccessError:
+        return False  # The owner can still choose another sender for this website.
+    methods_ready(store)
+    return not store.pending(account)
+
+
+def connect_waiting(store, seconds=5):
+    """Connect websites that stopped for an emailed code or used an earlier choice. The worker continues with the rest."""
+    choice = _choice(store)
+    if choice is None:
+        return
+    with store.db() as db:
+        waiting = {row[0] for row in db.execute(
+            "SELECT DISTINCT account FROM challenges WHERE resolved IS NULL AND kind='email' "
+            "AND reason='browser_email_required' AND account LIKE 'website-%'")}
+    moving = set()
+    if store.get(MOVED) != choice["exact"]:
+        with store.reading():
+            moving = {account for account, spec in store.config().accounts.items()
+                      if isinstance(spec, BrowserAccount) and spec.login_challenge == POLICY and "email" in spec.login.factors
+                      and _follows_choice(store, account, spec, choice)}
+        if not moving:
+            with suppress(AccessError), store.lock("mailbox-profiles", timeout=0):  # If it is busy, look again next time.
+                if store.get(MAILBOX) == choice:
+                    store.put(MOVED, choice["exact"])
+    waiting |= moving
+    waiting = random.sample(sorted(waiting), len(waiting))  # One that cannot be connected must not hold up the others.
+    until = time.monotonic() + seconds
+    for account in waiting:
+        if time.monotonic() > until:
+            break
+        connect_chosen_mailbox(store, account)
 
 
 def approve_address(store, data):
@@ -250,8 +375,7 @@ def approve_address(store, data):
             updated = Configuration.model_validate(updated.model_dump())
         except ValueError:
             refuse("unsupported_website")
-        store.configure(updated)
-        with store.db() as db:
+        with store.configuring(updated) as db:
             _publish(store, previous, updated, account, db)
             store.put("website-review:" + account, None, db=db)
             store.resolve_login(account, db=db)
@@ -279,7 +403,7 @@ def remove(store, data):
         updated = Configuration.model_validate(updated.model_dump())
         records = [prefix + account for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:",
                                                    "browser-session-request:", "browser-diagnostics:", "website-review:",
-                                                   "website-attempt:", "website-unresponsive:")]
+                                                   "website-attempt:", "website-unresponsive:", "website-carried:")]
         records += [prefix + source for source in sources for prefix in (
             "source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:")]
         # Secrets and permission go first. The entry remains if this stops, so the owner can repeat it.
@@ -294,11 +418,17 @@ def remove(store, data):
                 steps = (store.get("schedule:" + ident) or {}).get("steps", [])
                 if any(step["account"] == account for step in steps):
                     db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (ident,))
-            store.put("website-removed:" + account, (store.get("website-removed:" + account) or 0) + 1, db=db)
+            count_removal(store, account, db)
             db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL", (time.time(), account))
         store.configure(updated)
     store.audit("owner", account, "", "website_removed")
     return {"status": "REMOVED", "account": account}
+
+
+def count_removal(store, account, db):
+    """No request made before a removal may ever sign in to the same website added again."""
+    db.execute("DELETE FROM records WHERE id=?", ("website-carried:" + account,))
+    store.put("website-removed:" + account, (store.get("website-removed:" + account) or 0) + 1, db=db)
 
 
 def password_changed(account, db, now):
@@ -314,13 +444,15 @@ def methods_ready(store):
     """
     from .standard_site import missing_factor
     with store.db() as db:
-        waiting = db.execute("SELECT id,account,kind FROM challenges WHERE resolved IS NULL AND kind IN ('email','sms','totp') "
-                             "AND reason='browser_' || kind || '_required' AND account LIKE 'website-%'").fetchall()
+        waiting = db.execute("SELECT id,account,kind,reason FROM challenges WHERE resolved IS NULL AND kind IN ('email','sms','totp') "
+                             "AND (reason='browser_' || kind || '_required' OR reason='mailbox_not_connected') "
+                             "AND account LIKE 'website-%'").fetchall()
     config = store.config() if waiting else None
     for challenge in waiting:
         spec = config.accounts.get(challenge["account"])
         if (not isinstance(spec, BrowserAccount) or spec.login_challenge != POLICY
-                or challenge["kind"] not in spec.login.factors or missing_factor(store, spec)):
+                or challenge["kind"] not in spec.login.factors or missing_factor(store, spec)
+                or challenge["reason"] == "mailbox_not_connected" and not _choice_works(store, spec)):
             continue
         with store.db() as db:
             db.execute("UPDATE challenges SET resolved=? WHERE id=? AND resolved IS NULL", (time.time(), challenge["id"]))
@@ -340,7 +472,9 @@ def owner_view(store, account, spec):
         return {}
     review = store.get("website-review:" + account) or {}
     address = review.get("address")
-    return {"website": True, "login_url": spec.login_url, "methods": sorted(spec.login.factors),
+    ended = [kind for kind, factor in spec.login.factors.items()
+             if kind == "email" and choice_ended(store, store.get("source:" + factor.code_source) or {})]
+    return {"website": True, "login_url": spec.login_url, "methods": sorted(set(spec.login.factors) - set(ended)),
             "approved_addresses": [origin(spec.login_url), *spec.login_hosts],
             "suggested_sender": family(spec.login_url),
             # The page chose this address. Say plainly when it is not the same website.

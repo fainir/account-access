@@ -172,12 +172,14 @@ struct OwnerGatewayRoute {
     let path: String
     let body: Data?
     let requiresSetup: Bool
-    var requestTimeout: TimeInterval { path == "/owner/bitwarden/connect" ? 70 : 35 }
+    // A whole browser export takes about a second, or most of a minute on a very busy Mac.
+    static let slow: Set<String> = ["/owner/bitwarden/connect", "/owner/import/preview", "/owner/import/apply"]
+    var requestTimeout: TimeInterval { Self.slow.contains(path) ? 70 : 35 }
 
     static let writes: Set<String> = [
         "owner/credential", "owner/grant", "owner/revoke", "owner/add", "owner/verify",
         "owner/standard-site", "owner/standard-site/remove",
-        "owner/website", "owner/website/method", "owner/website/address", "owner/website/remove",
+        "owner/website", "owner/website/method", "owner/website/address", "owner/website/remove", "owner/website/mailbox",
         "owner/import/preview", "owner/import/apply", "owner/authenticator/preview",
         "owner/authenticator/apply", "owner/authenticator/batch-preview", "owner/authenticator/batch-apply",
         "owner/authenticator/discard", "owner/source",
@@ -223,6 +225,10 @@ struct OwnerGatewayRoute {
             return Set(value.keys) == ["login_url", "consent"]
                 && matches("login_url", "https://" + host + "/[A-Za-z0-9/._~%:+-]{0,300}")
         }
+        if route == "owner/website/mailbox" {
+            return Set(value.keys) == ["mailbox", "consent"]
+                && (value["mailbox"] is NSNull || matches("mailbox", "(?:gmail-)?mailbox-[a-f0-9]{24}"))
+        }
         guard matches("account", "website-[a-f0-9]{24}") else { return false }
         if route == "owner/website/remove" { return Set(value.keys) == ["account", "consent"] }
         if route == "owner/website/address" {
@@ -243,7 +249,7 @@ struct OwnerGatewayRoute {
             guard ["owner/state", "owner/health"].contains(route) else { throw OwnerGatewayError.invalidPolicy }
         } else {
             guard Self.writes.contains(route), let body,
-                  body.count <= (route == "owner/import/preview" ? 8_000_000 : 65536),
+                  body.count <= (["owner/import/preview": 8_000_000, "owner/import/apply": 1_000_000][route] ?? 65536),
                   let value = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
                 throw OwnerGatewayError.invalidPolicy
             }
@@ -261,6 +267,8 @@ struct OwnerGatewayRoute {
             }
             if route == "owner/website" || route.hasPrefix("owner/website/") {
                 guard Self.website(route, value) else { throw OwnerGatewayError.invalidPolicy }
+                // Turning the shared mailbox off only reduces access.
+                if route == "owner/website/mailbox" && value["mailbox"] is NSNull { browserNeedsSetup = false }
             }
             if route == "owner/standard-site" {
                 guard let method = value["method"] as? String, ["password", "sms", "totp"].contains(method),

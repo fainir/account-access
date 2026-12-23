@@ -47,7 +47,14 @@ SHARED = frozenset({"amazonaws.com", "appspot.com", "azurewebsites.net", "blogsp
                     "bamboohr.com", "deno.dev", "force.com", "freshdesk.com", "helpscoutdocs.com", "hubspotpagebuilder.com",
                     "my.salesforce.com", "myfreshworks.com", "notion.site", "okta.com", "oktapreview.com", "onelogin.com",
                     "r2.dev", "railway.app", "run.app", "service-now.com", "sharepoint.com", "squarespace.com", "supabase.co",
-                    "teachable.com", "thinkific.com", "weebly.com", "windows.net", "zendesk.com", "zohodesk.com"})
+                    "gitbook.io", "readme.io", "statuspage.io", "teachable.com", "thinkific.com", "weebly.com", "windows.net", "zendesk.com", "zohodesk.com",
+                    # Names sold to unrelated owners below an ordinary ending.
+                    "ae.org", "africa.com", "eu.org", "ghost.io", "br.com", "cn.com", "co.com", "co.nl", "com.de", "com.se", "de.com", "eu.com",
+                    "gb.net", "gr.com", "hu.net", "in.net", "jp.net", "jpn.com", "kr.com", "mex.com", "no.com", "qc.com",
+                    "ru.com", "sa.com", "se.net", "uk.com", "uk.net", "us.com", "us.org", "za.com"})
+# Names a website gives its own pages. Any other first name may belong to someone else's customer.
+OWN_PAGES = frozenset({"www", "m", "web", "app", "apps", "my", "login", "signin", "sign-in", "account", "accounts", "auth",
+                       "id", "identity", "sso", "secure", "portal", "member", "members", "dashboard", "console", "admin"})
 
 
 def public(url, test_mode=False):
@@ -76,6 +83,14 @@ def family(url):
     host = urlsplit(url).hostname or ""
     parent = host.partition(".")[2]
     return host if shared(parent) or host.replace(".", "").isdigit() else parent
+
+
+def mail_domain(url):
+    """The domain whose codes a website may use before its owner has reviewed a sender."""
+    host = urlsplit(url).hostname or ""
+    while host.partition(".")[0] in OWN_PAGES and (parent := family("https://" + host)) != host:
+        host = parent
+    return host
 
 
 def encodings(value):

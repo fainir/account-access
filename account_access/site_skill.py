@@ -38,6 +38,11 @@ SHORT_CALLS = {
     "SKILL.md": "b19a8645d9231f8e97921152ea83bd8785dc23c8a6a3b067c99ae4cc9f6e6da6",
     "scripts/signin.py": "9e5650421f3cb615b7c03b48eefc8fc522a8d4e05bb2ce21fc48ffe0c44ba034",
 }
+ON_REQUEST = {
+    **PREVIOUS,
+    "SKILL.md": "ba406212dd23f90a7d2dd8a7693f5cde1ec2394d89958679caa374683d966231",
+    "scripts/signin.py": "b739927bd21338f9348e5858aa89da64cb10bbac3fc7299394dc304ead8d0417",
+}
 
 
 def owned(path, *, directory=False):
@@ -87,7 +92,7 @@ def _version(base, *, require_launcher=True):
         digests[name] = hashlib.sha256(data).hexdigest()
     if current and missing <= 1:
         return "partial" if missing else "current"
-    if not missing and digests in (PREVIOUS, DISCOVERY, POLLING, RESUMABLE, RECOVERY, SHORT_CALLS):
+    if not missing and digests in (PREVIOUS, DISCOVERY, POLLING, RESUMABLE, RECOVERY, SHORT_CALLS, ON_REQUEST):
         return "previous"
     raise ValueError("Existing skill left unchanged")
 

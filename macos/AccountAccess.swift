@@ -190,6 +190,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var websiteForm: WebsiteForm?
     var websiteMethodForm: WebsiteMethodForm?
     var websiteMailboxes: [[String: Any]] = []
+    var websiteMailbox: String?
     var mailboxes: [[String: Any]] = []
     var harelEmailSetup: [String: Any] = [:]
     var harelSmsSetup: [String: Any] = [:]
@@ -282,10 +283,18 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let choice: [String: Any]
         let hasAuthenticator: Bool
         var entry: [String: Any] { menu?.selectedItem?.representedObject as? [String: Any] ?? choice }
-        var isNew: Bool { choice["new_website"] as? Bool == true }
+        let saved: Bool
+        let replaces: Bool
+        var isWebsite: Bool { AccountAccess.isAddedWebsite(choice["id"] as? String) }
     }
-    static let importLimit = 100
-    static let importShown = 60
+    static let importLimit = 2000
+    static let importShown = 20
+    static let websiteCards = 5
+    static let websiteRows = 20
+    var websiteSearch: NSSearchField?
+    var websiteList: NSStackView?
+    var websiteCount: NSTextField?
+    var importSelect: NSButton?
     var importRows: [ImportRow] = []
     var importSearch: NSSearchField?
     var importCount: NSTextField?
@@ -482,6 +491,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
               preservingHarelSetup: Bool = false, preservingHarelSmsSetup: Bool = false) {
         websiteForm = nil
         websiteMethodForm = nil
+        websiteSearch = nil
+        websiteList = nil
+        websiteCount = nil
         phonePairingAdvertiser?.stop()
         phonePairingAdvertiser = nil
         phonePairingPayload = nil
@@ -994,7 +1006,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             throw Failure.message("The local request is invalid.")
         }
         var message = URLRequest(url: url)
-        if route == "owner/bitwarden/connect" { message.timeoutInterval = 70 }
+        if OwnerGatewayRoute.slow.contains("/" + route) { message.timeoutInterval = 70 }
         message.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         if let body = body {
             message.httpMethod = "POST"
@@ -1087,7 +1099,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "unsupported_password_export": "Choose a supported password CSV or unencrypted Bitwarden JSON export.",
             "saved_login_unavailable": "This account has no complete saved login to export. The account connector and approvals are preserved.",
             "saved_login_export_unsupported": "This sign-in uses identity and phone details that cannot be exported as a password CSV.",
-            "password_import_expired": "This import is no longer open, so nothing was imported. An opened password file is deleted from Account Access after 10 minutes, or when you remove a website. Choose the password file again.",
+            "password_import_expired": "This import is no longer open, so nothing was imported. An opened password file is deleted from Account Access after 30 minutes, or when you remove a website. Choose the password file again.",
             "import_connector_changed": "This account's connection changed after the import review. Choose the password file again and review the current account permissions.",
             "import_authenticator_changed": "This account's authenticator changed after the import review. Choose the password file again before replacing its authenticator key.",
             "pypi_manual_setup_unavailable": "Manual PyPI setup is unavailable in this pilot. Use the reviewed automatic route; your saved login is preserved.",
@@ -1303,6 +1315,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         catalog = state["catalog"] as? [[String: Any]] ?? []
         standardSiteAvailable = state["standard_site_available"] as? Bool == true
         websiteMailboxes = state["website_mailboxes"] as? [[String: Any]] ?? []
+        websiteMailbox = state["website_mailbox"] as? String
         accounts = state["accounts"] as? [[String: Any]] ?? []
         sources = (state["code_sources"] as? [[String: Any]] ?? []).filter {
             $0["message_purpose"] as? String != "pypi-device-confirmation"
@@ -2064,6 +2077,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     func controlTextDidChange(_ notification: Notification) {
         if websiteForm != nil || websiteMethodForm != nil { websiteInputChanged(); return }
         if notification.object as? NSSearchField === importSearch, importSearch != nil { filterImport(); return }
+        if notification.object as? NSSearchField === websiteSearch, websiteSearch != nil { filterWebsites(); return }
         connectionInputChanged()
         harelInputChanged()
         harelSmsInputChanged()
@@ -2546,6 +2560,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     // An added website: its stop, its extra addresses and its codes in one place.
 
     static func isWebsite(_ item: [String: Any]) -> Bool { item["website"] as? Bool == true }
+    static func isAddedWebsite(_ account: String?) -> Bool { account?.hasPrefix("website-") == true }
 
     func website(_ account: String?) -> [String: Any]? {
         catalog.first { Self.isWebsite($0) && $0["id"] as? String == account }
@@ -2618,6 +2633,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         addMissingVerificationActions(account, to: codes)
         if stop != nil && review == nil {
             primary("Check this sign-in now", #selector(checkWebsite)).identifier = NSUserInterfaceItemIdentifier(account)
+        }
+        if saved["saved_login_exportable"] as? Bool == true {
+            action("Export saved login…", #selector(exportSavedLogin)).identifier = NSUserInterfaceItemIdentifier(account)
         }
         action("Import a changed password", #selector(importPasswords))
         action("Remove this website", #selector(reviewWebsiteRemoval)).identifier = NSUserInterfaceItemIdentifier(account)
@@ -2834,20 +2852,23 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         importRows = []
         page("Choose the logins to import", "Check an account and approve its listed reads. Existing saved logins for selected accounts will be replaced.")
         importSearch = nil
+        importSelect = nil
         importCount = nil
         let rows = (preview["rows"] as? [[String: Any]] ?? []).filter { !($0["matches"] as? [[String: Any]] ?? []).isEmpty }
         func add(_ row: [String: Any]) {
             let matches = row["matches"] as? [[String: Any]] ?? []
             guard let id = row["id"] as? String, let first = matches.first else { return }
-            let isNew = first["new_website"] as? Bool == true
-            let host = isNew ? first["label"] as? String : row["website"] as? String
-            let check = NSButton(checkboxWithTitle: (row["username"] as? String ?? "Login") + " · " + (host ?? ""), target: self, action: #selector(importSelectionChanged(_:)))
+            let isSite = Self.isAddedWebsite(first["id"] as? String)
+            let host = isSite ? first["label"] as? String : row["website"] as? String
+            let replaces = isSite && row["saved_username"] as? Bool == false
+            let check = NSButton(checkboxWithTitle: (row["username"] as? String ?? "Login") + " · " + (host ?? "") + (replaces ? " · replaces the saved login" : ""),
+                                 target: self, action: #selector(importSelectionChanged(_:)))
             check.font = .systemFont(ofSize: 16)
             check.cell?.lineBreakMode = .byTruncatingMiddle
             stack.addArrangedSubview(check)
             check.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor).isActive = true
             var menu: NSPopUpButton?
-            if !isNew {
+            if !isSite {
                 let select = NSPopUpButton()
                 for match in matches {
                     let reads = (match["operations"] as? [[String: Any]] ?? []).compactMap { $0["description"] as? String }
@@ -2857,12 +2878,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 stack.addArrangedSubview(select)
                 menu = select
             }
-            importRows.append(ImportRow(id: id, check: check, menu: menu, choice: first, hasAuthenticator: row["has_authenticator"] as? Bool == true))
+            importRows.append(ImportRow(id: id, check: check, menu: menu, choice: first, hasAuthenticator: row["has_authenticator"] as? Bool == true,
+                                        saved: row["saved_username"] as? Bool == true, replaces: replaces))
         }
-        let others = rows.filter { ($0["matches"] as? [[String: Any]])?.first?["new_website"] as? Bool == true }
-        for row in rows where (row["matches"] as? [[String: Any]])?.first?["new_website"] as? Bool != true { add(row) }
+        func isSite(_ row: [String: Any]) -> Bool { Self.isAddedWebsite((row["matches"] as? [[String: Any]])?.first?["id"] as? String) }
+        let others = rows.filter(isSite)
+        for row in rows where !isSite(row) { add(row) }
         if !others.isEmpty {
-            card("Your other websites", "Select the websites your AI may sign in to. Each password is used only on the address shown. If a website asks for a code, connect that method when it does. Some websites refuse automatic sign-in.")
+            card("Your websites", "Select the websites your AI may sign in to. Select all takes everything in this file, including banks and private services. Clear the ones you want to keep to yourself. Each password is used only on the address shown. Some websites refuse automatic sign-in.")
             let search = NSSearchField()
             search.placeholderString = "Find a website or username"
             search.setAccessibilityLabel("Find a website or username")
@@ -2870,9 +2893,10 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             stack.addArrangedSubview(search)
             search.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
             importSearch = search
-            action("Select the websites shown", #selector(selectShownImports))
-            for row in others.sorted(by: { Self.importTitle($0) < Self.importTitle($1) }) { add(row) }
+            importSelect = action("Select all websites", #selector(selectMatchingImports))
+            action("Clear the selection", #selector(clearImportSelection))
             importCount = label("", 14, .secondaryLabelColor)
+            for row in others.sorted(by: { Self.importTitle($0) < Self.importTitle($1) }) { add(row) }
             filterImport()
         }
         guard !importRows.isEmpty else {
@@ -2900,29 +2924,55 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         ((row["matches"] as? [[String: Any]])?.first?["label"] as? String ?? "") + " " + (row["username"] as? String ?? "")
     }
 
-    // A long export stays quick to read: selected and matching rows first come into view.
-    @objc func filterImport() {
-        let text = importSearch?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        var shown = 0
-        var matching = 0
-        for row in importRows where row.isNew {
-            let match = text.isEmpty || row.check.title.lowercased().contains(text)
-            if match { matching += 1 }
-            let visible = row.check.state == .on || match && shown < Self.importShown
-            if visible && match { shown += 1 }
-            row.check.isHidden = !visible
-        }
-        let chosen = importRows.filter { $0.check.state == .on }.count
-        importCount?.stringValue = "\(chosen) selected, up to \(Self.importLimit) at a time. "
-            + (matching > shown ? "Showing \(shown) of \(matching) websites. Search to find the others." : "\(matching) websites match.")
+    private static func searched(_ field: NSSearchField?) -> String {
+        field?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
     }
 
-    @objc func selectShownImports() {
+    private var matchingImports: [ImportRow] {
+        let text = Self.searched(importSearch)
+        return importRows.filter { $0.isWebsite && (text.isEmpty || $0.check.title.lowercased().contains(text)) }
+    }
+
+    // A long export stays quick to read: a short selection and the matching rows come into view.
+    @objc func filterImport() {
+        let matching = matchingImports
+        let matched = Set(matching.map(\.id))
+        let chosen = importRows.filter { $0.check.state == .on }
+        let keepChosen = chosen.filter(\.isWebsite).count <= Self.importShown + 1
+        var shown = 0
+        for row in importRows where row.isWebsite {
+            let match = matched.contains(row.id)
+            let visible = keepChosen && row.check.state == .on || match && shown < Self.importShown
+            if visible && match { shown += 1 }
+            if row.check.isHidden == visible { row.check.isHidden = !visible }
+        }
+        let websites = Dictionary(grouping: matching.filter { !$0.replaces }, by: { $0.entry["id"] as? String ?? "" })
+        importSelect?.title = websites.count == 1 ? "Select 1 website"
+            : Self.searched(importSearch).isEmpty ? "Select all \(websites.count) websites" : "Select the \(websites.count) websites found"
+        importSelect?.isEnabled = !websites.isEmpty
+        var text = "\(chosen.count) selected. " + (matching.count > shown
+            ? "Showing \(shown) of \(matching.count) logins. Search to find the others." : "\(matching.count) logins match.")
+        let several = websites.values.filter { group in group.count > 1 && group.contains { $0.check.state == .on } }.count
+        if several > 0 {
+            text += several == 1 ? " One website has more than one login, and one of them is selected. Search for it to choose another."
+                : " \(several) websites have more than one login, and one of each is selected. Search for a website to choose another."
+        }
+        if chosen.count >= Self.importLimit { text += " One import takes up to \(Self.importLimit)." }
+        importCount?.stringValue = text
+    }
+
+    @objc func selectMatchingImports() {
         var used = Set(importRows.filter { $0.check.state == .on }.compactMap { $0.entry["id"] as? String })
-        for row in importRows where row.isNew && !row.check.isHidden && row.check.state == .off {
+        // A connected website keeps its own login. Only the owner can select a different one. New websites use the first listed.
+        for row in matchingImports.filter(\.saved) + matchingImports.filter({ !$0.saved && !$0.replaces }) where row.check.state == .off {
             guard used.count < Self.importLimit, let id = row.entry["id"] as? String, used.insert(id).inserted else { continue }
             row.check.state = .on
         }
+        filterImport()
+    }
+
+    @objc func clearImportSelection() {
+        for row in importRows { row.check.state = .off }
         filterImport()
     }
 
@@ -2949,7 +2999,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let remove = deleteExport.state == .on
         let file = importFile
         busy = true
-        page("Importing your selected accounts", "Saving encrypted logins and checking the approved reads…")
+        page(selections.count == 1 ? "Importing 1 login" : "Importing \(selections.count) logins", "Saving encrypted logins and checking the approved reads…")
         progress()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -2985,9 +3035,20 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     func showImportSummary(_ imported: [String], issues: [(String, String)], verification: Bool = false) {
         section = verification ? "verification" : "import"
         page(verification ? "Verification saved" : "Passwords imported", "Your selected " + (verification ? "verification method is" : "logins are") + " encrypted locally. Review the sign-in checks below.")
-        for account in imported {
+        let known = Dictionary(accounts.map { ($0["account"] as? String ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+        // A whole browser export ends in one line, not in hundreds of cards.
+        let websites = imported.filter { account in
+            Self.isAddedWebsite(account) && Self.signsInOnRequest(known[account] ?? [:]) && !issues.contains { $0.0 == account }
+        }
+        let together = websites.count > Self.websiteCards ? Set(websites) : []
+        if !verification && imported.contains(where: Self.isAddedWebsite) && websiteMailbox == nil { showWebsiteMailbox() }
+        if !together.isEmpty {
+            card("\(together.count) websites", "Your AI can sign in to these when you ask. No further import is needed. If a website asks for a code, connect that method when it does.",
+                 status: "Sign in on request")
+        }
+        for account in imported where !together.contains(account) {
             let issue = issues.first { $0.0 == account }?.1
-            let saved = accounts.first { $0["account"] as? String == account } ?? [:]
+            let saved = known[account] ?? [:]
             let name = saved["label"] as? String ?? account
             let ready = issue == nil && Self.isReady(saved)
             let onRequest = issue == nil && Self.signsInOnRequest(saved)
@@ -3561,6 +3622,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 panel.addArrangedSubview(button)
             }
         }
+        if !websiteMailboxes.isEmpty { showWebsiteMailbox() }
         action("Connect Gmail or email", #selector(showEmailSetup))
         let canPair = !approvedPhoneSources.isEmpty
         if canPair || androidConnectionTest["available"] as? Bool == true {
@@ -5124,7 +5186,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             label(String(unclassified.count) + " connections · source unverified", 14, .secondaryLabelColor)
         }
         let sessions = availableBrowserSessions
-        for account in accounts {
+        let websites = accounts.filter { Self.isAddedWebsite($0["account"] as? String) }
+        let listed = websites.count > Self.websiteCards
+        // Hundreds of websites share one searchable list. Only the ones that stopped keep a card.
+        let stopped = listed ? Set(websites.filter { !($0["challenges"] as? [[String: Any]] ?? []).isEmpty }
+            .prefix(Self.websiteCards).compactMap { $0["account"] as? String }) : []
+        for account in accounts where !listed || !Self.isAddedWebsite(account["account"] as? String) || stopped.contains(account["account"] as? String ?? "") {
             let allowed = account["portable_ready"] as? Bool != false
             let active = account["connected"] as? Bool == true
             let pending = !(account["challenges"] as? [[String: Any]] ?? []).isEmpty
@@ -5227,6 +5294,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 body.addArrangedSubview(review)
             }
         }
+        if listed { showWebsiteList(websites) }
         let example = card("Try asking your AI", requestText)
         let row = NSStackView()
         let copy = NSButton(title: "Copy example", target: self, action: #selector(copyRequest))
@@ -5238,6 +5306,83 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
         example.addArrangedSubview(row)
         label("Passwords are encrypted locally and stay out of AI chat. Only approved accounts and reads are available. Login codes are bound to the pending sign-in.", 13, .secondaryLabelColor)
+    }
+
+    // One choice covers the emailed codes of every added website. Each still accepts only mail from its own domain.
+    func showWebsiteMailbox() {
+        let title = "Email codes for your websites"
+        let privacy = "It looks only for a new sign-in code from that website's own domain, and only while that sign-in waits."
+        if let chosen = websiteMailboxes.first(where: { $0["id"] as? String == websiteMailbox && websiteMailbox != nil }) {
+            let panel = card(title, "When a website emails a sign-in code, Account Access uses " + (chosen["recipient"] as? String ?? "your mailbox") + ". " + privacy,
+                             status: "On for all your websites")
+            panel.addArrangedSubview(NSButton(title: "Stop using this mailbox", target: self, action: #selector(chooseWebsiteMailbox(_:))))
+            return
+        }
+        let panel = card(title, "Set this up once for all your websites. " + privacy, status: "One-time setup", good: false)
+        for mailbox in websiteMailboxes {
+            guard let id = mailbox["id"] as? String, let recipient = mailbox["recipient"] as? String else { continue }
+            let use = NSButton(title: "Use " + recipient + " for all my websites", target: self, action: #selector(chooseWebsiteMailbox(_:)))
+            use.identifier = NSUserInterfaceItemIdentifier(id)
+            panel.addArrangedSubview(use)
+        }
+        if websiteMailboxes.isEmpty {
+            panel.addArrangedSubview(NSButton(title: "Connect Gmail or email", target: self, action: #selector(showEmailSetup)))
+        }
+    }
+
+    @objc func chooseWebsiteMailbox(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack) else { return }
+        let mailbox = sender.identifier?.rawValue
+        guard mailbox == nil || websiteMailboxes.contains(where: { $0["id"] as? String == mailbox }) else { return }
+        changeWebsite("owner/website/mailbox", ["mailbox": mailbox ?? NSNull(), "consent": true],
+                      confirmed: mailbox == nil ? "DISCONNECTED" : "CONNECTED") { self.showFactors() }
+    }
+
+    private func showWebsiteList(_ websites: [[String: Any]]) {
+        let panel = card("Your websites", "Ask your AI to sign in to any of these by name. Open one to connect a verification method or remove it.",
+                         status: "\(websites.count) websites")
+        let search = NSSearchField()
+        search.placeholderString = "Find a website"
+        search.setAccessibilityLabel("Find a website")
+        (search as NSTextField).delegate = self
+        panel.addArrangedSubview(search)
+        search.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+        let list = NSStackView()
+        list.orientation = .vertical
+        list.alignment = .leading
+        list.spacing = 6
+        panel.addArrangedSubview(list)
+        list.widthAnchor.constraint(equalTo: panel.widthAnchor).isActive = true
+        let count = makeLabel("", 14, .secondaryLabelColor)
+        panel.addArrangedSubview(count)
+        websiteSearch = search
+        websiteList = list
+        websiteCount = count
+        filterWebsites()
+    }
+
+    private func filterWebsites() {
+        guard let list = websiteList else { return }
+        let text = Self.searched(websiteSearch)
+        let found = accounts.filter {
+            Self.isAddedWebsite($0["account"] as? String) && (text.isEmpty || ($0["label"] as? String ?? "").lowercased().contains(text))
+        }
+        list.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        func stops(_ account: [String: Any]) -> Bool { !(account["challenges"] as? [[String: Any]] ?? []).isEmpty }
+        let ordered = found.filter(stops) + found.filter { !stops($0) }
+        for account in ordered.prefix(Self.websiteRows) {
+            let name = account["label"] as? String ?? "Website"
+            let state = stops(account) ? "Needs your review" : Self.signsInOnRequest(account) ? "Sign in on request"
+                : account["portable_ready"] as? Bool != true ? "Approval needed"
+                : account["connected"] as? Bool == true ? "Signed in" : "Sign-in needs attention"
+            let open = NSButton(title: name + " · " + state, target: self, action: #selector(reviewAccount))
+            open.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
+            open.cell?.lineBreakMode = .byTruncatingMiddle
+            list.addArrangedSubview(open)
+            open.widthAnchor.constraint(lessThanOrEqualTo: list.widthAnchor).isActive = true
+        }
+        websiteCount?.stringValue = found.isEmpty ? "No website matches."
+            : found.count > Self.websiteRows ? "Showing \(Self.websiteRows) of \(found.count). Search to find the others." : "Showing all \(found.count)."
     }
 
     @objc func reviewAccount(_ sender: NSButton) {

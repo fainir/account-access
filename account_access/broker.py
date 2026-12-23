@@ -206,6 +206,12 @@ class Broker:
             raise AccessError("DENIED", "session_check_not_permitted")
         return config.fingerprint(account)
 
+    def _unchanged(self, account, session, current):
+        """A request stays valid only through changes the owner approved for this website."""
+        from .website import carried
+        if current != session["fingerprint"] and not carried(self.store, account, session["fingerprint"], current):
+            raise AccessError("DENIED", "owner_configuration_changed")
+
     def run(self, principal, account, operation, *, session=None):
         attention = None
         attention_seen = False
@@ -224,8 +230,8 @@ class Broker:
                 spec = config.accounts[account]
                 if session is not None:
                     current = self._check_session(principal, config, account, operation, session["site"])
-                    if current != session["fingerprint"]:
-                        raise AccessError("DENIED", "owner_configuration_changed")
+                    self._unchanged(account, session, current)
+                    session = {**session, "fingerprint": current}
                 if isinstance(spec, BrowserAccount) and not (spec.login and spec.login.identity_contact):
                     from .password_sync import refresh
                     refresh(self.store, account)
@@ -289,6 +295,10 @@ class Broker:
             if exc.status == "NEEDS_USER" and attention and result.get("challenge"):
                 from .browser_diagnostics import remember
                 remember(self.store, account, operation, diagnostic_fingerprint, result["challenge"], attention)
+            if exc.reason in {"browser_email_required", "mailbox_not_connected"} and account.startswith("website-"):
+                from .website import connect_chosen_mailbox
+                if connect_chosen_mailbox(self.store, account):
+                    return {"status": "RETRYABLE", "reason": "website_mailbox_connected", "account": account}
             return result
         except Exception:
             self.store.audit(principal, account, operation, "operation_failed", "internal_error")
@@ -342,8 +352,7 @@ class Broker:
             if step["operation"] == "@session":
                 session = step["session"]
                 config = self.permit(principal, step["account"], session["operation"])
-                if config.fingerprint(step["account"]) != session["fingerprint"]:
-                    raise AccessError("DENIED", "owner_configuration_changed")
+                self._unchanged(step["account"], session, config.fingerprint(step["account"]))
             else:
                 self.permit(principal, step["account"], step["operation"])
         blocked = job.get("blocked")
@@ -426,6 +435,8 @@ class Broker:
         if not 0 <= time.monotonic() - self._staged_checked < 30:
             from .password_import import discard_expired
             discard_expired(self.store)
+            from .website import connect_waiting
+            connect_waiting(self.store)
             self._staged_checked = time.monotonic()
         self.tick_schedules()
         with self.store.db() as db:

@@ -1,6 +1,8 @@
 """An existing read can prove a session without reading or disclosing fields."""
 
 import hashlib
+from pathlib import Path
+import subprocess
 import time
 
 import pytest
@@ -173,3 +175,15 @@ def test_local_edits_on_either_host_prevent_both_upgrades(tmp_path, monkeypatch)
         site_skill.install(tmp_path)
     assert (roots[0] / "account-signin/SKILL.md").read_text() == "previous"
     assert (roots[1] / "account-signin/scripts/signin.py").read_text() == "local"
+
+
+def test_the_command_that_shipped_with_the_installed_app_can_be_upgraded(tmp_path, monkeypatch):
+    roots = previous_install(tmp_path, monkeypatch)
+    for root in roots:
+        for name, mode in site_skill.FILES.items():
+            shipped = subprocess.run(["git", "show", "1fa551f:integrations/account-signin/" + name], capture_output=True, check=True,
+                                     cwd=Path(__file__).parents[1]).stdout
+            (root / "account-signin" / name).write_bytes(shipped)
+            (root / "account-signin" / name).chmod(mode)
+        assert not site_skill.check(root)
+    assert len(site_skill.install(tmp_path)) == 2 and all(site_skill.check(root) for root in roots)

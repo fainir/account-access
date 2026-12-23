@@ -200,6 +200,12 @@ enum GatewayChecks {
         func websiteRoute(_ route: String, _ body: [String: Any]) -> OwnerGatewayRoute? {
             try? OwnerGatewayRoute(route, body: JSONSerialization.data(withJSONObject: body))
         }
+        func importRoute(_ count: Int, padding: Int = 0) -> OwnerGatewayRoute? {
+            websiteRoute("owner/import/apply", ["id": String(repeating: "c", count: 48) + String(repeating: "x", count: padding),
+                "selections": (0..<count).map { ["row": String($0), "account": site, "operations": ["session"], "include_authenticator": false] as [String: Any] }])
+        }
+        result["one_import_takes_thousands_of_websites_with_owner_authorization"] =
+            importRoute(2000)?.requiresSetup == true && importRoute(2000)?.requestTimeout == 70 && importRoute(1, padding: 1_000_000) == nil
         let address: [String: Any] = ["login_url": "https://shop.example.org/users/sign_in", "consent": true]
         let textMethod: [String: Any] = ["account": site, "method": "sms", "consent": true, "sender": "Example",
                                          "template": "Your Example code is {code}"]
@@ -207,6 +213,12 @@ enum GatewayChecks {
                                          "mailbox": "mailbox-" + String(repeating: "b", count: 24)]
         let extra: [String: Any] = ["account": site, "address": "https://login.example.org", "consent": true]
         let removal: [String: Any] = ["account": site, "consent": true]
+        let everyWebsite: [String: Any] = ["mailbox": "gmail-mailbox-" + String(repeating: "b", count: 24), "consent": true]
+        result["one_mailbox_for_every_website_needs_owner_authorization_and_can_be_stopped_without_it"] =
+            websiteRoute("owner/website/mailbox", everyWebsite)?.requiresSetup == true
+            && websiteRoute("owner/website/mailbox", ["mailbox": NSNull(), "consent": true])?.requiresSetup == false
+            && [["mailbox": "other", "consent": true], ["mailbox": NSNull(), "consent": 1], ["mailbox": NSNull()],
+                everyWebsite.merging(["sender": "example.org"]) { _, new in new }].allSatisfy { websiteRoute("owner/website/mailbox", $0) == nil }
         result["website_removal_only_reduces_access"] = websiteRoute("owner/website/remove", removal)?.requiresSetup == false
         result["website_setup_requires_owner_authorization"] = [
             ("owner/website", address), ("owner/website/method", textMethod), ("owner/website/method", mailMethod),

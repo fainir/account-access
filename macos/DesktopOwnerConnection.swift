@@ -303,7 +303,7 @@ final class DesktopOwnerConnection {
         let reply = DesktopOwnerReply<(Int, Data)>()
         active.request(route, body: bytes) { reply.finish(($0, $1)) }
         let response: (Int, Data)
-        do { response = try reply.wait(timeout: validated.path == "/owner/bitwarden/connect" ? 75 : 40) }
+        do { response = try reply.wait(timeout: validated.requestTimeout + 5) }
         catch { close(); throw error }
         guard response.1.count <= 8_000_000, let payload = try JSONSerialization.jsonObject(with: response.1) as? [String: Any] else {
             close(); throw DesktopOwnerFailure.response

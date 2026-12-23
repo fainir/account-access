@@ -41,6 +41,20 @@ def owner_store(args, create=False):
     return Store(root, load_key(root, key_file, create=create), key_file=key_file)
 
 
+def brief(result, limit=20):
+    """Hundreds of imported websites would fill an AI's context. Their exact names are enough to ask for a sign-in."""
+    rows = result.get("accounts")
+    websites = [row for row in rows if row["account"].startswith("website-")] if isinstance(rows, list) else []
+    if len(websites) <= limit:
+        return result
+    names = {}
+    for row in websites:
+        names.setdefault(row.get("connection_state", "unknown"), []).append(row["label"])
+    return {**result, "accounts": [row for row in rows if not row["account"].startswith("website-")],
+            "websites": {"count": len(websites), "operation": "session", "sign_in_with": "account-signin",
+                         "names_by_state": {state: sorted(found) for state, found in sorted(names.items())}}}
+
+
 def steps(text):
     return [{"account": part.split(":", 1)[0], "operation": part.split(":", 1)[1]}
             for part in text.split(",") if ":" in part]
@@ -92,7 +106,8 @@ def parser():
     p.add_argument("--key-file", help="Development only; production uses the OS keyring")
     p.add_argument("--development", action="store_true", help="Explicitly allow development file-key custody")
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("accounts")
+    accounts = sub.add_parser("accounts")
+    accounts.add_argument("--brief", action="store_true", help="List many imported websites by name only")
     sub.add_parser("doctor")
     sub.add_parser("audit")
     status = sub.add_parser("status")
@@ -177,6 +192,8 @@ def main(argv=None):
                 result = client.request("GET", "/v1/accounts")
                 if args.command == "doctor" and result.get("status") == "OK":
                     result["service_reachable"] = True
+                if getattr(args, "brief", False):
+                    result = brief(result)
             elif args.command == "audit":
                 result = client.request("GET", "/v1/audit")
             elif args.command == "status":

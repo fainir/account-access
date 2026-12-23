@@ -374,3 +374,32 @@ def test_google_profile_picker_real_http_device_mail_login_and_session_reuse(dev
     assert state["passwords"] == state["totps"] == 3
     assert state["confirmations"] == 2
     assert state["gmail_lists"] == before
+
+
+def test_one_choice_for_every_website_ends_with_that_google_address(saved_google):
+    from account_access import password_import, website
+    broker, state = saved_google
+    store = broker.store
+    checked(broker)
+    chosen = website.mailboxes(store)[0]
+    assert chosen["recipient"] == ADDRESS
+    preview = password_import.preview(store, "name,url,username,password\n" + "".join(
+        f"Site,https://www.fictional-{name}.com/login,one@example.test,fictional\n" for name in ("first", "second")))
+    first, second = password_import.apply(broker, preview["id"], [{"row": row["id"], "account": row["matches"][0]["id"],
+                                          "operations": ["session"]} for row in preview["rows"]], ["fixture"])["accounts"]
+    website.choose_mailbox(store, {"mailbox": chosen["id"], "consent": True})
+    store.challenge(first, "email", "browser_email_required")
+    assert website.connect_chosen_mailbox(store, first)
+    source = store.config().code_sources[first + "-email"]
+    assert (source.kind, source.recipient, source.message_purpose) == ("gmail", ADDRESS, website.PURPOSE)
+    assert enrollment(store, first + "-email")["username"] == ADDRESS
+    checked(broker)
+    assert website.chosen_mailbox(store) == chosen["id"]  # Checking the same address again keeps the choice.
+    state.profile["emailAddress"] = "second@example.test"
+    checked(broker)
+    assert website.mailboxes(store)[0]["recipient"] == "second@example.test" and website.chosen_mailbox(store) is None
+    store.challenge(second, "email", "browser_email_required")
+    website.connect_waiting(store)
+    assert store.pending(second) and second + "-email" not in store.config().code_sources
+    with pytest.raises(AccessError):
+        enrollment(store, first + "-email")

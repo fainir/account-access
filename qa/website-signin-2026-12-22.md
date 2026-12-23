@@ -169,7 +169,7 @@ An independent check of the first version failed it. All of these are fixed and 
 - A password or permission change that waited behind a removal could leave an orphan.
 
 The check also led to an older fault, present in 139: an export that was opened but not
-imported stayed encrypted in the vault after its 10 minutes, until the next preview. The
+imported stayed encrypted in the vault after its time ended, until the next preview. The
 service now deletes expired previews by itself, within about 30 seconds.
 
 Each of six protections was switched off in a copy, and a test failed every time.
@@ -179,7 +179,7 @@ tested: a changed Mac clock could revive an old task or block a new one, so a re
 count replaced the comparison of times; a task or schedule accepted at the same moment as
 a removal is now refused; a damaged preview record cannot stop the worker. The app now
 explains an import that expired. Kept on purpose: an export opened during a removal stays
-available, and is deleted after its 10 minutes like any other.
+available, and is deleted when its time ends like any other.
 
 | Check | Result |
 | --- | --- |
@@ -187,6 +187,95 @@ available, and is deleted after its 10 minutes like any other.
 | Related import, owner, worker and site tests | 453 passed |
 | Screens, 76 groups, including review, cancel, confirm and the exact request | passed |
 | Native gateway with the new route, 94 checks | passed |
+
+## One import for every website
+
+On 139 one import takes at most 100 websites and lists 60. The owner's export has 686, so
+"import once" meant seven exports and seven approvals. Measuring a full export also showed
+that the owner screens would stop loading: the accounts screen needed over 60 seconds for
+700 websites and the app waits 35.
+
+The next build changes this:
+
+- **Select all websites** takes every website in the export, or every one a search finds.
+  Nothing is preselected, and the screen says that banks and private services are included.
+- One import saves up to 2,000 websites together. If saving fails, nothing stays behind.
+  Only a Mac that loses power in the last instant can keep names without logins. Importing
+  the same file again completes them.
+- A website with several logins gets one. Importing again keeps the login already in use
+  and its session. **Select all** never replaces it. A row that would says so.
+- An opened export stays open for 30 minutes instead of 10, to leave time for a review.
+- More than five websites share one searchable list. A website that stopped keeps a card.
+- The website sign-in command lists exact website names by state, not one entry each.
+
+Measured on this Mac while other work kept it very busy, with made-up websites:
+
+| Step | Before | Now |
+| --- | --- | --- |
+| Accounts screen data, 700 websites | over 60 s | about 0.5 s for 400 under a profiler |
+| Save 700 websites | not possible | 0.6 s |
+| Save 2,000 websites | not possible | 2.1 s |
+| Agent website list, 700 websites | 362 KB | under 20 KB |
+
+An independent check failed the first version. All of its points are fixed and tested:
+
+- An older password link stopped the whole app from loading. It is completed first now.
+- The agent command that shipped with 138 and 139 was not recognized, so it could not be
+  upgraded, and it would have lost every imported website. Both are fixed.
+- An import with hundreds of authenticator keys ran out of open files.
+- **Select all** replaced a saved login when the export held only a different one.
+- A failed save left websites without logins. The earlier settings now return.
+- Website names with an underscore could not be used by name.
+
+## One mailbox for every website
+
+"Connect Gmail once" was also not true for ordinary websites: each one that emails a code
+needed its own approval. The next build asks once. After that, a website that asks for an
+emailed code gets the chosen mailbox by itself, and still accepts only a sign-in code from
+its own domain. The choice can be stopped at any time without another approval.
+
+A second independent check failed the first version of this too. Fixed and tested:
+
+- **Stop using this mailbox** stopped only new websites. Every website that uses the choice
+  now checks it each time it reads mail, so stopping it stops all of them at once.
+- The choice followed the mailbox slot, not the address. Another address, server or Google
+  authorization now needs a new choice.
+- A website on a domain that unrelated owners share could accept mail for its neighbours. An
+  unreviewed website now reads only from its exact host. Usual page names such as `www`,
+  `login` and `accounts` also give their parent domain. A page name registered directly under
+  a regional ending such as `tokyo.jp` is a known remainder.
+- Many waiting websites could outlast the app's time limit. The app now gets its answer after
+  about 5 seconds and the service connects the rest.
+- A lock conflict of a few seconds stopped a website until its owner acted. The service now
+  tries again by itself.
+- A stop, or the owner's own mailbox for one website, now wins over a connection in progress.
+- An old request could outlive the other way to remove a website. Both ways now end it.
+
+A third check found two more, on ordinary paths:
+
+- A database error while the service connected a mailbox could disable that website for the
+  agents until it was imported again. The settings and the records are now saved together,
+  and an error in either leaves both as they were.
+- After a change to another mailbox, websites that used the earlier one stayed disconnected.
+  The service now moves them, a few seconds of work at a time.
+
+The fourth check accepted it. Its one remaining point is fixed too: going back after an error
+no longer needs free disk space.
+
+| Check of this version | Result |
+|---|---|
+| Website rules, imports, removal and the mailbox choice | 138 passed |
+| Mac app screens | 77 passed, with 700 websites |
+| Owner gateway, compiled and run | 96 passed |
+
+Real mail, a real website sign-in and the packaged update are separate checks and still open.
+
+This work found one more gap. When the owner connected what a sign-in waited for, the
+agent's waiting request was refused with `owner_configuration_changed`. The same request
+now continues, only through changes the owner approved for that website.
+
+SMS still needs its own setup for each website, because the phone app forwards one exact
+message pattern at a time.
 
 ## Not covered
 

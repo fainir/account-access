@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import re
+import resource
 import secrets
 import time
 from contextlib import ExitStack
@@ -17,7 +18,8 @@ from .account_context import describe
 MAX_BYTES = 4_000_000
 MAX_ROWS = 10_000
 MAX_ITEM_URIS = 64
-MAX_SELECTED = 100  # Each selected account is locked while its login is saved.
+LIFETIME = 1800  # Reviewing hundreds of websites takes longer than ten minutes.
+MAX_SELECTED = 2000  # A whole browser export at once. Each selected account is locked while its login is saved.
 SYNC_HINT = "password-sync-hint:"
 ITEM_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -31,6 +33,27 @@ def available(store):
 def matching_origin(spec, url):
     return (not (spec.login and spec.login.identity_contact)
             and origin(url) in {origin(spec.login_url), *spec.password_import_origins})
+
+
+def by_origin(specs):
+    """The same rule as matching_origin, looked up once for a long export."""
+    result = {}
+    for key, spec in specs.items():
+        if not (spec.login and spec.login.identity_contact):
+            for address in {origin(spec.login_url), *spec.password_import_origins}:
+                result.setdefault(address, []).append(key)
+    return result
+
+
+def _allow_open_files(count):
+    """macOS starts a background service with 256 open files. An account lock needs one, a code source two."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    needed = count + 256
+    if soft != resource.RLIM_INFINITY and soft < needed:
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (needed, hard))
+        except (OSError, ValueError):
+            raise AccessError("DENIED", "import_selection_too_large") from None
 
 
 def _login_row(ident, url, username, password, authenticator=None):
@@ -178,8 +201,10 @@ def preview(store, contents):
     # A catalog entry's companion source is needed only when that entry can
     # match this export. Unrelated fixed-source conflicts cannot block import
     # into other reviewed accounts, and preview never publishes definitions.
-    specs = {key: spec for key, spec in available(store).items()
-             if any(matching_origin(spec, row["url"]) for row in rows)}
+    known = available(store)
+    origins = by_origin(known)
+    matched_specs = {key for row in rows for key in origins.get(origin(row["url"]), ())}
+    specs = {key: spec for key, spec in known.items() if key in matched_specs}
     config = store.config()
     from . import website
     used, offers = website.used_origins(config), {}
@@ -191,7 +216,7 @@ def preview(store, contents):
                              if config.code_sources[source_id].kind == "totp"}
     public = []
     for row in rows:
-        candidates = {k: spec for k, spec in specs.items() if matching_origin(spec, row["url"])}
+        candidates = {k: specs[k] for k in origins.get(origin(row["url"]), ())}
         target = urlsplit(row["url"])
         exact = {k: spec for k, spec in candidates.items()
                  if (urlsplit(spec.login_url).path.rstrip("/"), urlsplit(spec.login_url).query)
@@ -217,6 +242,14 @@ def preview(store, contents):
                        "username": row["username"], "matches": matches,
                        "has_authenticator": bool(row.get("totp")),
                        "unsupported_authenticator": bool(row.get("unsupported_authenticator"))})
+    # Importing everything again must keep each website's own login when the export holds several.
+    with store.reading():
+        for item in public:
+            known = item["matches"][0] if len(item["matches"]) == 1 else {}
+            if known.get("id", "").startswith("website-") and not known.get("new_website"):
+                saved = (store.get("credential:" + known["id"]) or {}).get("username")
+                if saved:
+                    item["saved_username"] = saved == item["username"]
     ident = secrets.token_hex(24)
     matched = {x["id"] for x in public if x["matches"]}
     # Do not retain passwords for websites this service cannot use.
@@ -234,13 +267,13 @@ def preview(store, contents):
                     live.append(item["id"])
             if len(live) >= 8:
                 raise AccessError("DENIED", "too_many_import_previews")
-            store.put("password-import:" + ident, {"expires": time.time() + 600,
+            store.put("password-import:" + ident, {"expires": time.time() + LIFETIME,
                       "rows": [r for r in rows if r["id"] in matched],
                       "fingerprints": {k: config.fingerprint(k) for k in specs},
                       "websites": offers,
                       "source_generations": generations}, db=db)
     return {"status": "PREVIEW", "id": ident, "rows": public,
-            "expires_in": 600, "unsupported": sum(not x["matches"] for x in public)}
+            "expires_in": LIFETIME, "unsupported": sum(not x["matches"] for x in public)}
 
 
 def discard_expired(store):
@@ -283,16 +316,19 @@ def apply(broker, ident, selections, principals):
         seeds = {}
         from . import website
         offers, added = staged.get("websites") or {}, {}
+        used = website.used_origins(config)
+        # One working copy for every selection. Nothing is saved until all of them pass.
         for selection in selections:
             login_url = offers.get(selection["row"]) if (
                 isinstance(selection, dict) and isinstance(selection.get("row"), str)) else None
             if login_url and selection.get("account") == website.handle_for(login_url) and login_url not in added.values():
-                if selection["account"] in specs or website.offer(login_url, config, website.used_origins(config)) != login_url:
+                if selection["account"] in specs or website.offer(login_url, config, used) != login_url:
                     raise AccessError("DENIED", "import_connector_changed")
                 added[selection["account"]] = login_url
                 _, specs[selection["account"]] = website.profile(
                     login_url, ("totp",) if selection.get("include_authenticator") is True else (),
                     test_mode=config.test_mode)
+                used |= website.spec_origins(specs[selection["account"]])
             if not isinstance(selection, dict) or set(selection) not in [{"row", "account", "operations"}, {"row", "account", "operations", "include_authenticator"}]:
                 raise AccessError("DENIED", "invalid_import_selection")
             row, account, ops = selection["row"], selection["account"], selection["operations"]
@@ -303,12 +339,12 @@ def apply(broker, ident, selections, principals):
             if not matching_origin(specs[account], rows[row]["url"]):
                 raise AccessError("DENIED", "password_origin_mismatch")
             spec = specs[account]
-            check = config.model_copy(deep=True)
-            include_sources(check, {account: spec})
-            check.accounts[account] = spec
+            if not account.startswith("website-"):  # Only a catalog entry brings its own fixed source.
+                include_sources(config, {account: spec})
+            config.accounts[account] = spec
             if account in added and spec.login.sources():
-                check.code_sources[account + "-totp"] = CodeSource(kind="totp")
-            fingerprint = check.fingerprint(account)
+                config.code_sources[account + "-totp"] = CodeSource(kind="totp")
+            fingerprint = config.fingerprint(account)
             if account in added:
                 # The owner approves this new address by selecting its row.
                 staged["fingerprints"][account] = fingerprint
@@ -318,17 +354,17 @@ def apply(broker, ident, selections, principals):
             if not isinstance(include, bool):
                 raise AccessError("DENIED", "invalid_import_selection")
             if include:
-                source_id = spec.login.authenticator_source(check) if spec.login else None
+                source_id = spec.login.authenticator_source(config) if spec.login else None
                 seed = rows[row].get("totp")
-                if not seed or not source_id or check.code_sources[source_id].kind != "totp":
+                if not seed or not source_id or config.code_sources[source_id].kind != "totp":
                     raise AccessError("DENIED", "authenticator_import_not_supported")
                 if source_id in seeds and seeds[source_id] != seed:
                     raise AccessError("DENIED", "conflicting_authenticator_keys")
                 seeds[source_id] = seed
             accounts.add(account)
             chosen.append((account, rows[row], ops))
-            config = check
         config = Configuration.model_validate(config.model_dump())
+        _allow_open_files(len(accounts) + 2 * len(seeds))
         with ExitStack() as held:
             for account in sorted(accounts):
                 held.enter_context(store.lock("account:" + account))
@@ -368,15 +404,17 @@ def apply(broker, ident, selections, principals):
                     source_id not in generations or generations[source_id] != store.get("source-generation:" + source_id)
                     for source_id in seeds)):
                 raise AccessError("DENIED", "import_authenticator_changed")
-            store.configure(current)
-            with store.db() as db:
+            # A failed save must not leave websites without their logins.
+            with store.configuring(current) as db:
                 for account, row, ops in chosen:
                     previous = store.get("credential:" + account) or {}
-                    if any(previous.get(key) != row[key] for key in ("username", "password")):
+                    changed = any(previous.get(key) != row[key] for key in ("username", "password"))
+                    if changed:
                         website.password_changed(account, db, time.time())
                     store.put("credential:" + account,
                               {"username": row["username"], "password": row["password"]}, db=db)
-                    store.put("connection:" + account, None, db=db)
+                    if changed or not account.startswith("website-"):  # The same login keeps its website session.
+                        store.put("connection:" + account, None, db=db)
                     # A new explicit import replaces an older manager link; it
                     # must not later overwrite the owner's selected password.
                     store.put("password-link:" + account, None, db=db)
@@ -395,8 +433,8 @@ def apply(broker, ident, selections, principals):
                 store.put("password-import:" + ident, None, db=db)
                 for source_id, seed in seeds.items():
                     replace_source(store, source_id, {"seed": seed}, db=db)
-        for account, _, _ in chosen:
-            store.audit("owner", account, "", "password_imported")
+                db.executemany("INSERT INTO audit(at,principal,account,operation,event,reason) VALUES (?,'owner',?,'','password_imported','')",
+                               [(time.time(), account) for account, _, _ in chosen])
         return {"status": "IMPORTED", "accounts": [x[0] for x in chosen]}
 
 

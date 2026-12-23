@@ -11,7 +11,7 @@ from pathlib import Path
 ACCESS = Path(__file__).resolve().parents[2] / "account-access/scripts/access"
 TASK_ID = re.compile("[0-9a-f]{32}")
 HANDLE = re.compile("[a-z][a-z0-9_-]{0,63}")
-DOMAIN = re.compile(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+DOMAIN = re.compile(r"(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}")
 # The signed 0.8.0 service exposes handles, without website metadata. Use only
 # its built-in status operations. Require their complete public descriptions.
 LEGACY = {
@@ -148,7 +148,15 @@ def sites(*, available=False):
                     continue
             approved.append({"account": row["account"], "hosts": hosts,
                              "environment": row["environment"], "connection_state": state})
-    return {"status": "OK", "verified_now": False, "sites": approved}
+    websites = [row for row in approved if row["account"].startswith("website-")]
+    if len(websites) <= 20:
+        return {"status": "OK", "verified_now": False, "sites": approved}
+    # A whole browser export: exact names by state, instead of one entry for each website.
+    names = {}
+    for row in websites:
+        names.setdefault(row["connection_state"], []).extend(row["hosts"][:1])
+    return {"status": "OK", "verified_now": False, "sites": [row for row in approved if row not in websites],
+            "websites": {"count": len(websites), "hosts_by_state": {state: sorted(hosts) for state, hosts in sorted(names.items())}}}
 
 
 def check(site, resume=None, *, wait=True):

@@ -322,8 +322,10 @@ def due(store):
 
 def view(store):
     result = []
+    with store.db() as db:
+        linked = {row[0].partition(":")[2] for row in db.execute("SELECT id FROM records WHERE id LIKE 'password-link:%'")}
     for account in store.config().accounts:
-        link = store.get("password-link:" + account)
+        link = store.get("password-link:" + account) if account in linked else None
         if link:
             if not isinstance(link.get("generation"), str) or not GENERATION.fullmatch(link["generation"]):
                 # Upgrade existing encrypted links once without changing their

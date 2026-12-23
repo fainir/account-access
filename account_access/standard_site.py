@@ -95,7 +95,8 @@ def missing_factor(store, spec):
             credential = store.get("source:" + key) or {}
             if kind == "email":
                 # Its mailbox is checked when a sign-in starts.
-                if credential.get("enabled") is not True:
+                from .website import choice_ended
+                if credential.get("enabled") is not True or choice_ended(store, credential):
                     return "mailbox_not_connected"
             elif kind == "sms":
                 if credential.get("enabled") is not True or not (store.get("phone-pair:" + key) or {}).get("token"):
@@ -139,6 +140,9 @@ def remove(store, data):
             del config.accounts[handle]
             for key in profile.login.sources():
                 del config.code_sources[key]
+            if handle.startswith("website-"):
+                from .website import count_removal
+                count_removal(store, handle, db)
             store.configure(Configuration.model_validate(config.model_dump()))
     return {"status": "REMOVED"}
 

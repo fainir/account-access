@@ -148,7 +148,9 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
             if route == "owner/website" {
                 if !omitNewWebsite { state["catalog"] = [["id": id, "standard_site": true, "website": true, "label": "Fixture website"]] }
             } else {
-                status = route == "owner/website/remove" ? "REMOVED" : route == "owner/website/address" ? "APPROVED" : input["method"] as? String == "email" ? "CONNECTED" : "SAVED"
+                if route == "owner/website/mailbox" { state["website_mailbox"] = input["mailbox"] as? String ?? NSNull() }
+                status = route == "owner/website/mailbox" ? (input["mailbox"] is String ? "CONNECTED" : "DISCONNECTED")
+                    : route == "owner/website/remove" ? "REMOVED" : route == "owner/website/address" ? "APPROVED" : input["method"] as? String == "email" ? "CONNECTED" : "SAVED"
                 state["catalog"] = (state["catalog"] as? [[String: Any]] ?? []).map { $0.filter { $0.key != "address_to_review" } }
                 state["accounts"] = (state["accounts"] as? [[String: Any]] ?? []).map { $0.merging(["challenges": [[String: Any]]()]) { _, new in new } }
                 if status == "REMOVED" {
@@ -621,6 +623,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         print("PASS: adding a website requires a reviewed public address, drops private query details and checks the import list without logging in")
         checkWebsiteReview(owner, channel)
         checkWebsiteImport(owner)
+        checkManyWebsites(owner)
     }
 
     static func checkWebsiteReview(_ owner: AccountAccess, _ channel: NativeOwnerScreenFixture) {
@@ -645,6 +648,19 @@ final class AuthenticatorBatchPreviewAction: NSObject {
                 "portable_ready": true, "connected": false, "challenges": [["reason": reason, "kind": kind]]]]
             owner.accept(channel.state)
         }
+        reset("browser_email_required", "email")
+        owner.showFactors()
+        let shared = buttons().first { $0.title.hasPrefix("Use ") && $0.title.hasSuffix(" for all my websites") }!
+        let mailboxRequests = channel.websiteRequests.count
+        shared.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteRequests.count == mailboxRequests + 1 && owner.section == "verification")
+        precondition(channel.websiteRequests[mailboxRequests]["mailbox"] as? String == shared.identifier!.rawValue
+            && channel.websiteRequests[mailboxRequests]["consent"] as? Bool == true && channel.websiteRequests[mailboxRequests].count == 2)
+        precondition(labels().contains("On for all your websites") && !buttons().contains { $0.title.hasSuffix(" for all my websites") })
+        buttons().first { $0.title == "Stop using this mailbox" }!.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteRequests[mailboxRequests + 1]["mailbox"] is NSNull && owner.websiteMailbox == nil)
         let start = channel.websiteRequests.count
         reset("website_address_not_approved", "login", address: true)
         owner.ready()
@@ -752,7 +768,18 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             "address_to_review": "https://login.example.org"]]
         owner.accounts = [["account": id, "label": "shop.example.com", "environment": "live", "saved_login_available": true, "portable_ready": true,
             "challenges": [["reason": mode == "website-method" ? "browser_email_required" : "website_address_not_approved", "kind": mode == "website-method" ? "email" : "login"]]]]
-        if mode == "website-import" {
+        if mode == "website-list" {
+            owner.accept(manyWebsites(686, stopped: 2))
+            owner.ready()
+        } else if mode == "website-mailbox" {
+            owner.showFactors()
+        } else if mode == "website-import-all" {
+            owner.reviewImport(["id": String(repeating: "a", count: 48), "unsupported": 137, "rows": (0..<686).map { index -> [String: Any] in
+                ["id": "\(index)", "username": "owner@example.test", "website": "https://site\(index).example.com", "matches": [["id": "website-\(index)",
+                    "label": "site\(index).example.com", "new_website": true, "operations": [["name": "session", "description": "Confirm signed-in status only"]]]]]
+            }])
+            owner.selectMatchingImports()
+        } else if mode == "website-import" {
             let names = ["bank.example.net", "books.example.com", "community.example.org", "photos.example.com", "shop.example.com", "travel.example.org"]
             owner.reviewImport(["id": String(repeating: "a", count: 48), "unsupported": 2, "rows": names.enumerated().map { index, name -> [String: Any] in
                 ["id": "\(index)", "username": "owner@example.test", "website": "https://" + name, "matches": [["id": "website-\(index)", "label": name,
@@ -780,28 +807,97 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             "id": "listed", "label": "Listed", "operations": [["name": "projects", "description": "Read projects"]]]]]
         owner.reviewImport(["id": String(repeating: "a", count: 48), "unsupported": 3,
                             "rows": (0..<200).map { site($0) } + [listed, site(200, host: 7), ["id": "1001", "matches": [[String: Any]]()]]])
-        let added = owner.importRows.filter { $0.isNew }
+        let added = owner.importRows.filter { $0.isWebsite }
         precondition(owner.importRows.count == 202 && added.count == 201 && owner.importRows.first?.id == "1000")
         precondition(owner.importRows.allSatisfy { $0.check.state == .off } && added.filter { !$0.check.isHidden }.count == AccountAccess.importShown)
         precondition(labels().contains { $0.contains("Search to find the others") } && labels().contains { $0.contains("Left out: 3") })
-        owner.importSearch!.stringValue = " SITE7.example "
-        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: owner.importSearch!))
+        func find(_ text: String) {
+            owner.importSearch!.stringValue = text
+            owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: owner.importSearch!))
+        }
+        func button(_ title: String) -> NSButton? { views(owner.stack).compactMap { $0 as? NSButton }.first { $0.title == title } }
+        func chosen() -> [AccountAccess.ImportRow] { added.filter { $0.check.state == .on } }
+        find(" SITE7.example ")
         let pair = added.filter { !$0.check.isHidden }
         precondition(pair.count == 2 && Set(pair.map { $0.id }) == ["7", "200"])
         pair[0].check.performClick(nil)
         pair[1].check.performClick(nil)
         precondition(pair[0].check.state == .off && pair[1].check.state == .on) // One login for each website.
-        owner.importSearch!.stringValue = ""
-        owner.filterImport()
+        find("")
         precondition(!pair[1].check.isHidden)
-        owner.selectShownImports()
-        var chosen = added.filter { $0.check.state == .on }
-        precondition(chosen.count == AccountAccess.importShown + 1 && pair[0].check.state == .off)
+        find("site19")
+        button("Select the 11 websites found")!.performClick(nil) // 19 and 190 to 199.
+        precondition(chosen().count == 12 && pair[1].check.state == .on)
+        find("")
+        button("Select all 200 websites")!.performClick(nil)
+        precondition(chosen().count == 200 && pair[0].check.state == .off && pair[1].check.state == .on)
         precondition(owner.importRows[0].check.state == .off) // Matching accounts keep their own reviewed choice.
-        for row in added where row.check.state == .off && row.id != pair[0].id && Int(row.id)! < 190 { row.check.performClick(nil) }
-        chosen = added.filter { $0.check.state == .on }
-        precondition(chosen.count == AccountAccess.importLimit && Set(chosen.map { $0.entry["id"] as! String }).count == chosen.count)
+        precondition(added.filter { !$0.check.isHidden }.count == AccountAccess.importShown)
+        precondition(labels().contains { $0.contains("200 selected") && $0.contains("One website has more than one login") })
+        button("Clear the selection")!.performClick(nil)
+        precondition(owner.importRows.allSatisfy { $0.check.state == .off })
+        // Importing everything again keeps the login a website already uses.
+        var again = [site(7), site(200, host: 7), site(8)]
+        again[0]["saved_username"] = false
+        again[1]["saved_username"] = true
+        again[2]["saved_username"] = false
+        owner.reviewImport(["id": String(repeating: "b", count: 48), "rows": again])
+        button("Select 1 website")!.performClick(nil)
+        precondition(owner.importRows.filter { $0.check.state == .on }.map(\.id) == ["200"])
+        // A different login never replaces a saved one through Select all, and its row says what it would do.
+        precondition(owner.importRows.filter { $0.check.title.hasSuffix("replaces the saved login") }.map(\.id) == ["7", "8"])
+        owner.importRows.first { $0.id == "8" }!.check.performClick(nil)
+        precondition(owner.importRows.filter { $0.check.state == .on }.count == 2)
         print("PASS: a long password export is searchable, starts with nothing selected and keeps one login for each website")
+    }
+
+    static func manyWebsites(_ count: Int, stopped: Int = 0) -> [String: Any] {
+        let accounts = (0..<count).map { index -> [String: Any] in
+            ["account": "website-" + String(format: "%024x", index), "label": "site\(index).example.com", "environment": "live", "route": "browser",
+             "saved_login_available": true, "saved_login_exportable": true, "portable_ready": true, "connected": false,
+             "connection_state": index < stopped ? "needs_attention" : "login_recovery_ready", "sign_in_on_request": index >= stopped,
+             "automatic_recovery_available": true,
+             "approved_operations": [["name": "session", "description": "Confirm signed-in status only"]],
+             "challenges": index < stopped ? [["id": "\(index)", "kind": "captcha", "reason": "browser_captcha_required"]] : [[String: Any]]()]
+        }
+        let catalog = accounts.map { row -> [String: Any] in
+            ["id": row["account"]!, "label": row["label"]!, "website": true, "standard_site": true, "standard_site_removable": false,
+             "login_url": "https://" + (row["label"] as! String) + "/login"]
+        }
+        return ["environment": "live", "standard_site_available": true, "catalog": catalog, "accounts": accounts, "code_sources": [[String: Any]]()]
+    }
+
+    static func checkManyWebsites(_ owner: AccountAccess) {
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
+        func buttons() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
+        let started = Date()
+        owner.accept(manyWebsites(700, stopped: 9))
+        owner.ready()
+        owner.window.layoutIfNeeded()
+        let ready = Date().timeIntervalSince(started)
+        precondition(labels().contains("700 websites") && labels().contains { $0.contains("Showing \(AccountAccess.websiteRows) of 700") })
+        precondition(owner.websiteList!.arrangedSubviews.count == AccountAccess.websiteRows)
+        precondition(buttons().filter { $0.title == "Review this website" }.count == AccountAccess.websiteCards) // Stopped ones keep a card.
+        precondition((owner.websiteList!.arrangedSubviews.first as! NSButton).title == "site0.example.com · Needs your review")
+        owner.websiteSearch!.stringValue = "SITE699."
+        owner.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: owner.websiteSearch!))
+        let found = owner.websiteList!.arrangedSubviews.compactMap { $0 as? NSButton }
+        precondition(found.map(\.title) == ["site699.example.com · Sign in on request"])
+        found[0].performClick(nil)
+        precondition(labels().contains("site699.example.com") && buttons().contains { $0.title == "Remove this website" && $0.identifier == found[0].identifier })
+        precondition(buttons().contains { $0.title == "Export saved login…" && $0.identifier == found[0].identifier })
+        owner.renderAutomaticSetup()
+        precondition(labels().contains("700 saved"))
+        owner.showImportSummary(owner.accounts.compactMap { $0["account"] as? String }, issues: [])
+        precondition(labels().contains("691 websites") && labels().filter { $0.hasPrefix("site") }.count == 9)
+        precondition(labels().contains("Email codes for your websites") && buttons().contains { $0.title == "Connect Gmail or email" })
+        let all = Date().timeIntervalSince(started)
+        owner.accept(manyWebsites(3))
+        owner.ready()
+        precondition(owner.websiteList == nil && labels().contains("site2.example.com")) // A few websites keep their full cards.
+        precondition(all < 20, "700 websites took \(all) seconds")
+        print("PASS: 700 websites share one searchable list, stopped ones stay visible and every screen opens (\(String(format: "%.2f", ready)) s, all \(String(format: "%.2f", all)) s)")
     }
 
     static func checkPendingWebsite(_ owner: AccountAccess) {

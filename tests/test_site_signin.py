@@ -481,6 +481,31 @@ def test_stopped_worker_cannot_look_like_an_active_signin(monkeypatch, state):
     assert [c[:2] for c in calls] == [("accounts",), ("task", "submit"), ("task", "wait")]
 
 
+def imported(index, state="login_recovery_ready"):
+    return row(f"website-{index:024x}", label=f"site{index}.example.com", connection_state=state,
+               operations=[{"name": "session", "description": "Confirm signed-in status only"}],
+               automatic_recovery_available=state != "needs_attention", session_operation="session",
+               sign_in_origins=[f"https://site{index}.example.com"], sign_in_proof="authenticated")
+
+
+def test_hundreds_of_imported_websites_are_listed_by_name_only(monkeypatch):
+    from account_access import cli
+    rows = [row(), *(imported(index, "needs_attention" if index < 2 else "login_recovery_ready") for index in range(700))]
+    calls = service(monkeypatch, rows)
+    everything, usable = signin.main(["--sites"]), signin.main(["--available"])
+    assert [site["account"] for site in everything["sites"]] == [site["account"] for site in usable["sites"]] == ["personal-betterloop"]
+    assert everything["websites"]["count"] == 700 and usable["websites"]["count"] == 698
+    assert everything["websites"]["hosts_by_state"]["needs_attention"] == ["site0.example.com", "site1.example.com"]
+    assert "site699.example.com" in usable["websites"]["hosts_by_state"]["login_recovery_ready"]
+    assert len(json.dumps(everything)) < 20_000 and len(calls) == 2
+    listed = cli.brief(discovery(*rows))
+    assert [item["account"] for item in listed["accounts"]] == ["personal-betterloop"] and listed["service_version"] == "0.8.0"
+    assert listed["websites"]["count"] == 700 and len(json.dumps(listed)) < 20_000 < len(json.dumps(discovery(*rows)))
+    few = discovery(*rows[:21])
+    assert cli.brief(few) == few
+    assert cli.brief({"status": "DENIED"}) == {"status": "DENIED"}
+
+
 @pytest.mark.parametrize("cause", ["timeout", "unavailable", "denied", "paused"])
 def test_only_retry_a_transient_discovery_before_any_task(monkeypatch, cause):
     calls = []

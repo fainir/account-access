@@ -13,7 +13,8 @@ import httpx2 as httpx
 import pytest
 from playwright.sync_api import sync_playwright
 
-from account_access import browser_diagnostics, cli, password_import, standard_site, verification_recovery, website, website_gate as gate_module
+from account_access import browser_diagnostics, cli, mailboxes, password_import, standard_site, storage, verification_recovery, website, website_gate as gate_module
+from account_access.account_context import AgentTaskRequest
 from account_access.broker import Broker
 from account_access.browser import Browser
 from account_access.email_codes import website_login_code
@@ -24,7 +25,7 @@ from account_access.storage import Store, load_key
 from account_access.website_form import find
 from account_access.website_gate import Gate
 from account_access.website_login import IN_DOUBT, SLOW, remembered
-from account_access.website_network import WebsiteNetwork, encodings, public
+from account_access.website_network import WebsiteNetwork, encodings, mail_domain, public
 
 LOGIN = "https://shop.fictional-store.com/login"
 
@@ -204,23 +205,91 @@ def staged(store, *rows):
     return password_import.preview(store, export)
 
 
-def test_one_import_saves_a_hundred_websites_within_the_service_file_limit(store):
-    limit = password_import.MAX_SELECTED
-    preview = staged(store, *((f"https://site{index}.fictional-store.com/login", "one@example.test") for index in range(limit + 1)))
+def exported(count, password="fictional"):
+    return "name,url,username,password\n" + "".join(
+        f"Site,https://site{index}.fictional-store.com/login,one@example.test,{password}{index}\n" for index in range(count))
+
+
+def exported_accounts(broker, count):
+    preview = password_import.preview(broker.store, exported(count))
     chosen = [{"row": row["id"], "account": row["matches"][0]["id"], "operations": ["session"]} for row in preview["rows"]]
-    broker = Broker(store)
-    with pytest.raises(AccessError, match="invalid_import_selection"):
-        password_import.apply(broker, preview["id"], chosen, ["test"])
-    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    started = time.monotonic()
+    return password_import.apply(broker, preview["id"], chosen, ["test"])["accounts"]
+
+
+@contextmanager
+def owner_client(broker):
+    server, token = make_owner_server(broker, guided=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
     try:
-        resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))  # What macOS gives a background service.
-        assert len(password_import.apply(broker, preview["id"], chosen[:limit], ["test"])["accounts"]) == limit
+        with httpx.Client(base_url=base, headers={"Authorization": "Bearer " + token, "Origin": base},
+                          trust_env=False, timeout=60) as client:
+            yield client
     finally:
-        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
-    print("seconds", time.monotonic() - started)
-    assert time.monotonic() - started < 60
-    assert len(store.config().accounts) == limit
+        server.shutdown()
+        server.server_close()
+
+
+def test_one_import_saves_a_whole_browser_export_and_the_owner_screens_stay_fast(store):
+    count = 700
+    store.new_client("generic")
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    took = {}
+    with owner_client(Broker(store)) as client:
+        def call(name, *args, **kwargs):
+            started = time.monotonic()
+            reply = client.request(*args, **kwargs)
+            took[name] = round(time.monotonic() - started, 2)
+            assert reply.status_code == 200, reply.text
+            return reply.json()
+        try:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (256, hard))  # What macOS gives a background service.
+            for password in ("first", "changed"):
+                preview = call("preview " + password, "POST", "/owner/import/preview", json={"csv": exported(count, password)})
+                chosen = [{"row": row["id"], "account": row["matches"][0]["id"], "operations": ["session"],
+                           "include_authenticator": False} for row in preview["rows"]]
+                saved = call("save " + password, "POST", "/owner/import/apply", json={"id": preview["id"], "selections": chosen})
+                assert len(saved["accounts"]) == count and not saved["jobs"]
+        finally:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 1024), hard))
+        state = call("screens", "GET", "/owner/state")
+    assert len(state["accounts"]) == count and all(row["sign_in_on_request"] for row in state["accounts"])
+    assert sum(row.get("website") is True for row in state["catalog"]) == count
+    assert store.get("credential:" + chosen[7]["account"])["password"] == "changed7"
+    print("seconds", took)
+    # The app waits 70 seconds for an import and 35 for its screens. A calm Mac needs about one.
+    assert took["screens"] < 30 and max(took.values()) < 65, took
+
+
+def test_an_import_refuses_more_websites_than_it_can_lock(store):
+    preview = password_import.preview(store, exported(2))
+    row = preview["rows"][0]
+    choice = {"row": row["id"], "account": row["matches"][0]["id"], "operations": ["session"]}
+    with pytest.raises(AccessError, match="invalid_import_selection"):
+        password_import.apply(Broker(store), preview["id"], [choice] * (password_import.MAX_SELECTED + 1), ["test"])
+    assert not store.config().accounts
+
+
+def test_screen_reads_share_one_connection_refuse_writes_and_see_a_changed_configuration(store, monkeypatch):
+    account = added(store)
+    opened, connect = [], storage.sqlite3.connect
+    monkeypatch.setattr(storage.sqlite3, "connect", lambda *args, **kwargs: opened.append(1) or connect(*args, **kwargs))
+    with store.reading():
+        store.config().accounts.clear()  # A caller's own list never changes the shared copy.
+        with store.db() as db:
+            db.execute("BEGIN")
+            assert store.get("credential:" + account) is None and db.in_transaction
+        with store.reading():
+            assert account in store.config().accounts and store.pending(account) == []
+        assert len(opened) == 1
+        with pytest.raises(storage.sqlite3.OperationalError, match="readonly"):
+            store.put("credential:" + account, {"username": "owner"})
+        other = threading.Thread(target=lambda: added(store, "https://second-store.com/login"))
+        other.start()
+        other.join(20)
+        assert len(store.config().accounts) == 2
+    store.put("credential:" + account, {"username": "owner"})
+    assert store.get("credential:" + account) == {"username": "owner"}
 
 
 def test_an_import_offers_a_website_once_and_saves_only_selected_rows(store):
@@ -488,7 +557,7 @@ def test_an_export_that_was_not_imported_in_time_is_deleted_without_another_impo
     Broker(store).tick()
     assert len(held()) == 2
     now = time.time()
-    monkeypatch.setattr(password_import.time, "time", lambda: now + 601)
+    monkeypatch.setattr(password_import.time, "time", lambda: now + password_import.LIFETIME + 1)
     with store.lock("password-import-staging"):
         password_import.discard_expired(store)  # A busy import is left for the next check.
     assert held() == {"password-import:" + ready}
@@ -669,3 +738,326 @@ def test_a_page_that_opens_a_live_connection_cannot_freeze_the_shared_browser(st
         assert page.inner_text("p") == "Ready" and time.monotonic() - started < 20
         assert not any(path == "/live" for _, path, _ in site.paths)
         browser.close()
+
+
+def pending_mail_code(store, account):
+    return store.challenge(account, "email", "browser_email_required")
+
+
+@pytest.fixture
+def mailbox(store):
+    ident = "mailbox-" + "b" * 24
+    store.put("mailbox-profile:" + ident, {"label": "Main", "username": "owner@example.org", "password": "fictional-app-password",
+              "host": "imap.example.org", "port": 993, "generation": "c" * 32,
+              "connection_check": {"status": "VERIFIED", "checked": time.time()}})
+    assert [item["id"] for item in website.mailboxes(store)] == [ident]
+    return ident
+
+
+def test_one_mailbox_choice_covers_every_website_that_emails_a_code(store, mailbox):
+    broker = Broker(store)
+    first, second, third = exported_accounts(broker, 3)
+    with pytest.raises(AccessError, match="mailbox_not_connected"):
+        website.choose_mailbox(store, {"mailbox": "mailbox-" + "d" * 24, "consent": True})
+    for data in ({"mailbox": mailbox}, {"mailbox": mailbox, "consent": 1}, {"mailbox": mailbox, "consent": True, "sender": "evil.org"}):
+        with pytest.raises(AccessError, match="unsupported_website"):
+            website.choose_mailbox(store, data)
+    pending_mail_code(store, first)
+    assert not website.connect_chosen_mailbox(store, first) and store.pending(first)  # Nothing happens before the owner chooses.
+    assert website.choose_mailbox(store, {"mailbox": mailbox, "consent": True}) == {"status": "CONNECTED"}
+    assert not store.pending(first)  # A sign-in that already waits for this continues.
+    source = store.config().code_sources[first + "-email"]
+    assert (source.sender, source.recipient) == (store.config().accounts[first].label, "owner@example.org")
+    assert set(store.config().code_sources) == {first + "-email"}  # The others stay untouched until they ask.
+    pending_mail_code(store, second)
+    assert website.connect_chosen_mailbox(store, second) and not store.pending(second)
+    assert not website.connect_chosen_mailbox(store, second)  # A configured method is never replaced.
+    assert broker.permit("test", second, "session")
+    assert website.choose_mailbox(store, {"mailbox": None, "consent": True}) == {"status": "DISCONNECTED"}
+    pending_mail_code(store, third)
+    assert not website.connect_chosen_mailbox(store, third) and store.pending(third)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    mailboxes.remove(store, mailbox)
+    assert website.chosen_mailbox(store) is None and store.get(website.MAILBOX) is None
+
+
+def test_a_request_continues_after_the_owner_connects_what_it_waited_for(store, mailbox, monkeypatch):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    host = store.config().accounts[account].label
+    stops = iter(["browser_email_required", None])
+
+    def read(name, operation, spec, **_):
+        if reason := next(stops):
+            raise AccessError("NEEDS_USER", reason, "email")
+        return {"authenticated": True}
+    monkeypatch.setattr(broker.browser, "read", read)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    task = broker.submit("test", AgentTaskRequest.model_validate({"key": "one", "session_site": host,
+                         "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+    broker.advance(task)
+    waiting = broker.task("test", task)
+    assert waiting["status"] == "RETRYABLE" and not store.pending(account)
+    broker.advance(task)
+    assert broker.task("test", task)["status"] == "COMPLETED"  # The same request, with no second question.
+
+
+def test_only_owner_approved_changes_carry_a_waiting_request(store):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    before = store.config().fingerprint(account)
+    website.connect_method(store, {"account": account, "method": "totp", "consent": True})
+    current = store.config().fingerprint(account)
+    assert website.carried(store, account, before, current)
+    assert not website.carried(store, account, "f" * 64, current) and not website.carried(store, account, before, "f" * 64)
+    website.remove(store, {"account": account, "consent": True})
+    assert not website.carried(store, account, before, current)
+
+
+def test_importing_again_keeps_the_same_login_and_marks_a_different_one(store):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    login_url, saved = store.config().accounts[account].login_url, store.get("credential:" + account)
+    store.put("connection:" + account, {"kept": True})
+    text = "name,url,username,password\n" + "".join(f"Site,{login_url},{user},{secret}\n" for user, secret in [
+        (saved["username"], saved["password"]), ("other@example.test", "fictional-other")])
+    preview = password_import.preview(store, text)
+    same, other = preview["rows"]
+    assert (same["saved_username"], other["saved_username"]) == (True, False)
+    chosen = [{"row": same["id"], "account": account, "operations": ["session"]}]
+    password_import.apply(broker, preview["id"], chosen, ["test"])
+    assert store.get("connection:" + account) == {"kept": True}  # An unchanged login keeps its session.
+    preview = password_import.preview(store, text)
+    chosen[0]["row"] = preview["rows"][1]["id"]
+    password_import.apply(broker, preview["id"], chosen, ["test"])
+    assert store.get("credential:" + account)["username"] == "other@example.test" and not store.get("connection:" + account)
+
+
+def test_a_failed_import_leaves_no_website_behind(store, monkeypatch):
+    broker = Broker(store)
+    preview = password_import.preview(store, exported(1))
+    row, = preview["rows"]
+    chosen = [{"row": row["id"], "account": row["matches"][0]["id"], "operations": ["session"]}]
+    original = store.put
+
+    def broken(key, value, **kwargs):
+        if key.startswith("password-sync-hint:"):
+            raise OSError("disk full")
+        return original(key, value, **kwargs)
+    monkeypatch.setattr(store, "put", broken)
+    with pytest.raises(OSError):
+        password_import.apply(broker, preview["id"], chosen, ["test"])
+    monkeypatch.setattr(store, "put", original)
+    assert not store.config().accounts and not store.get("credential:" + chosen[0]["account"])
+    assert password_import.apply(broker, preview["id"], chosen, ["test"])["status"] == "IMPORTED"  # The same review still works.
+
+
+def test_the_owner_app_opens_while_an_older_password_link_is_completed(store):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    store.put("password-link:" + account, {"status": "ACTIVE", "checked": time.time()})
+    with owner_client(broker) as client:
+        state = client.get("/owner/state")
+    assert state.status_code == 200 and state.json()["password_sync"][0]["generation"]
+    assert store.get("password-link:" + account)["generation"]
+
+
+def test_every_authenticator_key_in_an_import_has_room_for_both_of_its_locks(monkeypatch):
+    asked = []
+    monkeypatch.setattr(password_import.resource, "getrlimit", lambda _: (256, 10_000))
+    monkeypatch.setattr(password_import.resource, "setrlimit", lambda _, limits: asked.append(limits))
+    password_import._allow_open_files(300 + 2 * 300)
+    assert asked == [(1156, 10_000)]
+
+
+def email_ready(store, account):
+    """Whether this website's sign-in may read its emailed codes now."""
+    try:
+        return mailboxes.enrollment(store, account + "-email").get("enabled") is True
+    except AccessError as error:
+        assert error.reason == "mailbox_not_connected"
+        return False
+
+
+def test_stopping_the_choice_stops_every_website_that_used_it_and_nothing_else(store, mailbox):
+    broker = Broker(store)
+    shared, own, waiting = exported_accounts(broker, 3)
+    website.connect_method(store, {"account": own, "method": "email", "mailbox": mailbox, "sender": "fictional-store.com", "consent": True})
+    pending_mail_code(store, shared)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    assert email_ready(store, shared) and email_ready(store, own)
+    website.choose_mailbox(store, {"mailbox": None, "consent": True})
+    assert not email_ready(store, shared) and email_ready(store, own)
+    spec = store.config().accounts[shared]
+    assert standard_site.missing_factor(store, spec) == "mailbox_not_connected"
+    assert website.owner_view(store, shared, spec)["methods"] == []
+    pending_mail_code(store, shared)
+    website.methods_ready(store)
+    website.connect_waiting(store)
+    assert store.pending(shared)  # Nothing starts again by itself.
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    assert email_ready(store, shared) and not store.pending(shared)
+    assert store.config().code_sources[own + "-email"].sender == "fictional-store.com"  # The owner's own choice stays.
+
+
+def test_the_choice_never_moves_to_another_address(store, mailbox):
+    broker = Broker(store)
+    account, other = exported_accounts(broker, 2)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    pending_mail_code(store, account)
+    website.connect_waiting(store)
+    saved = store.get("mailbox-profile:" + mailbox)
+    store.put("mailbox-profile:" + mailbox, {**saved, "username": "second@example.org"})
+    assert website.chosen_mailbox(store) is None
+    pending_mail_code(store, other)
+    website.connect_waiting(store)
+    assert store.pending(other) and other + "-email" not in store.config().code_sources
+    with pytest.raises(AccessError, match="mailbox_source_mismatch"):
+        mailboxes.enrollment(store, account + "-email")
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})  # Also moves the websites of the earlier choice.
+    assert email_ready(store, account)
+    assert store.config().code_sources[account + "-email"].recipient == "second@example.org"
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("fictional-store.com", "fictional-store.com"), ("www.fictional-store.com", "fictional-store.com"),
+    ("login.fictional-store.co.uk", "fictional-store.co.uk"), ("auth.app.fictional-store.com", "fictional-store.com"),
+    ("shop.fictional-store.com", "shop.fictional-store.com"), ("evil.gitbook.io", "evil.gitbook.io"),
+    ("login.uk.com", "login.uk.com"), ("evil.uk.com", "evil.uk.com"), ("shop.tokyo.jp", "shop.tokyo.jp"),
+    ("www.evil.github.io", "evil.github.io"), ("login.co.uk", "login.co.uk"), ("login.vercel.app", "login.vercel.app"),
+])
+def test_a_shared_choice_reads_only_mail_from_a_domain_the_website_owns(host, expected):
+    assert mail_domain(f"https://{host}/login") == expected
+
+
+def test_a_change_during_the_connection_wins(store, mailbox, monkeypatch):
+    broker = Broker(store)
+    stopped, own = exported_accounts(broker, 2)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    connect = website.connect_method
+
+    def stop_first(*args, choice=None):
+        store.put(website.MAILBOX, None)
+        return connect(*args, choice=choice)
+    monkeypatch.setattr(website, "connect_method", stop_first)
+    assert not website.connect_chosen_mailbox(store, stopped) and stopped + "-email" not in store.config().code_sources
+    monkeypatch.setattr(website, "connect_method", connect)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+
+    def own_first(*args, choice=None):
+        connect(store, {"account": own, "method": "email", "mailbox": mailbox, "sender": "mail.fictional-store.com", "consent": True})
+        return connect(*args, choice=choice)
+    monkeypatch.setattr(website, "connect_method", own_first)
+    assert not website.connect_chosen_mailbox(store, own)
+    assert store.config().code_sources[own + "-email"].sender == "mail.fictional-store.com"
+
+
+def test_a_busy_moment_does_not_leave_a_website_waiting_for_its_owner(store, mailbox):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    pending_mail_code(store, account)
+    with store.lock("catalog"):
+        done = threading.Thread(target=website.connect_waiting, args=(store,))
+        done.start()
+        done.join()
+        assert store.pending(account)
+    broker.tick()  # The worker tries again without another question.
+    assert not store.pending(account) and email_ready(store, account)
+
+
+def test_choosing_a_mailbox_answers_quickly_with_many_waiting_websites(store, mailbox, monkeypatch):
+    broker = Broker(store)
+    accounts = exported_accounts(broker, 6)
+    for account in accounts:
+        pending_mail_code(store, account)
+    connect = website.connect_method
+    monkeypatch.setattr(website, "connect_method", lambda *args, **options: (time.sleep(0.3), connect(*args, **options))[1])
+    monkeypatch.setattr(website.connect_waiting, "__defaults__", (0.5,))
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    left = sum(bool(store.pending(account)) for account in accounts)
+    assert 0 < left < 6
+    for _ in range(6):
+        website.connect_waiting(store)
+    assert not any(store.pending(account) for account in accounts)
+
+
+def test_both_ways_to_remove_a_website_end_its_earlier_requests(store):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    task = broker.submit("test", AgentTaskRequest.model_validate({"key": "one", "session_site": store.config().accounts[account].label,
+                         "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+    website.connect_method(store, {"account": account, "method": "totp", "consent": True})
+    broker.revoke(account=account)
+    with store.db() as db:
+        db.executemany("DELETE FROM records WHERE id=?", [(prefix + account,) for prefix in ("credential:", "connection:", "password-link:")])
+    assert standard_site.remove(store, {"account": account, "consent": True}) == {"status": "REMOVED"}
+    assert not store.get("website-carried:" + account) and store.get("website-removed:" + account) == 1
+    assert exported_accounts(broker, 1) == [account]
+    broker.advance(task)
+    assert store.get("job:" + task)["status"] not in {"COMPLETED", "QUEUED", "RUNNING", "RETRYABLE"}
+
+
+def test_stopping_during_a_sign_in_and_choosing_again_lets_it_continue(store, mailbox):
+    broker = Broker(store)
+    shared, own = exported_accounts(broker, 2)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    pending_mail_code(store, shared)
+    website.connect_waiting(store)
+    website.connect_method(store, {"account": own, "method": "email", "mailbox": mailbox, "sender": "fictional-store.com", "consent": True})
+    website.choose_mailbox(store, {"mailbox": None, "consent": True})
+    for account in (shared, own):
+        store.challenge(account, "email", "mailbox_not_connected")
+    website.methods_ready(store)
+    assert store.pending(shared) and store.pending(own)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    assert not store.pending(shared)
+    assert store.pending(own)  # Its own mailbox is checked separately before it continues.
+
+
+def test_a_database_error_while_connecting_changes_nothing(store, mailbox, monkeypatch):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    before = store.config()
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    pending_mail_code(store, account)
+
+    def locked(*args, **kwargs):
+        raise storage.sqlite3.OperationalError("database is locked")
+    commit = store.db
+
+    @contextmanager
+    def full_disk():
+        with commit() as db:
+            yield db
+            if any(key.startswith("source:") for (key,) in db.execute("SELECT id FROM records")):
+                monkeypatch.setattr(storage, "private_file", locked)  # Going back may not need new space either.
+                locked()
+    real = storage.private_file
+    for name, target, broken in (("replace_source", website, locked), ("private_file", storage, locked), ("db", store, full_disk)):
+        with monkeypatch.context() as patch:
+            patch.setattr(target, name, broken)
+            with pytest.raises(storage.sqlite3.OperationalError):
+                website.connect_waiting(store)
+        monkeypatch.setattr(storage, "private_file", real)
+        assert store.config() == before and store.pending(account)
+        assert not list(store.root.glob("config-*.tmp"))
+        assert broker.permit("test", account, "session")
+    website.connect_waiting(store)
+    assert email_ready(store, account) and not store.pending(account) and broker.permit("test", account, "session")
+
+
+def test_the_worker_looks_for_websites_to_move_only_after_a_new_choice(store, mailbox, monkeypatch):
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    pending_mail_code(store, account)
+    website.connect_waiting(store)
+    looked, follows = [], website._follows_choice
+    monkeypatch.setattr(website, "_follows_choice", lambda *args: looked.append(1) or follows(*args))
+    for _ in range(3):
+        website.connect_waiting(store)
+    assert len(looked) <= 1
+    looked.clear()
+    website.choose_mailbox(store, {"mailbox": mailbox, "consent": True})
+    assert looked
