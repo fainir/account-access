@@ -61,7 +61,7 @@ def candidate(build):
     if build == 139:
         return Candidate('1fa551fef70f711fb04c11e344705f0cbf1fcca3', '3c540554c1327668ee92905042e1aae787b2b4abc81bcaee3f332b44cc385ae2', '9c7382288f002321873cc58059f907f59be3f1981c12eaea5bd69d6f4277b18c')
     if build == 140:
-        return Candidate('796ebc86e5cbbe4178fe39b7f1fe4e8fc1ca3308',
+        return Candidate('209003165de427f7b184517b12623280fb0b4aaa',
                          '24c549c42171d640f65ab4b8b884fa573fefb120244c253794e5922736bc4904',
                          'dc3a338fb26222e8b0f2de0ec1884915bd6e5af60b0e5d201627b593bfb5f900')
     raise ValueError('unknown_signin_build')
