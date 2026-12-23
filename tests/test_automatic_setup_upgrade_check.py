@@ -48,6 +48,13 @@ def test_website_signin_uses_only_the_138_predecessor():
     assert release.plan not in (check.RELEASE136.plan, check.RELEASE137.plan, check.RELEASE138.plan)
 
 
+def test_website_import_uses_only_the_139_predecessor():
+    release = check.builder.RELEASES['140']
+    assert release is check.RELEASE140 and release.predecessor_build == 139
+    assert release.before == check.RELEASE139.after != release.after
+    assert release.plan not in (check.RELEASE136.plan, check.RELEASE137.plan, check.RELEASE138.plan, check.RELEASE139.plan)
+
+
 @pytest.mark.parametrize('after', [False, True])
 def test_138_cli_checks_the_expected_build_before_service_inspection(monkeypatch, tmp_path, after):
     package = tmp_path / 'fixture.pkg'

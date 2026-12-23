@@ -142,12 +142,17 @@ RELEASE139 = Release('139', '793fe96be89631ce993ddbd42ff682ba5520d5822673a2409d4
     '1fa551fef70f711fb04c11e344705f0cbf1fcca3', '7dc82598785ab9fc7ad906092b3800b237002797', RELEASE138.after,
     '3fd41ad2926cc319711f15f21f4453fa573beb2cd243a22fd926577308685318',
     'com.fainir.accountaccess.websitesignin139', 'Account-Access-Website-Sign-In-139', predecessor_build=138)
-LOCAL_SIGNIN_RELEASES = {'136', '137', '138', '139'}
+RELEASE140 = Release('140', '14717d4150d1fe7f1012fbd0903ec8c198bba32ea67bb2f27efb196394e75337',
+    RELEASE139.after, '50e34c5feb6a9c52342b7405cb459ee7e1e397f4ad3f00df4457fa02710a5cdf',
+    '209003165de427f7b184517b12623280fb0b4aaa', '9b021c222272d51951d0064183de0bb333802093', RELEASE139.after,
+    '572958ef30f4b377ff896548902924183099b0326d64df725cd119c198b585b4',
+    'com.fainir.accountaccess.websiteimport140', 'Account-Access-Website-Import-140', predecessor_build=139)
+LOCAL_SIGNIN_RELEASES = {'136', '137', '138', '139', '140'}
 SIGNIN_RELEASES = {'132'} | LOCAL_SIGNIN_RELEASES
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
             '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132,
-            '136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139}
+            '136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139, '140': RELEASE140}
 
 
 def require(value: bool, reason: str) -> None:
@@ -580,7 +585,7 @@ def verify_target_qualification(report, release, plan):
                 and report.get('opentelemetry_wheel_sha256') == OTEL_PATCHED)
         if release.number in SIGNIN_RELEASES:
             # The recovered 136 runtime still carries the native binaries from 131.
-            dependency = {'137': RELEASE136, '138': RELEASE137, '139': RELEASE138}.get(release.number, RELEASE131)
+            dependency = {'137': RELEASE136, '138': RELEASE137, '139': RELEASE138, '140': RELEASE139}.get(release.number, RELEASE131)
             qualified = qualified and report.get('dependency_manifest_sha256') == dependency.after
         if release.number == '131' or release.number in SIGNIN_RELEASES:
             from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
@@ -637,7 +642,7 @@ def review_signin_installer(scripts, revision, *, release=RELEASE132):
 
     require(publisher_revision() == revision, 'publisher_revision_changed')
     tested = public_payload_inventory(scripts)
-    if release in (RELEASE136, RELEASE137, RELEASE138, RELEASE139):
+    if release in (RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140):
         approved = review_window(installer=True, build=int(release.number),
                                  installer_plan=scripts / 'RuntimeUpgradePlan.json')
     else:
