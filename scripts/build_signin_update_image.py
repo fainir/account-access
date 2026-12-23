@@ -285,7 +285,7 @@ def prepare(scratch, donor, source_app, build=132):
         source, release = dependency_image(build, True)
         require(donor == source, 'unexpected_dependency_image')
     image = scratch / 'image'
-    command(['/bin/cp', '-cRp', donor, image], timeout=360)
+    command(['/bin/cp', '-cRp', donor, image], timeout=1800)  # 25,000 files on a busy disk. The copy is checked next.
     checked_image(image, donor.parent / 'target-manifest.json', release.after)
     payload = image / SUPPORT
     for role in ('broker', 'bootstrap', 'installerverify'):
