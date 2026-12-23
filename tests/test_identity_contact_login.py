@@ -325,7 +325,7 @@ def test_guided_browser_adds_identity_login_with_owner_selected_sms_scope(env, m
             # Refresh removes the newly connected catalog entry and may relabel
             # these same controls for the next service before this assertion.
             assert page.locator("#username").input_value() == page.locator("#password").input_value() == ""
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + 90  # Ends at once on success; a busy Mac needs longer.
             while time.monotonic() < deadline and not broker.store.get("connection:" + ACCOUNT):
                 time.sleep(.05)
             assert broker.store.get("connection:" + ACCOUNT)

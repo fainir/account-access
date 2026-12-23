@@ -330,13 +330,14 @@ def main(argv=None):
             if args.interval < 60:
                 raise AccessError("DENIED", "schedule_interval_too_short")
             request = TaskRequest.model_validate({"key": "schedule-check", "steps": steps(args.steps)})
-            for step in request.steps:
-                broker.permit(args.principal, step.account, step.operation)
             ident = secrets.token_hex(12)
-            with store.db() as db:
-                store.put("schedule:" + ident, {"steps": [s.model_dump() for s in request.steps]}, db=db)
-                db.execute("INSERT INTO schedules VALUES (?,?,?,?,1)",
-                           (ident, args.principal, args.interval, time.time()))
+            with store.lock("schedules"):
+                for step in request.steps:
+                    broker.permit(args.principal, step.account, step.operation)
+                with store.db() as db:
+                    store.put("schedule:" + ident, {"steps": [s.model_dump() for s in request.steps]}, db=db)
+                    db.execute("INSERT INTO schedules VALUES (?,?,?,?,1)",
+                               (ident, args.principal, args.interval, time.time()))
             print_json({"status": "SCHEDULED", "schedule_id": ident})
         elif args.command == "disable-schedule":
             with store.db() as db:

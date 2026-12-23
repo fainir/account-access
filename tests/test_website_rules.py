@@ -13,7 +13,7 @@ import httpx2 as httpx
 import pytest
 from playwright.sync_api import sync_playwright
 
-from account_access import browser_diagnostics, password_import, standard_site, verification_recovery, website, website_gate as gate_module
+from account_access import browser_diagnostics, cli, password_import, standard_site, verification_recovery, website, website_gate as gate_module
 from account_access.broker import Broker
 from account_access.browser import Browser
 from account_access.email_codes import website_login_code
@@ -310,9 +310,10 @@ def test_removing_a_website_deletes_everything_it_saved_and_nothing_else(store):
     store.put("authenticator-import:" + "a" * 48, {"expires": time.time() + 600, "items": ["private"]})
     before = saved(store, other)
     assert website.remove(store, {"account": account, "consent": True}) == {"status": "REMOVED", "account": account}
-    # Only two times stay: the last attempt, for the wait between attempts, and the removal, to end older tasks.
+    # Only two records stay: the last attempt's time, for the wait between attempts, and the removal count.
     left = {"login-attempt:" + account, "website-removed:" + account}
-    assert saved(store, account) == (left, 0) and all(isinstance(store.get(key), float) for key in left)
+    assert saved(store, account) == (left, 0) and store.get("website-removed:" + account) == 1
+    assert isinstance(store.get("login-attempt:" + account), float)
     with store.db() as db:
         names = {row[0] for row in db.execute("SELECT id FROM records")}
         assert dict(db.execute("SELECT id,enabled FROM schedules").fetchall()) == {"old": 0, "else": 1}
@@ -374,6 +375,70 @@ def test_an_old_task_never_signs_in_to_a_website_added_again(store, monkeypatch,
     assert reads == [account] and broker.task("test", new)["status"] == "COMPLETED"
 
 
+@pytest.mark.parametrize("shift", [-86400, 86400])
+def test_a_changed_clock_neither_revives_an_old_task_nor_blocks_a_new_one(store, monkeypatch, shift):
+    broker = Broker(store)
+    reads = []
+    monkeypatch.setattr(broker.browser, "read", lambda account, *_, **__: reads.append(account) or {"authenticated": True})
+    account = imported(store, broker)
+
+    def ask(key):
+        return broker.submit("test", TaskRequest.model_validate({"key": key, "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+    old, now = ask("before"), time.time
+    monkeypatch.setattr(time, "time", lambda: now() + shift)
+    website.remove(store, {"account": account, "consent": True})
+    imported(store, broker)
+    monkeypatch.setattr(time, "time", now)
+    new = ask("after")
+    for _ in range(2):
+        broker.tick()
+    assert store.get("job:" + old)["status"] == "DENIED"
+    assert broker.task("test", new)["status"] == "COMPLETED" and reads == [account]
+
+
+def test_a_task_checked_just_before_a_removal_does_not_run_after_it(store, monkeypatch):
+    broker = Broker(store)
+    reads = []
+    monkeypatch.setattr(broker.browser, "read", lambda account, *_, **__: reads.append(account) or {"authenticated": True})
+    account = imported(store, broker)
+    permit = broker.permit
+
+    def removed_after_check(*args):
+        config = permit(*args)
+        monkeypatch.setattr(broker, "permit", permit)
+        website.remove(store, {"account": account, "consent": True})
+        imported(store, broker)
+        return config
+    monkeypatch.setattr(broker, "permit", removed_after_check)
+    task = broker.submit("test", TaskRequest.model_validate(
+        {"key": "between", "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+    broker.tick()
+    assert not reads and store.get("job:" + task)["status"] == "DENIED"
+
+
+def test_a_schedule_waiting_behind_a_removal_is_refused(store, monkeypatch, capsys):
+    broker = Broker(store)
+    account = imported(store, broker)
+    monkeypatch.setattr(cli, "owner_store", lambda *_, **__: store)
+    command = ["schedule", "test", "--interval", "3600", "--steps", account + ":session"]
+
+    def enabled():
+        with store.db() as db:
+            return [row[0] for row in db.execute("SELECT enabled FROM schedules")]
+    assert cli.main(command) == 0 and "SCHEDULED" in capsys.readouterr().out and enabled() == [1]
+    lock = store.lock
+
+    @contextmanager
+    def late(key, timeout=10):
+        if key == "schedules":
+            monkeypatch.setattr(store, "lock", lock)
+            website.remove(store, {"account": account, "consent": True})
+        with lock(key, timeout):
+            yield
+    monkeypatch.setattr(store, "lock", late)
+    assert cli.main(command) != 0 and enabled() == [0]
+
+
 @pytest.mark.parametrize("route,body", [("/owner/credential", {"username": "owner", "password": "late password"}),
                                         ("/owner/grant", {"principal": "test", "operations": ["session"]})])
 def test_a_change_waiting_behind_a_removal_leaves_nothing(store, monkeypatch, route, body):
@@ -429,6 +494,7 @@ def test_an_export_that_was_not_imported_in_time_is_deleted_without_another_impo
     assert held() == {"password-import:" + ready}
     with store.db() as db:
         db.execute("INSERT INTO records VALUES (?,?)", ("password-import:" + "b" * 48, b"damaged record"))
+    store.put("password-import:" + "c" * 48, {"rows": ["no expiry"]})
     Broker(store).tick()
     assert not held()
 

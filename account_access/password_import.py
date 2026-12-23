@@ -250,7 +250,7 @@ def discard_expired(store):
             value = store.unseal(row["id"], row["value"])
         except AccessError:
             return True  # Nobody can import an unreadable copy.
-        return not value or value["expires"] <= time.time()
+        return not isinstance(value, dict) or value.get("expires", 0) <= time.time()
 
     for prefix, lock in (("password-import:", "password-import-staging"), ("authenticator-import:", "authenticator-import")):
         try:

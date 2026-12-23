@@ -262,8 +262,8 @@ def approve_address(store, data):
 def remove(store, data):
     """Delete a website the owner added: its login, session, codes, AI permission and entry.
 
-    Two times stay. The last sign-in, so adding the website again cannot skip the wait between attempts, and
-    this removal, so a task from before it can never sign in to a website that was added again.
+    Two records stay. The time of the last sign-in, so adding the website again cannot skip the wait between
+    attempts, and the number of removals, so an older task can never sign in to a website that was added again.
     """
     with ExitStack() as held:
         account, _ = _account(store.config(), data, set())
@@ -294,10 +294,9 @@ def remove(store, data):
                 steps = (store.get("schedule:" + ident) or {}).get("steps", [])
                 if any(step["account"] == account for step in steps):
                     db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (ident,))
-            store.put("website-removed:" + account, time.time(), db=db)
+            store.put("website-removed:" + account, (store.get("website-removed:" + account) or 0) + 1, db=db)
             db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL", (time.time(), account))
         store.configure(updated)
-        store.put("website-removed:" + account, time.time())  # Also covers a task accepted during the removal.
     store.audit("owner", account, "", "website_removed")
     return {"status": "REMOVED", "account": account}
 

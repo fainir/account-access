@@ -320,7 +320,9 @@ def test_google_profile_picker_real_http_device_mail_login_and_session_reuse(dev
     config.accounts["google"] = google
     broker.store.configure(config)
     token = broker.store.get("connection:demo-api")["token"]
-    broker.oauth.save("google", {**token, "scope": gmail.GMAIL_SCOPE}, config)
+    # The fixture provider's keys last a minute and renew with its own scope. This journey can
+    # take longer on a busy Mac, and renewal has its own tests.
+    broker.oauth.save("google", {**token, "scope": gmail.GMAIL_SCOPE, "expires_at": time.time() + 3600}, config)
     core = spec.model_copy(deep=True)
     core.login.device_email_source = None
     monkeypatch.setattr(setup, "pypi", lambda: core.model_copy(deep=True))

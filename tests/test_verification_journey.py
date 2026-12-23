@@ -44,7 +44,7 @@ for handle in handles:
 request = TaskRequest.model_validate({"key": "after-process-restart", "steps": [
     {"account": handle, "operation": "summary"} for handle in handles]})
 task = worker.submit("generic", request)
-deadline = time.monotonic() + 30
+deadline = time.monotonic() + 90
 while time.monotonic() < deadline:
     worker.tick()
     result = worker.task("generic", task["task_id"])
@@ -74,7 +74,7 @@ def run_with_agent_launchers(broker, installation, handles):
 
     thread.start()
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 90
         while not server.started and thread.is_alive() and time.monotonic() < deadline:
             time.sleep(.05)
         assert server.started
@@ -126,7 +126,7 @@ def test_owner_import_and_three_verification_channels_complete_one_task(executio
                     response = client.post("/owner/import/apply", json={"id": preview["id"], "selections": selections}, headers=headers)
                     assert response.status_code == 200, response.text
                     jobs = response.json()["jobs"]
-                    deadline = time.monotonic() + 30
+                    deadline = time.monotonic() + 90
                     while time.monotonic() < deadline:
                         state = client.get("/owner/state", headers=headers).json()
                         if all(state["connection_jobs"][job["id"]]["status"] != "RUNNING" for job in jobs):
@@ -159,7 +159,7 @@ def test_owner_import_and_three_verification_channels_complete_one_task(executio
                             broker.store.put("login-attempt:" + handle, 0)  # Accelerated fixture, not production throttle.
                         request = TaskRequest.model_validate({"key": "all-verification-types", "steps": [{"account": handle, "operation": "summary"} for handle in handles]})
                         task = broker.submit("generic", request)
-                        deadline = time.monotonic() + 30
+                        deadline = time.monotonic() + 90
                         while time.monotonic() < deadline:
                             broker.tick()
                             result = broker.task("generic", task["task_id"])

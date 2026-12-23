@@ -156,9 +156,10 @@ button that removes it.
 
 The next build adds **Remove this website** to every added website. It deletes the login,
 session, code connections, agent permission and entry in one step, after a screen that
-names the website. The older confirmation now names its account too. Two times stay: the
-last attempt, so adding the website again cannot skip the wait between sign-ins, and the
-removal, so an older task cannot sign in to a website that was added again.
+names the website. The older confirmation now names its account too. Two records stay:
+the time of the last attempt, so adding the website again cannot skip the wait between
+sign-ins, and the number of removals, so an older task cannot sign in to a website that
+was added again.
 
 An independent check of the first version failed it. All of these are fixed and tested:
 
@@ -172,6 +173,13 @@ imported stayed encrypted in the vault after its 10 minutes, until the next prev
 service now deletes expired previews by itself, within about 30 seconds.
 
 Each of six protections was switched off in a copy, and a test failed every time.
+
+A second round by the same reviewer found no serious break, only small edges. Closed and
+tested: a changed Mac clock could revive an old task or block a new one, so a removal
+count replaced the comparison of times; a task or schedule accepted at the same moment as
+a removal is now refused; a damaged preview record cannot stop the worker. The app now
+explains an import that expired. Kept on purpose: an export opened during a removal stays
+available, and is deleted after its 10 minutes like any other.
 
 | Check | Result |
 | --- | --- |

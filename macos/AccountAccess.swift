@@ -1087,6 +1087,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "unsupported_password_export": "Choose a supported password CSV or unencrypted Bitwarden JSON export.",
             "saved_login_unavailable": "This account has no complete saved login to export. The account connector and approvals are preserved.",
             "saved_login_export_unsupported": "This sign-in uses identity and phone details that cannot be exported as a password CSV.",
+            "password_import_expired": "This import is no longer open, so nothing was imported. An opened password file is deleted from Account Access after 10 minutes, or when you remove a website. Choose the password file again.",
             "import_connector_changed": "This account's connection changed after the import review. Choose the password file again and review the current account permissions.",
             "import_authenticator_changed": "This account's authenticator changed after the import review. Choose the password file again before replacing its authenticator key.",
             "pypi_manual_setup_unavailable": "Manual PyPI setup is unavailable in this pilot. Use the reviewed automatic route; your saved login is preserved.",

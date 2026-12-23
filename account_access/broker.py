@@ -298,6 +298,9 @@ class Broker:
         site = getattr(request, "session_site", None)
         if site is not None and len(request.steps) != 1:
             raise AccessError("DENIED", "single_session_check_required")
+        # Read before the permission check: a removal between the two then ends this task.
+        removals = {step.account: count for step in request.steps
+                    if (count := self.store.get("website-removed:" + step.account))}
         steps = []
         for step in request.steps:
             config = self.permit(principal, step.account, step.operation)
@@ -324,7 +327,8 @@ class Broker:
                     raise AccessError("DENIED", "task_queue_limit")
                 job_id = secrets.token_hex(16)
                 job = {"id": job_id, "principal": principal, "steps": steps,
-                       "completed": [], "status": "QUEUED", "created": time.time(), "attempts": 0}
+                       "completed": [], "status": "QUEUED", "created": time.time(), "attempts": 0,
+                       "removals": removals}
                 self.store.put("job:" + job_id, job, db=db)
                 db.execute("INSERT INTO jobs(id,principal,request_key,status) VALUES (?,?,?,?)",
                            (job_id, principal, request.key, "QUEUED"))
@@ -391,7 +395,7 @@ class Broker:
             self.save_job(job)
             while len(job["completed"]) < len(job["steps"]):
                 step = job["steps"][len(job["completed"])]
-                if job["created"] <= (self.store.get("website-removed:" + step["account"]) or 0):
+                if job.get("removals", {}).get(step["account"], 0) != (self.store.get("website-removed:" + step["account"]) or 0):
                     # The owner removed this website later. Adding it again does not approve this task.
                     result = {"status": "DENIED", "reason": "unknown_account_or_operation", "account": step["account"]}
                 elif step["operation"] == "@session":
