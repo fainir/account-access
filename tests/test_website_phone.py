@@ -475,6 +475,61 @@ def test_ordinary_sign_in_messages_leave_the_phone_and_are_used(sender, body):
     assert phone_sends(body) and leaves_phone(body) and website_text_code(sender, body, SHOP) == "482913"
 
 
+@pytest.mark.parametrize("body", [
+    # A bank approves a payment at this shop. It can name itself in a link, an address, a prefix or an ordinary word.
+    "Your one-time passcode is 482913, Brightmart. Help: https://other-bank.example/otp",
+    "Your OTP is 482913 - Brightmart. Questions? help@other-bank.example",
+    "Use one-time passcode 482913 to confirm Brightmart",
+    "Your one-time passcode for Brightmart is 482913",
+    "סיסמה חד פעמית לאתר Brightmart: 482913",
+    "BT-482913 is your verification code for Brightmart",
+    "[365] 482913 is your verification code for Brightmart",
+    "365 - 482913 is your verification code for Brightmart",
+    "[One] 482913 is your verification code for Brightmart",
+    "Current - 482913 is your verification code for Brightmart",
+    "482913 is your verification code for Brightmart. Current",
+    "482913 is your ONE verification code for Brightmart",
+    # Another company whose name begins or ends with this one's.
+    "Your Brightmart mobile verification code is 482913",
+    "Brightmart mobile: your code is 482913",
+    "Your Brightmart® Mobile code is 482913",
+    "Brightmart/One: your code is 482913",
+    "Brightmart, One: your code is 482913",
+])
+def test_a_shop_named_in_another_companys_message_supplies_nothing(body):
+    assert website_text_code("55512", body, "brightmart.example") is None
+
+
+@pytest.mark.parametrize("body", [
+    "Brightmart Verification Code: 482913", "Brightmart OTP: 482913", "Your Brightmart code is 482913",
+    "Your Brightmart 2-Step Verification code is 482913", "Your Brightmart 6-digit code is 482913",
+    "Your 6-digit verification code for Brightmart is 482913", "482913 is your verification code for Brightmart",
+    "Your Brightmart One-Time Password is 482913", "482913 is your Brightmart code. No one from our team will ask you for it.",
+    "DO NOT SHARE: 482913 is your Brightmart code", "482913 is your Brightmart code for the phone ending in *4417",
+    "Your Brightmart code is 482913. Msg & data rates may apply. Reply STOP to cancel.",
+    "קוד הכניסה לאתר Brightmart: 482913", "קוד האימות שלך ב-Brightmart הוא 482913", "קוד האימות שלך עבור Brightmart הוא 482913",
+])
+def test_common_wordings_for_a_one_word_name_supply_their_code(body):
+    assert leaves_phone(body) and website_text_code("55512", body, "brightmart.example") == "482913"
+
+
+@pytest.mark.parametrize("sender, body, domain, code", [
+    ("Brightmart.com", "Your code is 482913", "brightmart.com", "482913"),
+    ("Brightmart.net", "Your code is 482913", "brightmart.com", None),
+    # A common noun proves nothing by itself, but with the website's address it does.
+    ("Parcel", "Your parcel.example code is 482913", "parcel.example", "482913"),
+    ("Parcel", "Your code is 482913", "parcel.example", None),
+    ("55512", "Your Pharmacy code is 482913", "pharmacy.example", None),
+    ("55512", "Your Kiwi code is 482913", "example-shop.kiwi.nz", None),
+    ("55512", "Your Example Shop code is 482913", "example-shop.kiwi.nz", "482913"),
+    # A shortened sender can be another company that begins the same way.
+    ("AmerEx", "482913 is your verification code for American Example Shop", "american-example-shop.com", None),
+    ("AmerEx", "Your American Example Shop code is 482913", "american-example-shop.com", "482913"),
+])
+def test_who_sent_a_message_counts_only_as_far_as_it_proves(sender, body, domain, code):
+    assert website_text_code(sender, body, domain) == code
+
+
 def test_a_site_under_an_ending_like_bank_in_keeps_its_own_name():
     assert website_text_code("55512", "Your Examplebank code is 482913", "examplebank.bank.in") == "482913"
 

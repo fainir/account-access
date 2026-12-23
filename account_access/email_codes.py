@@ -214,6 +214,7 @@ _ORDINARY = frozenset("""
     האפליקציה באפליקציה לאפליקציה שלום היי תודה אם לא ביקשת ביקשתם ביקש את אתה אתם התעלם התעלמו להתעלם הודעה ההודעה מהודעה
     מההודעה נשלח נשלחה לך לכם אליך אליכם לצורך עבור של על עם או כדי ידי מספר בלבד אישי סודי אבטחה האבטחה לאבטחה שימוש השתמש
     השתמשו להשתמש בקוד זמני הזמני לשימוש ברוך ברוכים הבא הבאים מי שמבקש לעולם נבקש ממך מכם אנחנו כל
+    apply cancel carrier frequency msgs
 """.split()) | {"ל", "ב", "ש"}
 # The only words that may stand directly beside a website's name. "Example One" and "Example Mobile" are other companies.
 _BESIDE = frozenset("""
@@ -226,13 +227,15 @@ _AFTER_NAME = _BESIDE | frozenset("access and automatically did do does dont ent
 # A website with one of these names is known only by its address or its sender.
 _NOUNS = frozenset("""
     bank banking booking business card cards cash coupon credit crypto debit delivery energy flight food game games gas health hotel
-    insurance job jobs loan loans market member members money music network news office order orders parcel pay post power radio
+    airline clinic dental doctor fashion garage grocery hospital insurance job jobs loan loans market member members money music network news office order orders parcel pay pharmacy post power radio
     school social taxi ticket tickets travel trip tv video wallet water work
 """.split())
-_ENDINGS = frozenset({"bank", "blog", "fin", "firm", "ind", "nom", "shop", "store", "web"})
+_ENDINGS = frozenset({"bank", "blog", "fin", "firm", "geek", "ind", "kiwi", "maori", "nom", "school", "shop", "store", "web"})
+# Ordinary words that also complete or make up company names, such as Example Mobile, First Example or One.
+_COMPANY = r"(?:current|first|mobile|private|(?<!no )one(?![ -]time))\b"
 # Words that a bank's code for a card payment at this website would not need.
 _SIGN_IN = re.compile(r"\b(?:sign(?:ing|ed)?[- ]?ins?|log(?:ging|ged)?[- ]?(?:in|on)|logins|verif\w+|authenti\w+|accounts?|welcome|"
-                      r"2fa|mfa|(?:two|2)[- ](?:step|factor))\b|כניסה|להיכנס|התחבר|הזדהות|חשבונ?|ברוכ?ים? הבא|ברוך הבא", re.IGNORECASE)
+                      r"2fa|mfa|(?:two|2)[- ](?:step|factor))\b|כניסה|להיכנס|התחבר|הזדהות|אימות|חשבונ?|ברוכ?ים? הבא|ברוך הבא", re.IGNORECASE)
 _CODE_TEXT = re.compile(r"\b(?:sign[- ]?in|log[- ]?in|code|passcode|otp|one[- ]time|pin|verif(?:y|ication))\b|קוד|כניסה|חד[- ]פעמי", re.IGNORECASE)
 # Any of these means that the message is about something else.
 _OTHER_TEXT = re.compile(r"reset|recover|transfer|payment|purchase|receipt|invoice|withdraw|transaction|delete|promo|discount|"
@@ -256,12 +259,18 @@ def _same_site(host, domain):
     return host == domain or host.endswith("." + domain) or domain.endswith("." + host) and "." in host and not shared(host)
 
 
-def _site_name(domain):
-    """The name people know this website by, or nothing when an ordinary word could stand for it."""
+def _site_label(domain):
+    """The part of a website's address that is its own name."""
     from .website_network import SECOND_LEVEL, family
     while (parent := family("https://" + domain)) != domain and parent.split(".")[0] not in _ENDINGS | SECOND_LEVEL:
         domain = parent
-    plain = domain.split(".")[0].replace("-", "")
+    return domain.split(".")[0].replace("-", "")
+
+
+def _site_name(domain):
+    """The name people know this website by, or nothing when an ordinary word could stand for it."""
+    from .website_network import SECOND_LEVEL
+    plain = _site_label(domain)
     return plain if len(plain) >= 3 and not plain.isdigit() and plain not in _ORDINARY | _NOUNS | _ENDINGS | SECOND_LEVEL else None
 
 
@@ -275,8 +284,10 @@ def _shortened(letters, name):
     return bool(name) and letters[:1] == name[0] and all(letter in rest for letter in letters)
 
 
-def _sent_by(sender, name):
-    """Who a message says it comes from: this website, nobody in particular, or somebody else."""
+def _sent_by(sender, name, domain):
+    """Who a message says it comes from: this website, maybe a short form of its name, nobody in particular, or somebody else."""
+    if _same_site(sender.strip(), domain):
+        return "site"
     joined = "".join(re.findall(r"[^\W_]+", sender)).lower()
     if name:
         pattern = r"(?<![^\W_])" + r"[ .-]?".join(map(re.escape, name)) + r"(?![^\W_])"
@@ -284,11 +295,12 @@ def _sent_by(sender, name):
         if rest != sender and not re.search(r"\d", rest) and all(word in _BESIDE | _PLACES for word in _words(rest)):
             return "site"
         if len(joined) >= 5 and joined[:4] == name[:4] and _shortened(joined, name):
-            return "nobody"  # A sender has at most 11 characters, so a longer name is cut or shortened. That proves little.
-    return "nobody" if all(word in _BESIDE for word in _words(sender)) else "other"
+            return "similar"  # A sender has at most 11 characters, so a longer name is cut or shortened. That proves little.
+    # A site named by a common noun can send under that noun. The message must then have the site's address.
+    return "nobody" if joined == _site_label(domain) or all(word in _BESIDE for word in _words(sender)) else "other"
 
 
-def _reads_as(text, name, domain, origin):
+def _reads_as(text, name, domain, origin, prefixed):
     """Whether a text message is about signing in to this website and says nothing that could name another company."""
     text, greeted = re.subn(r"^\s*(?:hi|hello|hey|dear|שלום|היי)\s+[^\W\d_]+\s*(?=[,:!.-])", " ", text, flags=re.IGNORECASE)
     found, tied, foreign = 0, 0, False  # Mentions of the website, those that only say what a code is for, other addresses.
@@ -296,8 +308,11 @@ def _reads_as(text, name, domain, origin):
     def mark(match):
         nonlocal found, tied
         found += 1
-        before = match.string[:match.start()]
-        tied += bool(re.search(r"\b(?:for|at|with|to|in|on|by|from|of)\s+(?:your\s+|the\s+)?[\"'“(]?$", before, re.IGNORECASE)
+        before, after = match.string[:match.start()], match.string[match.end():]
+        # The website speaks for itself when its name comes first, follows "your", or stands before a word such as code.
+        own = (not before.strip(" [(>*\n") or re.search(r"(?<!\w)(?:your|using|the)\s+$", before, re.IGNORECASE)
+               or re.match(r"[\])]*\s*(?:" + "|".join(_BESIDE) + r"|here|will)\b", after, re.IGNORECASE))
+        tied += bool(not own or re.search(r"\b(?:for|at|with|to|in|on|by|from|of)\s+(?:your\s+|the\s+)?[\"'“(]?$", before, re.IGNORECASE)
                      or re.match(r"[לבמ]-?", match[0]))
         return " | "
 
@@ -311,20 +326,23 @@ def _reads_as(text, name, domain, origin):
     if name:
         # In "YOUR WALLET CODE" or "Your Parcel Code Is" a capital letter says nothing about a name.
         spelled = r"[ -]?".join(map(re.escape, name))
-        telling = re.search(r"(?<![\w'’])(?:your|is|code|the|for|use|to|in|not|it)(?![\w'’])", re.sub(spelled, " ", rest, flags=re.IGNORECASE))
+        telling = re.search(r"(?<![\w'’])(?:your|is|code|the|for|use|to|in|not|it)(?![\w'’])", re.sub(spelled, " ", rest, flags=re.IGNORECASE)) or re.search(r"[א-ת]", rest)
 
         def named(match):
             before, after = match.string[:match.start()], match.string[match.end():]
-            first = not before.strip(" [(>*\n") and re.match(r"[\])]?\s*:", after)
+            leads = not before.strip(" [(>*\n")
+            first = leads and re.match(r"[\])]?\s*:", after)
             split = " " in match["name"] or "-" in match["name"]
-            if not first and (match["name"].islower() and "-" not in match["name"] or not telling and not split):
+            if not first and (match["name"].islower() and "-" not in match["name"] or not telling and not split and not leads):
                 return match[0]
             left, right = re.search(r"([^\W\d_]+)[ -]$", before), re.match(r" ([^\W\d_]+)(?:[ -](?:time|step|factor)\b)?", after, re.IGNORECASE)
             if left and left[1][0].isupper() and left[1].lower() not in _BEFORE_NAME:
                 return match[0]  # "Your New Example code" can come from a company called New Example.
             if right and right[1][0].isupper() and right[1].lower() not in _AFTER_NAME and right[0] == " " + right[1]:
                 return match[0]
-            if re.match(r" ?\d{1,3}(?!\d| \d{3}\b)", after):
+            if re.match(r"\W{0,3}" + _COMPANY, after, re.IGNORECASE):
+                return match[0]
+            if re.match(r" ?\d{1,3}(?!\d| \d{3}\b|[ -](?:step|digit|factor)\b)", after, re.IGNORECASE):
                 return match[0]
             return mark(match)
         rest = re.sub(r"(?<![\w-])(?:[לבמ]-?)?(?P<name>" + spelled + r")(?:['’]s)?(?![\w-])", named, rest, flags=re.IGNORECASE)
@@ -332,11 +350,14 @@ def _reads_as(text, name, domain, origin):
         return False
     label = re.match(r"([^:|\n]{1,40}):", rest)
     if label and not _CODE_TEXT.search(label[1]) and (re.search(r"\d", label[1]) or any(
-            word not in _BESIDE | {"important", "urgent", "in", "to"} for word in _words(label[1]))):
+            word not in _BESIDE | {"important", "urgent", "in", "to", "do", "not", "never", "share"} for word in _words(label[1]))):
         return False  # "One: 482913 is your code" comes from One.
     if origin == "site" or found and tied < found:
         return True
     # It only says what the code is for, so a bank could have sent it. Then nothing else may look like a name.
+    if origin == "similar" or prefixed or re.search(r"\b" + _COMPANY, rest, re.IGNORECASE) or re.match(
+            r"\W*\d{1,3}(?!\d|[ -]\d{3}\b|[ -](?:step|digit|factor)\b)", rest, re.IGNORECASE):
+        return False
     odd = re.search(r"(?<=[a-z0-9,] )(?!I\b)[A-Z][a-z]+", rest)
     return bool(found and not foreign and not greeted and _SIGN_IN.search(rest) and not (odd and odd[0].lower() not in _BESIDE))
 
@@ -352,6 +373,7 @@ def website_text_code(sender, body, domain):
         return None
     name = _site_name(domain)
     text = re.sub(r"\n\s*(?=\S*[0-9+/])[A-Za-z0-9+/]{11}\s*$", " ", re.sub(r"^\s*<#>", " ", body))
+    prefixed = bool(_CODE_PREFIX.search(text))
     text = _CODE_PREFIX.sub(lambda match: "" if _shortened(match[1].lower(), name) else match[0], text)
     bound = _BOUND_CODE.findall(text)
     if bound:
@@ -362,11 +384,11 @@ def website_text_code(sender, body, domain):
     if not _CODE_TEXT.search(text) or _OTHER_TEXT.search(_ADVICE.sub(" ", text)):
         return None
     if not bound:
-        origin = _sent_by(sender, name)
-        if origin == "other" or not _reads_as(text, name, domain, origin):
+        origin = _sent_by(sender, name, domain)
+        if origin == "other" or not _reads_as(text, name, domain, origin, prefixed):
             return None
     # The end of a phone number is not a code. Any other second number leaves it open which one is.
-    numbers = {re.sub(r"\D", "", match[0]) for match in _TEXT_NUMBER.finditer(re.sub(r"\bending\s+(?:in|with)?\s*\d+", " ", text))}
+    numbers = {re.sub(r"\D", "", match[0]) for match in _TEXT_NUMBER.finditer(re.sub(r"\bending\s+(?:in|with)?\s*[*x•.]*\d+", " ", text))}
     code = next(iter(numbers)) if len(numbers) == 1 else None
     return code if not bound or code == bound[0][1] else None
 

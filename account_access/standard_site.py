@@ -4,6 +4,7 @@ from hashlib import sha256
 from contextlib import ExitStack
 import re
 
+from .email_codes import leaves_phone
 from .errors import AccessError
 from .models import BrowserAccount, BrowserOperation, CodeSource, Configuration, LoginFactor, LoginForm, origin
 
@@ -184,6 +185,8 @@ def register(store, data):
                     source = _message(data["sender"], data["template"]) if method == "sms" else CodeSource(kind="totp")
                 except ValueError:
                     raise AccessError("DENIED", "invalid_login_message") from None
+                if method == "sms" and not leaves_phone(source.template.replace("{code}", "482913")):
+                    raise AccessError("DENIED", "invalid_login_message")
                 if method == "sms" and any(item.kind == "phone_relay" and item.sender == source.sender
                                            and item.template == source.template for item in config.code_sources.values()):
                     raise AccessError("DENIED", "standard_source_in_use")
