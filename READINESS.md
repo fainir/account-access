@@ -118,8 +118,8 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D88 | Deliver the revised Mac setup | Mac 137 to 138 | verified | [Installed and restarted](qa/automatic-setup-138.md#installed-build-138). PackageKit, signatures, service, both agents, 15 SMS and 45 setup checks passed. Personal enrollment remains in F4/F5. Serves F4/F5/F12. | 2026-12-21 |
 | D89 | Offer new Macs the same build that is installed here | Mac first installer | verified | [The 138 installer](qa/first-install-138.md#notarized-delivery) is signed and accepted by Apple. It matches all 27,576 entries of the signed image. The unsigned and signed packages each passed the [empty-target exercise](qa/first-install-138.md#empty-target-exercise) with eight test sign-ins and a repair. A clean Mac is tracked in F10. Serves F10. | 2026-12-22 |
 | D90 | Use a real account whose login uses both the connected mailbox and Google Authenticator | PyPI connector, native setup | owner | Of the real services in the [catalog](account_access/catalog.py), only [PyPI](docs/device-email-setup.md) uses email codes besides Harel, and only Harel uses SMS. One imported PyPI login can close the live part of F3 and F5. Lemon Squeezy covers F5 alone. A real SMS sign-in needs Harel or a new connector. Serves F3/F4/F5/F12. | |
-| D91 | Sign in to an ordinary public website from a password export without a custom connection | Password import, Mac screens and both agents | building (Claude) | [Two security reviews, the full local run on `1fa551f` and 120 checks in the packaged runtime](qa/website-signin-2026-12-22.md) passed. No real website has been signed in yet. That needs D92 and a website the owner chooses. Best way: bind each password to one address, find fields by meaning, never fill frames, prove the session ([sources](PRODUCT.md#decisions)). Serves F2/F5/F6/F12. | |
-| D92 | Deliver D91 and the live-connection freeze fix to the installed Mac | Mac 138 to 139 | owner | [The 139 update](qa/website-signin-2026-12-22.md#signed-139-update) is signed, accepted by Apple and checked against this Mac. Next: the owner installs it and restarts, then the agent runs the after-restart check with the saved `baseline-138.txt` in `release-139`. Build 138 can stop answering on a page with a live connection. Serves F6/F12. | |
+| D91 | Sign in to an ordinary public website from a password export without a custom connection | Password import, Mac screens and both agents | owner | [Two security reviews, the full local run on `1fa551f` and 120 checks in the packaged runtime](qa/website-signin-2026-12-22.md) passed. [Build 139](qa/website-signin-2026-12-22.md#installed-139) brought it to this Mac. No real website has been signed in yet. Next: the owner imports one from a password export, then an agent signs in. Best way: bind each password to one address, find fields by meaning, never fill frames, prove the session ([sources](PRODUCT.md#decisions)). Serves F2/F5/F6/F12. | |
+| D92 | Deliver D91 and the live-connection freeze fix to the installed Mac | Mac 138 to 139 | verified | [Build 139 is installed](qa/website-signin-2026-12-22.md#installed-139). After the restart every public file and signature matched the signed release, both agents were ready and one live Betterloop check completed. Serves F6/F12. | |
 
 ## Gates
 
@@ -138,9 +138,9 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 
 ## Owner actions
 
-Install [the 139 update](qa/website-signin-2026-12-22.md#signed-139-update): it is open in Installer. It asks for the Mac password and ends with a restart.
+Add one ordinary website (D91): in Account Access open **Import passwords**, choose a password export and tick one website you use.
 
-[Build 138 is installed](qa/automatic-setup-138.md#installed-build-138). The Chrome import, mailbox check and Pixel test pairing are saved. Use existing grants for routine sign-ins. Never repeat setup for a test.
+[Build 139 is installed](qa/website-signin-2026-12-22.md#installed-139). The Chrome import, mailbox check and Pixel test pairing are saved. Use existing grants for routine sign-ins. Never repeat setup for a test.
 
 ## First setup for selected accounts
 
@@ -225,16 +225,14 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 ## Next run
 
-**After the owner installs 139 and the Mac restarts** (D92), from this checkout:
+D92 is complete: the Mac runs [build 139](qa/website-signin-2026-12-22.md#installed-139). Preserve the signed update, baseline, after-restart check and source in `release-139`, next to `release-138` below. No reinstall or repeat approval.
 
-1. Run `.venv/bin/python -B -m scripts.check_signin_upgrade <release-139>/Account-Access-0.8.0-build-139-update-from-138.pkg --target 139 --after` with the three values in `release-139/baseline-138.txt`. `<release-139>` is next to `release-138` below. Read `kern.boottime` and the package's completed postinstall first.
-2. Run the helper with `--wait-ready codex` and `--wait-ready claude`, then one live Betterloop check with the saved session. Do not repeat a submission.
-3. Run the full local CI on the clean head. `1fa551f` passed all 28 stages. The installer step `3a4bd4d` has focused tests and native probes only.
-4. With a website the owner chooses, import its row and let one agent sign in (D91). Then build the 139 installer for new Macs (F10).
+1. After the owner imports a website from a password export, let one agent sign in to it once (D91). Do not repeat a submission.
+2. Then build the 139 installer for new Macs (F10): packager allow-list, counts, first-installer review and its own publisher approval.
 
-D88 and D89 are complete. Preserve the [notarized 138 first installer](qa/first-install-138.md#notarized-delivery) and its source in `release-138/first-install-138` outside the checkout. Preserve the [signed update](qa/automatic-setup-138.md#signed-update-with-the-new-file-check), baseline and source in `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. The Mac runs build 138. The installation follow-up is deleted. No reinstall or repeat approval. Keep PR3 in draft.
+D88 and D89 are complete. Preserve the [notarized 138 first installer](qa/first-install-138.md#notarized-delivery) and its source in `release-138/first-install-138` outside the checkout. Preserve the [signed update](qa/automatic-setup-138.md#signed-update-with-the-new-file-check), baseline and source in `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. The installation follow-up is deleted. No reinstall or repeat approval. Keep PR3 in draft.
 
-F1 is complete. Preserve the original [137 release](qa/first-install-137.md#notarized-delivery). The startup archive now recognizes 136, 137 and 138. No repeated owner request or personal monitoring.
+F1 is complete. Preserve the original [137 release](qa/first-install-137.md#notarized-delivery). The startup archive now recognizes 136 through 139. No repeated owner request or personal monitoring.
 
 1. D77 through D84 are complete. Preserve the [notarized 137 delivery](qa/first-install-137.md#notarized-delivery) and matching source together in `release-137/first-install-137` outside the checkout. F10 requires an authorized clean Mac for actual system registration and repair. Preserve both signed Android packages in `release-137/android-phone-3`. Keep distribution private.
 2. The user wants only initial setup. Use the installed agent with an existing grant. Never open a personal setup screen or request a manual test to fill a coverage gap. Distinguish an active session from a fresh sign-in.
@@ -244,6 +242,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-23 - [Build 139 is installed](qa/website-signin-2026-12-22.md#installed-139). The owner approved the app and installer and installed it. Every public file matched after the restart, and both agents followed one live Betterloop check.
 - 2026-12-22 - [Sign-in to ordinary websites](qa/website-signin-2026-12-22.md) from a password export is built. A first security review rejected it, the second found no remaining way for a page to send a password elsewhere, and all points are fixed. All 28 local stages passed on `1fa551f` with 5,977 tests. [Build 139](qa/website-signin-2026-12-22.md#build-139) is signed and its [update](qa/website-signin-2026-12-22.md#signed-139-update) is accepted by Apple. The installed Mac still runs 138.
 - 2026-12-22 - [The 138 installer for new Macs](qa/first-install-138.md#notarized-delivery) is signed, accepted by Apple and saved with its source. It passed the empty-target exercise before and after signing. The [full local run](qa/first-install-138.md#local-ci) passed all 28 stages on `44cbbc0` after three test setup fixes.
 - 2026-12-22 - [Built the 138 package for new Macs](qa/first-install-138.md) from the installed image. The installed app, service and signatures matched the release again. Both agent launchers completed a live Betterloop check with the saved session. Local tests now run in parallel parts and stop cleanly when interrupted. Free disk moved between 0.2 and 3.3 GB, which stopped the empty-target exercise and [one full local run](qa/first-install-138.md#local-ci).
@@ -253,5 +252,3 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 - 2026-12-21 - [Android update signed](qa/android-upgrade-137.md#signed-update). Both release files passed the independent publisher and content checks. An agent completed a browser sign-in through Android Messaging on the signed emulator build. No further signing action is needed.
 - 2026-12-21 - [Phone upgrade](qa/android-upgrade-137.md) verified with saved source and one pairing. No old APK is needed from the owner. Both agents confirmed one live Betterloop task. [Sixteen fixture sign-ins](qa/android-upgrade-137.md#live-mac-check) and the [signing rehearsal](qa/android-upgrade-137.md#signing-preparation) passed.
 - 2026-12-21 - [Phone restart and installed checks](qa/phone-restart-137.md) passed with test accounts. The prior Mac support directory identifier changed. Independent verification matched every public entry against the signed 137 image. No personal setup was repeated.
-- 2026-12-21 - [All 26 local stages passed](qa/agent-startup-137.md#full-local-release-checks). Both updated agents confirmed one live Betterloop session. [One setup and eight fresh test logins](qa/agent-startup-137.md#one-setup-and-eight-fresh-sign-ins) passed after a controlled delay of nearly 20 minutes. Real MFA and clean system registration remain open.
-- 2026-12-21 - [Verified the saved delivery](qa/first-install-137.md#verification-from-the-delivery-folder) and both extractions. After a slow restart, the agents confirmed one Betterloop session. [Fixed and installed the startup wait](qa/agent-startup-137.md#slow-browser-recovery) without changing the signed application.

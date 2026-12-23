@@ -115,13 +115,30 @@ outside the checkout. Do not sign or submit this update again. The installer for
 Macs waits until 139 has signed in to a real website on this Mac, so a fix found there
 does not need a second approval.
 
-Still open: the installation, the checks after its restart and a first real website.
+## Installed 139
+
+The owner installed the update on December 23. The package script finished at 11:09:19
+with `"checkpoint":"complete"` and the Mac started again at 11:11:18.
+
+| Check after the restart | Result |
+| --- | --- |
+| Installed build, every public file and signature against the signed release | 139, matched |
+| Support folder and app link identity | same as before the update |
+| Background service | expected program running |
+| Codex and Claude Code helper | both `READY` |
+| Live Betterloop check with the saved session, task `983df8bf666b3331e6103d5373404601` | completed, started by one agent copy and followed by the other |
+| App | opens on 139; three saved passwords and the checked mailbox are still there; **Add a website** is shown |
+
+The live check reused a saved session, so it does not show a fresh sign-in. No password
+was entered and no account was changed.
+
+Still open: a first real website with the new sign-in.
 
 ## Defect found in build 138
 
 A page that opens a live connection can freeze the shared browser worker in the
-installed build. The cause is fixed in [browser.py](../account_access/browser.py) with a
-regression test. It reaches the Mac with the next build.
+build 138. The cause is fixed in [browser.py](../account_access/browser.py) with a
+regression test. Build 139 brought the fix to this Mac.
 
 ## Not covered
 
