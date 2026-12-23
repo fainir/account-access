@@ -1,0 +1,37 @@
+# One phone pairing for the text message codes of every website (D96)
+
+Source only. Not in build 140. It needs a new Mac build and version 4 of the phone app.
+
+## What it does
+
+- One pairing serves every website the owner added, and any exact message the owner approved.
+- The phone sends only messages that look like a sign-in code. The Mac uses one only while a sign-in waits and only if it names that website.
+- Every other word must be ordinary sign-in wording. A word that could be another company's name means no.
+- The pairing counts as connected only after the phone itself answered. Stop ends it for every website, also for a sign-in that already waits.
+
+## Checks on 23 December 2026
+
+| Check | Result |
+|---|---|
+| `tests/test_website_phone.py` | 168 passed |
+| 18 related test files (phone recovery, SMS, Harel, factors, codes, owner state, website rules, journeys) | 398 passed |
+| Whole suite, on the copy before the last fixes to the message rule, certificate check and phone status | 6,169 passed, 27 failed |
+| The 27 failures | 25 fail the same way without this work when tests use that temporary folder. 2 need the project history and committed code. In the default folder the 25 pass, and with the history one of the 2 passes. The other needs a commit |
+| Phone app and its checks | compile |
+| Message rules on Java | 39 passed. The Python tests also read the Java patterns and compare both |
+| Mac app screens | 77 passed. The phone card was viewed in its normal and "another network" states |
+| Native owner gateway, final code | 97 checks passed |
+| Independent review | three rounds. Every critical and high finding was fixed and has a test. No fourth round has looked at the last fixes |
+
+## Known limits
+
+- A bank that texts only "your verification code for" the waiting website, without naming itself, cannot be told apart.
+- Unusual wording and most languages other than English and Hebrew supply nothing unless the sender is the website's name. The owner can then approve the exact message or type the code in the phone app.
+- The pairing holds the Mac's network address. On another network the Mac says so, and the owner returns or pairs again.
+- While the Mac is on another network, a waiting request opens the login page again about every four minutes. It types no password.
+
+## Not tested
+
+- Any emulator or physical phone. Only a phone can prove Android 15 device confirmation, that Android shows the full code to the app, sender names, delivery while locked, and that version 3 refuses the new QR.
+- A real website and a real text message.
+- The full local CI on the final code.

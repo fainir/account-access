@@ -131,6 +131,10 @@ class Codes:
         if (window.get("source_enrollment") != current
                 or window.get("source_generation") != self.store.get("source-generation:" + source_id)):
             raise AccessError("DENIED", "verification_source_enrollment_changed")
+        if "phone" in window:
+            from .phone import authority
+            if window["phone"] != authority(self.store, source_id):  # Stopped or paired again since this sign-in began.
+                raise AccessError("DENIED", "verification_source_enrollment_changed", "sms")
         if account:
             # Gmail message reads already own this OAuth account lock. Other
             # callers wait for an ordinary refresh before checking its flags;
@@ -335,8 +339,9 @@ class Codes:
             with self.store.lock("account:" + source.account):
                 window["gmail_baseline"] = self.gmail_ids(source, started, self.gmail_reader(source, config))
         if source.kind == "phone_relay":
-            pair = self.store.get("phone-pair:" + source_id) or {}
-            if credentials.get("enabled") is not True or not pair.get("token"):
+            from .phone import authority
+            window["phone"] = authority(self.store, source_id)
+            if credentials.get("enabled") is not True or window["phone"] is None:
                 raise AccessError("NEEDS_USER", "phone_not_paired", "sms")
             # The local demonstration provider can deliver straight to the
             # broker. Every real account still requires its paired listener.
@@ -469,12 +474,14 @@ class Codes:
 
     @classmethod
     def purpose_binding(cls, config, source, source_id, account_id):
-        """A special mail source works only for the one account it was made for."""
+        """A special mail or phone source works only for the one account it was made for."""
         if source.message_purpose != "website-login-code":
             return cls.device_binding(config, source_id, account_id)
         account = config.accounts.get(account_id)
         return (getattr(account, "login_challenge", None) == "website-v1"
-                and account.login and (factor := account.login.factor("email")) and factor.code_source == source_id)
+                and account.login
+                and (factor := account.login.factor("sms" if source.kind == "phone_relay" else "email"))
+                and factor.code_source == source_id)
 
     @staticmethod
     def email_value(raw, source, started, pypi_user):

@@ -219,6 +219,10 @@ enum GatewayChecks {
             && websiteRoute("owner/website/mailbox", ["mailbox": NSNull(), "consent": true])?.requiresSetup == false
             && [["mailbox": "other", "consent": true], ["mailbox": NSNull(), "consent": 1], ["mailbox": NSNull()],
                 everyWebsite.merging(["sender": "example.org"]) { _, new in new }].allSatisfy { websiteRoute("owner/website/mailbox", $0) == nil }
+        result["stopping_the_phone_for_every_website_only_reduces_access"] =
+            websiteRoute("owner/website/phone", ["stop": true, "consent": true])?.requiresSetup == false
+            && [["stop": false, "consent": true], ["stop": 1, "consent": true], ["stop": true], ["consent": true],
+                ["stop": true, "consent": true, "account": site]].allSatisfy { websiteRoute("owner/website/phone", $0) == nil }
         result["website_removal_only_reduces_access"] = websiteRoute("owner/website/remove", removal)?.requiresSetup == false
         result["website_setup_requires_owner_authorization"] = [
             ("owner/website", address), ("owner/website/method", textMethod), ("owner/website/method", mailMethod),

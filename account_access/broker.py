@@ -299,6 +299,10 @@ class Broker:
                 from .website import connect_chosen_mailbox
                 if connect_chosen_mailbox(self.store, account):
                     return {"status": "RETRYABLE", "reason": "website_mailbox_connected", "account": account}
+            if exc.reason == "browser_sms_required" and account.startswith("website-"):
+                from .website import connect_phone
+                if connect_phone(self.store, account):
+                    return {"status": "RETRYABLE", "reason": "website_phone_connected", "account": account}
             return result
         except Exception:
             self.store.audit(principal, account, operation, "operation_failed", "internal_error")

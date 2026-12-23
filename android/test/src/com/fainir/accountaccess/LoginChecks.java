@@ -53,7 +53,7 @@ public final class LoginChecks extends Instrumentation {
      // then assert that it is still a masked EditText before entering a code.
      CharSequence hint=node.getHintText();
      if(owned&&"Account Access login code input".equals(description)
-        && hint!=null&&"Six-digit login code".contentEquals(hint))return node;
+        && hint!=null&&"Login code".contentEquals(hint))return node;
      // Password-node labels can be redacted. Match the sole owned masked
      // numeric input; the pairing input is text, and other apps are excluded.
      if(owned&&"Account Access login code input".equals(description)
@@ -97,6 +97,8 @@ public final class LoginChecks extends Instrumentation {
   Bundle result=new Bundle();
   try{
    LoginDeliveryChecks.run();
+   SignInMessageChecks.run();
+   EveryWebsitePairingChecks.run();
    Context context=getTargetContext();
    String path=args.getString("pairing_file");
    java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();

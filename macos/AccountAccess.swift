@@ -191,6 +191,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var websiteMethodForm: WebsiteMethodForm?
     var websiteMailboxes: [[String: Any]] = []
     var websiteMailbox: String?
+    var websitePhone: [String: Any] = [:]
     var mailboxes: [[String: Any]] = []
     var harelEmailSetup: [String: Any] = [:]
     var harelSmsSetup: [String: Any] = [:]
@@ -1316,9 +1317,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         standardSiteAvailable = state["standard_site_available"] as? Bool == true
         websiteMailboxes = state["website_mailboxes"] as? [[String: Any]] ?? []
         websiteMailbox = state["website_mailbox"] as? String
+        websitePhone = state["website_phone"] as? [String: Any] ?? [:]
         accounts = state["accounts"] as? [[String: Any]] ?? []
         sources = (state["code_sources"] as? [[String: Any]] ?? []).filter {
             $0["message_purpose"] as? String != "pypi-device-confirmation"
+                // The one pairing for every website serves these. They have no pairing of their own to show.
+                && !($0["kind"] as? String == "phone_relay" && $0["message_purpose"] as? String == "website-login-code")
                 && $0["id"] as? String != "android-connection-test"
                 && hasRequiredStandardLogin($0)
         }
@@ -2593,7 +2597,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         case "verification_code_rejected":
             return "The website did not accept the code." + saved
         case "login_code_not_received":
-            return "No matching sign-in code arrived in time. Check the sender details for this website." + saved
+            return "No matching sign-in code arrived in time. If the website sent one, check its verification method below." + saved
         default:
             return verificationMessage(stop)
         }
@@ -2690,7 +2694,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let sender = websiteField("Sender name or number", "Exact SMS sender")
         let templateTitle = label("Exact message with {code} in place of the digits. Never enter a real code.", 15)
         let template = websiteField("Your Example sign-in code is {code}", "Exact message with {code}")
-        let pairing = label("Account Access Phone supports one active pairing. Pairing this website replaces the previous pairing on the phone.", 14, .secondaryLabelColor)
+        let pairing = label(websitePhoneConnected ? "Your paired phone also reads this message. You do not need to pair it again."
+            : "After you save, pair your phone once. That pairing works for all your websites.", 14, .secondaryLabelColor)
         let mailboxTitle = label("Checked mailbox", 15)
         let mailbox = NSPopUpButton()
         mailbox.setAccessibilityLabel("Checked mailbox")
@@ -2726,7 +2731,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let method = form.selected
         changeWebsite("owner/website/method", form.body, confirmed: method == "email" ? "CONNECTED" : "SAVED") {
             if method == "totp" { self.showAuthenticatorImport() }
-            else if method == "sms" && !self.approvedPhoneSources.isEmpty { self.showApprovedPhoneSources() }
+            else if method == "sms" && !self.websitePhoneConnected { self.pairPhoneSource("website-phone") }
             else { self.showWebsite(account, notice: "Verification saved. Ask your AI to sign in again.") }
         }
     }
@@ -3041,7 +3046,10 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             Self.isAddedWebsite(account) && Self.signsInOnRequest(known[account] ?? [:]) && !issues.contains { $0.0 == account }
         }
         let together = websites.count > Self.websiteCards ? Set(websites) : []
-        if !verification && imported.contains(where: Self.isAddedWebsite) && websiteMailbox == nil { showWebsiteMailbox() }
+        if !verification && imported.contains(where: Self.isAddedWebsite) {
+            if websiteMailbox == nil { showWebsiteMailbox() }
+            if !websitePhoneConnected { showWebsitePhone() }
+        }
         if !together.isEmpty {
             card("\(together.count) websites", "Your AI can sign in to these when you ask. No further import is needed. If a website asks for a code, connect that method when it does.",
                  status: "Sign in on request")
@@ -3623,6 +3631,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             }
         }
         if !websiteMailboxes.isEmpty { showWebsiteMailbox() }
+        showWebsitePhone()
         action("Connect Gmail or email", #selector(showEmailSetup))
         let canPair = !approvedPhoneSources.isEmpty
         if canPair || androidConnectionTest["available"] as? Bool == true {
@@ -5328,6 +5337,41 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         if websiteMailboxes.isEmpty {
             panel.addArrangedSubview(NSButton(title: "Connect Gmail or email", target: self, action: #selector(showEmailSetup)))
         }
+    }
+
+    var websitePhoneConnected: Bool { websitePhone["connected"] as? Bool == true }
+
+    // One pairing covers the text message codes of every added website. The Mac still decides which message fits.
+    func showWebsitePhone() {
+        guard accounts.contains(where: { Self.isAddedWebsite($0["account"] as? String) }) else { return }
+        let title = "Text message codes for your websites"
+        let privacy = "Your Android phone sends only messages that look like a sign-in code, straight to this Mac. This Mac uses one only while a sign-in waits and only if the message names that website. It keeps no other message."
+        if websitePhoneConnected {
+            let ends = (websitePhone["expires"] as? Double).map(Date.init(timeIntervalSince1970:))
+            let renew = ends.map { $0.timeIntervalSinceNow < 60 * 86400
+                ? " Pair your phone again before " + DateFormatter.localizedString(from: $0, dateStyle: .long, timeStyle: .none) + "." : "" } ?? ""
+            let away = websitePhone["away"] as? Bool == true
+            let panel = card(title, "When a website texts a sign-in code, Account Access uses your paired phone. " + privacy + renew
+                             + (away ? " Your phone was paired on another network. Return to that Wi-Fi, or pair your phone again here." : ""),
+                             status: away ? "Waiting for your usual Wi-Fi" : "On for all your websites", good: !away)
+            panel.addArrangedSubview(NSButton(title: "Pair my phone again", target: self, action: #selector(pairWebsitePhone(_:))))
+            panel.addArrangedSubview(NSButton(title: "Stop using this phone", target: self, action: #selector(stopWebsitePhone(_:))))
+            return
+        }
+        let prepared = websitePhone["prepared"] as? Bool == true
+        let panel = card(title, "Set this up once for all your websites. " + privacy + (prepared ? " Your phone has not answered yet. Open Account Access Phone, or show the code again." : ""),
+                         status: prepared ? "Waiting for your phone" : "One-time setup", good: false)
+        panel.addArrangedSubview(NSButton(title: prepared ? "Show the pairing code again" : "Connect my Android phone", target: self, action: #selector(pairWebsitePhone(_:))))
+    }
+
+    @objc func pairWebsitePhone(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack) else { return }
+        pairPhoneSource("website-phone")
+    }
+
+    @objc func stopWebsitePhone(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack) else { return }
+        changeWebsite("owner/website/phone", ["stop": true, "consent": true], confirmed: "DISCONNECTED") { self.showFactors() }
     }
 
     @objc func chooseWebsiteMailbox(_ sender: NSButton) {

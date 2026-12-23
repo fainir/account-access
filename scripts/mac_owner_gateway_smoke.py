@@ -56,6 +56,7 @@ NATIVE_CHECKS = {
     "saved_login_export_requires_owner_authorization", "saved_login_forget_is_explicit_restricted_action",
     "standard_site_requires_owner_setup", "standard_site_rejects_extra_authority_and_unsafe_origins",
     "website_setup_requires_owner_authorization", "website_removal_only_reduces_access",
+    "stopping_the_phone_for_every_website_only_reduces_access",
     "one_import_takes_thousands_of_websites_with_owner_authorization",
     "one_mailbox_for_every_website_needs_owner_authorization_and_can_be_stopped_without_it",
     "website_setup_rejects_unsafe_addresses_and_extra_authority",

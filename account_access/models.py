@@ -251,9 +251,9 @@ class CodeSource(StrictModel):
     @model_validator(mode="after")
     def requirements(self):
         if self.message_purpose == "website-login-code":
-            from .website import mail_source
-            if not mail_source(self):
-                raise ValueError("Website login mail requires one approved sender domain and mailbox")
+            from .website import mail_source, phone_source
+            if not mail_source(self) and not phone_source(self):
+                raise ValueError("Website login codes require one approved website and mailbox or phone")
             return self
         if self.message_purpose:
             if (self.kind not in {"gmail", "imap"} or self.sender != "noreply@pypi.org"
@@ -348,10 +348,11 @@ class Configuration(StrictModel):
                     kinds = {"totp": {"totp"}, "email": {"imap", "gmail"},
                              "sms": {"twilio", "mac_messages", "phone_relay", "google_messages"}}
                     for kind, factor in account.login.factors.items():
-                        purpose = ("website-login-code" if account.login_challenge == "website-v1" and kind == "email"
-                                   else None)
+                        purposes = {None}
+                        if account.login_challenge == "website-v1" and kind != "totp":
+                            purposes = {"website-login-code"} | ({None} if kind == "sms" else set())
                         if (self.code_sources[factor.code_source].kind not in kinds[kind]
-                                or self.code_sources[factor.code_source].message_purpose != purpose):
+                                or self.code_sources[factor.code_source].message_purpose not in purposes):
                             raise ValueError("Verification method and source kind must match")
                     for choice in account.login.choices:
                         factor = account.login.factor(choice.kind)

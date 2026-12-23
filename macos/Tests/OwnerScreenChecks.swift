@@ -149,7 +149,8 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
                 if !omitNewWebsite { state["catalog"] = [["id": id, "standard_site": true, "website": true, "label": "Fixture website"]] }
             } else {
                 if route == "owner/website/mailbox" { state["website_mailbox"] = input["mailbox"] as? String ?? NSNull() }
-                status = route == "owner/website/mailbox" ? (input["mailbox"] is String ? "CONNECTED" : "DISCONNECTED")
+                if route == "owner/website/phone" { state["website_phone"] = ["prepared": false, "connected": false] }
+                status = route == "owner/website/phone" ? "DISCONNECTED" : route == "owner/website/mailbox" ? (input["mailbox"] is String ? "CONNECTED" : "DISCONNECTED")
                     : route == "owner/website/remove" ? "REMOVED" : route == "owner/website/address" ? "APPROVED" : input["method"] as? String == "email" ? "CONNECTED" : "SAVED"
                 state["catalog"] = (state["catalog"] as? [[String: Any]] ?? []).map { $0.filter { $0.key != "address_to_review" } }
                 state["accounts"] = (state["accounts"] as? [[String: Any]] ?? []).map { $0.merging(["challenges": [[String: Any]]()]) { _, new in new } }
@@ -661,6 +662,24 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         buttons().first { $0.title == "Stop using this mailbox" }!.performClick(nil)
         awaitResponse()
         precondition(channel.websiteRequests[mailboxRequests + 1]["mailbox"] is NSNull && owner.websiteMailbox == nil)
+        precondition(buttons().contains { $0.title == "Connect my Android phone" } && !buttons().contains { $0.title == "Stop using this phone" })
+        channel.state["website_phone"] = ["prepared": true, "connected": false]
+        owner.accept(channel.state)
+        owner.showFactors()
+        precondition(labels().contains("Waiting for your phone") && buttons().contains { $0.title == "Show the pairing code again" })
+        for (days, away) in [(700.0, true), (20.0, false), (700.0, false)] {
+            channel.state["website_phone"] = ["prepared": true, "connected": true, "away": away, "expires": Date().timeIntervalSince1970 + days * 86400]
+            owner.accept(channel.state)
+            owner.showFactors()
+            precondition(labels().contains("On for all your websites") == !away && labels().contains("Waiting for your usual Wi-Fi") == away)
+            precondition(labels().contains { $0.contains("Pair your phone again before") } == (days < 60))
+        }
+        let phoneRequests = channel.websiteRequests.count
+        buttons().first { $0.title == "Stop using this phone" }!.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteRequests.count == phoneRequests + 1 && channel.websiteRequests[phoneRequests].count == 2
+            && channel.websiteRequests[phoneRequests]["stop"] as? Bool == true && channel.websiteRequests[phoneRequests]["consent"] as? Bool == true)
+        precondition(!owner.websitePhoneConnected && labels().contains("One-time setup"))
         let start = channel.websiteRequests.count
         reset("website_address_not_approved", "login", address: true)
         owner.ready()
@@ -771,6 +790,11 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         if mode == "website-list" {
             owner.accept(manyWebsites(686, stopped: 2))
             owner.ready()
+        } else if mode == "website-phone" {
+            owner.websiteMailbox = owner.websiteMailboxes[0]["id"] as? String
+            owner.websitePhone = ["prepared": true, "connected": true, "away": ProcessInfo.processInfo.environment["ACCOUNT_ACCESS_QA_AWAY"] == "1",
+                                  "expires": Date().timeIntervalSince1970 + 700 * 86400]
+            owner.showFactors()
         } else if mode == "website-mailbox" {
             owner.showFactors()
         } else if mode == "website-import-all" {

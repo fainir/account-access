@@ -99,7 +99,8 @@ def missing_factor(store, spec):
                 if credential.get("enabled") is not True or choice_ended(store, credential):
                     return "mailbox_not_connected"
             elif kind == "sms":
-                if credential.get("enabled") is not True or not (store.get("phone-pair:" + key) or {}).get("token"):
+                from .phone import paired
+                if credential.get("enabled") is not True or not paired(store, key):
                     return "phone_not_paired"
             elif not credential.get("seed") or credential.get("enabled") is False:
                 return "authenticator_not_enrolled"
@@ -189,4 +190,7 @@ def register(store, data):
                 config.code_sources[key] = source
         config.accounts[handle] = profile
         store.configure(Configuration.model_validate(config.model_dump()))
+    if method == "sms":
+        from .phone import serve_approved
+        serve_approved(store)
     return {"status": "ADDED", "account": handle}
