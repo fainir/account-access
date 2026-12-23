@@ -314,6 +314,22 @@ agent journeys. All used temporary accounts.
 The package, helper, baseline, plan and source are in the `release-140` delivery folder
 outside the checkout. Do not sign or submit this update again.
 
+## Installed 140
+
+The owner installed the update on December 23. The package script finished at 19:56:16
+with `"checkpoint":"complete"` and the Mac started again at 19:57:45.
+
+| Check after the restart | Result |
+| --- | --- |
+| Installed build, every public file and signature against the signed release | 140, matched |
+| Support folder and app link identity | same as before the update |
+| Background service | expected program running |
+
+The service needed a second start. Other programs kept the Mac at a load above 300, and
+the first start gave up at 20:13:18 in the phase `broker_domain`: it gives macOS 15
+seconds to answer one question. macOS then started the service again by itself. This code
+is the same in 139, so the update did not cause it.
+
 ## Not covered
 
 No real account was used with this engine. A real Gmail code, SMS code and
