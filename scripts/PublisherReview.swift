@@ -70,6 +70,17 @@ case ["--app-139"]:
     """
     action = "Sign Build 139"
     response = "APPROVED_ACCOUNT_ACCESS_139"
+case ["--app-140"]:
+    review.messageText = "Sign Account Access build 140?"
+    review.informativeText = """
+    Sign the Mac app and its background helper with your existing Developer ID for team WBULD6N4NQ.
+
+    This build imports every website of a password export in one step, can use one mailbox for their emailed codes, and can remove a website completely. The checks used test websites and temporary accounts. Your own websites still need their first sign-in.
+
+    Signing costs $0. This step leaves your installed app and accounts unchanged. It does not submit an installer to Apple or publish anything.
+    """
+    action = "Sign Build 140"
+    response = "APPROVED_ACCOUNT_ACCESS_140"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """

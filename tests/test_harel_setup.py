@@ -24,7 +24,7 @@ def attempt_id(created=None):
 
 
 def wait(setup, ident, states):
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 60  # A busy Mac is slow. The expected state stays exact.
     while time.monotonic() < deadline:
         result = setup.check(ident)
         if result["status"] in states:

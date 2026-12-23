@@ -268,6 +268,10 @@ no longer needs free disk space.
 | Mac app screens | 77 passed, with 700 websites |
 | Owner gateway, compiled and run | 96 passed |
 
+| Full local check of `796ebc8` | Every build and native stage passed. About 6,040 tests passed and 7 ran out of time on a busy Mac |
+| Those 7 tests, run by themselves | 7 passed. Their waits are longer now |
+| Dry run of the update from 139 | Accepted. 23 program files change |
+
 Real mail, a real website sign-in and the packaged update are separate checks and still open.
 
 This work found one more gap. When the owner connected what a sign-in waited for, the
