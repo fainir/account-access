@@ -353,7 +353,7 @@ is the same in 139, so the update did not cause it.
 
 ## Build 141
 
-Signed and accepted by Apple on December 24. Not installed yet. It replaces the three service
+Signed, accepted by Apple and [installed](#installed-141) on December 24. It replaces the three service
 programs together with the app, so the installed service will know the website actions that
 140 refuses.
 
@@ -390,6 +390,28 @@ programs together with the app, so the installed service will know the website a
   "not permitted" for a helper that is just shutting down, and the app took that for a failed
   clean-up. With real processes 72 of 135 good commands were refused before the fix and none of
   144 after it.
+
+## Installed 141
+
+The owner installed the update on December 24. The package script finished at 12:15:35 with
+`"checkpoint":"complete"` and the Mac started again at 12:17:51.
+
+| Check after the restart | Result |
+| --- | --- |
+| Installed build, every public file and signature against the signed release | 141, matched |
+| Support folder and app link identity | same as before the update |
+| Background service | expected program, still on its first start, at a load of up to 890 |
+| Codex and Claude Code | both `READY` at 12:26 |
+| Accounts screen | saved accounts and both AI tools shown |
+| **Remove this website**, on the leftover entry that 140 refused | accepted. The entry is gone from the app and from both agents |
+| **Verification** | offers the connected mailbox for every website |
+| Live Betterloop sign-in | `COMPLETED`, one task started by one agent and followed by the other |
+
+The app was opened before the worker was up and said that the protected app did not respond.
+**Try again** worked as soon as the agents were ready, about 8 minutes after the restart.
+
+Still to do on 141: one import of the whole export, the mailbox choice itself, the phone and
+the first sign-in to an ordinary website.
 
 ## Not covered
 
