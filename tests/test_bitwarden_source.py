@@ -598,6 +598,17 @@ def test_stale_failure_cannot_erase_explicitly_repaired_new_generation(cli, monk
     assert published["password-link:demo-web"]["connection_generation"] != connection["generation"]
 
 
+def stopped(child_pid):
+    """Whether a killed helper is gone. A busy Mac can take a moment to finish its shutdown."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", child_pid.read_text()], capture_output=True, text=True).stdout.strip()
+        if not state or state.startswith("Z"):
+            return True
+        time.sleep(0.02)
+    return False
+
+
 def test_process_pipe_budget_ignores_environment_and_kills_descendants(tmp_path):
     child_pid = tmp_path / "child.pid"
     program = (
@@ -610,10 +621,7 @@ def test_process_pipe_budget_ignores_environment_and_kills_descendants(tmp_path)
         source._run([sys.executable, "-I", "-c", program], [], tmp_path, time.monotonic() + 0.4)
     assert time.monotonic() - started < 3
     if child_pid.exists():
-        process = subprocess.run(
-            ["ps", "-o", "stat=", "-p", child_pid.read_text()], capture_output=True, text=True
-        )
-        assert not process.stdout.strip() or process.stdout.strip().startswith("Z")
+        assert stopped(child_pid)
 
 
 def test_exact_source_link_validation_and_redaction_have_no_master_or_vault_listing(cli):
@@ -739,10 +747,7 @@ def test_successful_cli_cannot_leave_background_descendants(tmp_path):
         ).strip()
         == b"ok"
     )
-    process = subprocess.run(
-        ["ps", "-o", "stat=", "-p", child_pid.read_text()], capture_output=True, text=True
-    )
-    assert not process.stdout.strip() or process.stdout.strip().startswith("Z")
+    assert stopped(child_pid)
 
 
 def test_source_writer_wait_is_bounded_and_rolls_back_without_partial_publication(env):

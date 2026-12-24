@@ -47,8 +47,8 @@ class BrowserHealth:
         # wait returns, including when another process already killed the group.
         try:
             os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        except (ProcessLookupError, PermissionError):
+            pass  # macOS denies this for a group that is already shutting down. The wait below decides.
         try:
             process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:

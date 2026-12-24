@@ -32,11 +32,12 @@ def test_health_requires_actual_offline_execution_without_inheriting_secrets(mon
     assert kwargs['stdout'] == kwargs['stderr'] == kwargs['stdin'] == subprocess.DEVNULL
 
 
-def test_hanging_browser_group_is_killed_and_reaped_without_retaining_output(monkeypatch):
+@pytest.mark.parametrize('answer', [None, ProcessLookupError, PermissionError])
+def test_hanging_browser_group_is_killed_and_reaped_without_retaining_output(monkeypatch, answer):
     child = Mock(pid=12345)
     child.wait.side_effect = [subprocess.TimeoutExpired('private exception text', 20), -9]
     monkeypatch.setattr(subprocess, 'Popen', Mock(return_value=child))
-    kill = Mock()
+    kill = Mock(side_effect=answer)
     monkeypatch.setattr(os, 'killpg', kill)
     clock = iter([0, 0, 20])
     monkeypatch.setattr(browser_health, 'monotonic', lambda: next(clock))

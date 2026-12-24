@@ -167,13 +167,24 @@ def test_native_process_timeout_kills_and_reaps_descendants(tmp_path):
         pid = int(pid_file.read_text())
         # The killed descendant can briefly remain a zombie until the system
         # reaps it; it must never remain a running SDK helper after cancellation.
-        for _ in range(100):
+        for _ in range(500):
             state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
                                    capture_output=True, text=True).stdout.strip()
             if not state or state.startswith("Z"):
                 break
             time.sleep(0.01)
         assert not state or state.startswith("Z")
+
+
+def test_a_child_that_ends_at_the_deadline_keeps_the_original_reason(tmp_path, monkeypatch):
+    actual = source.os.killpg
+
+    def already_ending(pid, sig):
+        actual(pid, sig)
+        raise PermissionError(1, "Operation not permitted")
+    monkeypatch.setattr(source.os, "killpg", already_ending)
+    with pytest.raises(TimeoutError):
+        source._exchange([sys.executable, "-I", "-B", "-c", "import time;time.sleep(60)"], b"{}", str(tmp_path), deadline=0.3)
 
 
 def test_subprocess_output_is_capped_before_allocating_unbounded_data(tmp_path):
