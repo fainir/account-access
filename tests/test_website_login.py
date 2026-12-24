@@ -1,14 +1,17 @@
 """Owner-added websites: ordinary sign-ins work, and a password stays where it was approved."""
 
 import json
+import threading
 import time
 
+import httpx2 as httpx
 import pytest
 
 from account_access import authenticator_import, browser_diagnostics, password_import, phone, website as sites, website_login
 from account_access.broker import Broker
 from account_access.demo import DEMO_PASSWORD
 from account_access.models import Configuration
+from account_access.owner import make_owner_server
 from account_access.storage import Store, load_key
 from test_authenticator_import import uri
 from websites import USER, website
@@ -140,6 +143,50 @@ def test_a_sign_in_cut_off_after_typing_is_never_repeated_by_itself(broker):
         broker.store.resolve_login(account)  # The owner reviewed it.
         assert sign_in(broker, account, again=True)["status"] == "COMPLETED"
         assert not broker.store.get(website_login.IN_DOUBT + account)
+
+
+def owner_check(broker, account, **body):
+    """The owner checks a website in the app. Also says what the app shows for it afterwards."""
+    broker.store.put("login-attempt:" + account, 0)
+    server, token = make_owner_server(broker, guided=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        with httpx.Client(base_url=base, trust_env=False, timeout=30,
+                          headers={"Authorization": "Bearer " + token, "Origin": base}) as client:
+            ident = client.post("/owner/verify", json={"account": account, **body}).json()["id"]
+            for bad in (True, "", ["x"], [1], ["0" * 32] * 21):
+                assert client.post("/owner/verify", json={"account": account, "reviewed": bad}).status_code == 400
+            deadline = time.monotonic() + 60
+            while (job := client.get("/owner/state").json()["connection_jobs"][ident])["status"] == "RUNNING":
+                assert time.monotonic() < deadline
+                time.sleep(0.1)
+            shown, = [item for item in client.get("/owner/state").json()["accounts"] if item["account"] == account]
+            return job, shown
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_owner_can_try_a_stopped_website_again(broker):
+    with website(method="totp") as site:
+        account = add(broker, site)
+        first = stopped(broker, account, "browser_totp_required")["challenge"]
+        assert site.logins == 1
+        # A check without the stop that its owner saw types nothing and keeps the reason.
+        job, shown = owner_check(broker, account)
+        assert job["reason"] == "browser_totp_required" and site.logins == 1, job
+        assert [item["id"] for item in shown["challenges"]] == [first["id"]]
+        # One press is one more try. Its own result replaces the stop the owner reviewed.
+        job, shown = owner_check(broker, account, reviewed=[first["id"]])
+        assert (job["status"], job["reason"]) == ("NEEDS_USER", "browser_totp_required") and site.logins == 2, job
+        second, = shown["challenges"]
+        assert second["id"] != first["id"] and second["diagnostics"]["markers"]["totp"]
+        # An old screen approves nothing newer, and no other request gets a try of its own.
+        job, shown = owner_check(broker, account, reviewed=[first["id"]])
+        assert job["reason"] == "browser_totp_required" and site.logins == 2, job
+        assert [item["id"] for item in shown["challenges"]] == [second["id"]]
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 2
 
 
 def test_live_connections_do_not_delay_or_freeze_a_sign_in(broker):

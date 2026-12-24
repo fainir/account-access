@@ -110,6 +110,22 @@ class Broker:
             result["challenge"] = self.challenge_view(saved)
         return result
 
+    def after_stop(self, exc, account, operation, fingerprint, attention):
+        """Keep why a sign-in stopped. A website goes on by itself with the mailbox or phone its owner connected."""
+        result = self.error(exc, account, challenge=exc.status != "DENIED")
+        if exc.status == "NEEDS_USER" and attention and result.get("challenge"):
+            from .browser_diagnostics import remember
+            remember(self.store, account, operation, fingerprint, result["challenge"], attention)
+        if exc.reason in {"browser_email_required", "mailbox_not_connected"} and account.startswith("website-"):
+            from .website import connect_chosen_mailbox
+            if connect_chosen_mailbox(self.store, account):
+                return {"status": "RETRYABLE", "reason": "website_mailbox_connected", "account": account}
+        if exc.reason == "browser_sms_required" and account.startswith("website-"):
+            from .website import connect_phone
+            if connect_phone(self.store, account):
+                return {"status": "RETRYABLE", "reason": "website_phone_connected", "account": account}
+        return result
+
     def _granted(self, db, principal, config, account):
         grants = {row["operation"]: row for row in db.execute(
             "SELECT operation,expires,fingerprint FROM grants WHERE principal=? AND account=? "
@@ -292,19 +308,7 @@ class Broker:
                         "data": redact(data, secrets_seen), "untrusted_data": True}
         except AccessError as exc:
             self.store.audit(principal, account, operation, "operation_blocked", exc.reason)
-            result = self.error(exc, account, challenge=exc.status != "DENIED")
-            if exc.status == "NEEDS_USER" and attention and result.get("challenge"):
-                from .browser_diagnostics import remember
-                remember(self.store, account, operation, diagnostic_fingerprint, result["challenge"], attention)
-            if exc.reason in {"browser_email_required", "mailbox_not_connected"} and account.startswith("website-"):
-                from .website import connect_chosen_mailbox
-                if connect_chosen_mailbox(self.store, account):
-                    return {"status": "RETRYABLE", "reason": "website_mailbox_connected", "account": account}
-            if exc.reason == "browser_sms_required" and account.startswith("website-"):
-                from .website import connect_phone
-                if connect_phone(self.store, account):
-                    return {"status": "RETRYABLE", "reason": "website_phone_connected", "account": account}
-            return result
+            return self.after_stop(exc, account, operation, diagnostic_fingerprint, attention)
         except Exception:
             self.store.audit(principal, account, operation, "operation_failed", "internal_error")
             return {"status": "RETRYABLE", "reason": "internal_error", "account": account}

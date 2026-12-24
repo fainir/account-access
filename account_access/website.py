@@ -562,6 +562,15 @@ def password_changed(account, db, now):
                "AND kind='login' AND reason IN ('website_sign_in_rejected','website_username_not_accepted')", (now, account))
 
 
+def reviewed(store, account, stops):
+    """The owner saw these stops and wants one more sign-in. A newer stop stays, with its own reason."""
+    with store.db() as db:
+        db.executemany("UPDATE challenges SET resolved=? WHERE id=? AND account=? AND resolved IS NULL",
+                       [(time.time(), stop, account) for stop in stops])
+    for stop in store.pending(account):
+        raise AccessError("NEEDS_USER", stop["reason"], stop["kind"])
+
+
 def methods_ready(store, *, phone=False, only=None):
     """Continue a stopped sign-in once the code source it asked for is connected.
 

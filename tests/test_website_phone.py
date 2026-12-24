@@ -7,6 +7,7 @@ import time
 
 import pytest
 from test_phone_recovery import network, owner, send as over_wifi  # noqa: F401 - shared fixture
+from test_website_login import owner_check
 from test_website_rules import added, exported_accounts, store  # noqa: F401 - shared fixture
 
 from account_access import phone, website
@@ -439,6 +440,27 @@ def test_a_request_continues_when_the_website_asks_for_a_text_message(store, mon
     for task in (early, late):
         broker.advance(task)
         assert broker.task("test", task)["status"] == "COMPLETED"
+
+
+def test_the_owners_check_also_uses_the_connected_phone(store, monkeypatch):  # noqa: F811
+    broker = Broker(store)
+    account, = exported_accounts(broker, 1)
+    stops = iter(["browser_device_required", "browser_sms_required", None])
+
+    def read(*_, **__):
+        if reason := next(stops):
+            raise AccessError("NEEDS_USER", reason, "sms" if "sms" in reason else "device")
+        return {"authenticated": True}
+    monkeypatch.setattr(broker.browser, "read", read)
+    pair(store)
+    first = broker.run("test", account, "session")
+    assert first["reason"] == "browser_device_required"
+    assert broker.run("test", account, "session")["status"] == "NEEDS_USER"  # Kept until the owner reviews it.
+    seen = [first["challenge"]["id"]]
+    job, shown = owner_check(broker, account, reviewed=seen)
+    assert (job["status"], job["reason"], shown["challenges"]) == ("RETRYABLE", "website_phone_connected", []), job
+    job, _ = owner_check(broker, account, reviewed=seen)  # The app repeats the same press after a pause.
+    assert job["status"] == "CONNECTED" and not store.pending(account), job
 
 
 def test_a_phone_source_for_a_shared_address_is_refused():

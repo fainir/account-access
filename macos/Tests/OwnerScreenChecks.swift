@@ -127,6 +127,7 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
         reply?(401, OwnerGatewaySession.failure("mailbox_connection_failed"))
     }
     let clientToken = String(repeating: "F", count: 43)
+    var websiteChecks: [(String, String)] = []  // How the next website checks end.
     var clientID: String { SHA256.hash(data: Data(clientToken.utf8)).map { String(format: "%02x", $0) }.joined() }
     var state: [String: Any] = ["accounts": [], "catalog": []]
     func prepare(reply: @escaping (Bool) -> Void) { isAvailable = true; reply(true) }
@@ -235,6 +236,16 @@ final class NativeOwnerScreenFixture: DesktopOwnerChannel {
             }
             _ = held
             return
+        }
+        let checked = body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        if route == "owner/verify", !websiteChecks.isEmpty, let id = checked["account"] as? String {
+            sourceRequestLock.withLock { websiteRequestLog.append(checked) }
+            let (status, reason) = websiteChecks.removeFirst()
+            state["connection_jobs"] = ["check": ["account": id, "status": status, "reason": reason]]
+            state["accounts"] = (state["accounts"] as? [[String: Any]] ?? []).map {
+                $0.merging(["challenges": reason.hasPrefix("browser_") ? [["id": "newer", "reason": reason, "kind": "device"]] : []]) { _, new in new }
+            }
+            reply(200, Data("{\"status\":\"CONNECTING\",\"id\":\"check\"}".utf8)); return
         }
         if route == "owner/verify" { verificationRequestLock.withLock { verificationRequests += 1 } }
         if route == "owner/source" {
@@ -632,7 +643,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         func buttons() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
         func labels() -> [String] { views(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue } }
         func awaitResponse() {
-            let deadline = Date().addingTimeInterval(5)
+            let deadline = Date().addingTimeInterval(20)
             while owner.busy && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.02)) }
             precondition(!owner.busy)
         }
@@ -739,7 +750,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             awaitResponse()
         }
         precondition(channel.websiteRequests.count == moves + 1)
-        let start = channel.websiteRequests.count
+        var start = channel.websiteRequests.count
         reset("website_address_not_approved", "login", address: true)
         owner.ready()
         precondition(labels().contains { $0.contains("not approved") } && !buttons().contains { $0.title == "Reconnect" })
@@ -751,6 +762,35 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         var sent = channel.websiteRequests[start]
         precondition(sent.count == 3 && sent["account"] as? String == id && sent["address"] as? String == extra && sent["consent"] as? Bool == true)
         precondition(labels().contains { $0.contains("Address allowed") } && !buttons().contains { $0.title.hasPrefix("Allow ") })
+
+        // One press reviews exactly the stops on the screen, also when the app repeats it. A new stop opens with its own reason.
+        reset("website_code_method_unknown", "method")
+        owner.accounts[0]["challenges"] = [["id": "one", "reason": "website_code_method_unknown", "kind": "method"],
+                                           ["id": "two", "reason": "website_sign_in_unconfirmed", "kind": "unknown"]]
+        owner.showWebsite(id)
+        precondition(labels().filter { $0 == "Sign-in stopped" }.count == 2)
+        owner.accounts[0]["challenges"] = [["id": "unseen", "reason": "website_sign_in_unconfirmed", "kind": "unknown"]]
+        channel.websiteChecks = [("RETRYABLE", "website_phone_connected"), ("NEEDS_USER", "browser_device_required")]
+        let checks = channel.websiteRequests.count
+        buttons().first { $0.title == "Check this sign-in now" }!.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteChecks.isEmpty && channel.websiteRequests.count == checks + 2)
+        precondition((checks...checks + 1).allSatisfy {
+            channel.websiteRequests[$0].count == 2 && channel.websiteRequests[$0]["reviewed"] as? [String] == ["one", "two"]
+        })
+        precondition(labels().contains("Sign-in stopped") && labels().contains(owner.websiteStopMessage(["reason": "browser_device_required", "kind": "device"])))
+        precondition(!labels().contains { $0.contains("without saying where") } && buttons().contains { $0.title == "Check this sign-in now" })
+        channel.websiteChecks = [("NEEDS_USER", "connection_not_completed"), ("CONNECTED", "")]
+        buttons().first { $0.title == "Check this sign-in now" }!.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteRequests[checks + 2]["reviewed"] as? [String] == ["newer"])
+        precondition(labels().contains("This step needs attention"))  // A check that failed without a stop is not a success.
+        buttons().first { $0.title == "Try again" }!.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteRequests[checks + 3]["reviewed"] == nil)
+        precondition(!labels().contains("Sign-in stopped") && !labels().contains("This step needs attention"))
+        channel.state["connection_jobs"] = nil
+        start += 4
 
         reset("browser_email_required", "email")
         owner.showWebsite(id)

@@ -682,3 +682,24 @@ phone that button led to a test pairing, not to the single one for all websites.
 cards for the mailbox and the phone as Verification, and stays open after a choice (D107). The screen checks cover
 no phone, a waiting phone, a phone away from its Wi-Fi and a connected one. They fail with the earlier screen.
 This is in the source and not on the Mac yet.
+
+## The owner's check never started
+
+On December 24 the owner pressed **Check this sign-in now** for GitHub on installed 143. The app answered "This
+account needs a sign-in check" and the page kept the reason from the earlier build.
+
+| Question | Answer |
+|---|---|
+| Did GitHub get another password? | No. After a typed password the service waits until the owner has reviewed how it ended. The button did not count as that review, so the check stopped before the browser opened a page |
+| Shown by a test? | Yes. With the 143 code the same press ends in `website_sign_in_unconfirmed` and the test website counts one login, not two |
+| Only GitHub? | No. It affects every added website that stopped after its password. The first sign-in of a website does not use this button |
+| Why was the message vague? | The app dropped the reason of an owner's check and showed a general sentence |
+
+Now one press reviews exactly the stops that are on the screen and allows one more try. Its result replaces them. A
+newer stop that the owner has not seen stays, and then nothing is typed. The check also keeps the page details and uses the connected phone or mailbox,
+as a request from an agent does, and the app opens the website's page with the new reason (D108). GitHub's
+second step is still unproven on a real sign-in.
+
+An independent review of the first version found three problems, all fixed: a press on an old screen also approved
+a newer stop, a check that failed without a stop looked like a success, and a press during another sign-in to the
+same website was lost. Each case is a test now.

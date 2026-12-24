@@ -135,6 +135,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D105 | Keep the page details of every stopped website, also GitHub | Accounts, website details | verified | Build 142 skipped them for `github.com`. Delivered with [installed 143](qa/website-signin-2026-12-22.md#installed-143) |
 | D106 | Keep the background service quiet while nothing happens | Mac background service | verified | Installed 142 used about 14% of one processor while mostly idle. [Stopped tasks and linked passwords](qa/website-signin-2026-12-22.md#less-work-while-nothing-happens) were opened every second. [Installed 143](qa/website-signin-2026-12-22.md#installed-143) uses 2.7% |
 | D107 | Show the connected phone and mailbox on the setup screen, and pair one phone for all websites there | Set up automatic sign-in | building (Claude) | Found on [installed 143](qa/website-signin-2026-12-22.md#installed-143): the screen offered to connect a phone that was already connected. Fixed in the source with screen checks. Next: deliver it with whatever the GitHub sign-in shows |
+| D108 | Let the owner's "Check this sign-in now" really try a stopped website again, and show how it ended | Accounts, website details | building (Claude) | The press for GitHub on installed 143 [never reached the website](qa/website-signin-2026-12-22.md#the-owners-check-never-started). Fixed in the source: 654 service tests, the screen checks and an independent review passed. Next: deliver it with D107 |
 
 ## Gates
 
@@ -242,8 +243,8 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 The Mac runs [build 143](qa/website-signin-2026-12-22.md#installed-143). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-143`, next to `release-138` below. No reinstall or repeat approval.
 
-1. D107 is in the source only. Put it in the next Mac update together with what the GitHub sign-in shows, so the owner installs once.
-2. D91 and D104: one GitHub sign-in on build 143. Its one try on build 142 is used, so the owner first presses **Check this sign-in now** for it. Do not repeat a submission or try other accounts one after another.
+1. D107 and D108 are in the source only. Put them in the next Mac update, build 144, with anything that a sign-in to another website shows on build 143.
+2. D91 and D104: the GitHub check on build 143 did not start (D108), so no try was used. After build 144 the owner presses **Check this sign-in now** once more. Until then a website without a stop, named by the owner, can be tried on build 143. Do not repeat a submission or try other accounts one after another.
 3. F10: the [142 package for new Macs](qa/first-install-142.md) passed in an empty folder. Do not sign it. Build the package again with the next Mac update, so the owner signs once.
 
 D88 and D89 are complete. Preserve the [notarized 138 first installer](qa/first-install-138.md#notarized-delivery) and its source in `release-138/first-install-138` outside the checkout. Preserve the [signed update](qa/automatic-setup-138.md#signed-update-with-the-new-file-check), baseline and source in `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. The installation follow-up is deleted. No reinstall or repeat approval. Keep PR3 in draft.
@@ -258,6 +259,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-24 - The owner's check of GitHub on build 143 [never started](qa/website-signin-2026-12-22.md#the-owners-check-never-started): the button did not count as a review of the earlier stop (D108). GitHub got no second password.
 - 2026-12-24 - [Build 143 is installed](qa/website-signin-2026-12-22.md#installed-143). Idle work fell from 14% to 2.7% of one processor, and D99, D102, D103, D105 and D106 are complete. The setup screen did not show the connected phone (D107).
 - 2026-12-24 - One [GitHub sign-in](qa/website-signin-2026-12-22.md#github-asks-for-something-else-first) passed the password step and stopped at a second step the app did not recognise. Fixed in the source (D104, D105) for the next Mac update.
 - 2026-12-24 - The phone is connected for all websites. [Namecheap refuses automated browsers](qa/website-signin-2026-12-22.md#namecheap-refuses-automated-browsers): one try, nothing was sent. The app will now name such a refusal instead of blaming the password (D102).

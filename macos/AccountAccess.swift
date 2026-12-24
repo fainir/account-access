@@ -192,6 +192,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var websiteMailboxes: [[String: Any]] = []
     var websiteMailbox: String?
     var websitePhone: [String: Any] = [:]
+    var shownStops: [String] = []
     var mailboxes: [[String: Any]] = []
     var harelEmailSetup: [String: Any] = [:]
     var harelSmsSetup: [String: Any] = [:]
@@ -2188,7 +2189,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         return "The website opened SMS code entry, but delivery was not confirmed. No new text reached Messages on this Mac. No SMS filter was enabled."
     }
 
-    func waitForConnection(_ initial: [String: Any], account: String, timeout: TimeInterval = 150, visible: Bool = false) throws -> [String: Any] {
+    func waitForConnection(_ initial: [String: Any], account: String, timeout: TimeInterval = 150, visible: Bool = false,
+                           reviewed: [String] = []) throws -> [String: Any] {
         guard var id = initial["id"] as? String else { throw Failure.message("The connection could not start.") }
         let deadline = Date().addingTimeInterval(timeout)
         var shownDetails = ""
@@ -2223,7 +2225,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 if outcome == "CONNECTED" { return state }
                 if outcome == "RETRYABLE" {
                     Thread.sleep(forTimeInterval: 3)
-                    let retry = try request("owner/verify", body: ["account": account, "visible": visible])
+                    let retry = try request("owner/verify", body: reviewed.isEmpty ? ["account": account, "visible": visible]
+                                            : ["account": account, "reviewed": reviewed])
                     guard let next = retry["id"] as? String else { break }
                     id = next
                     DispatchQueue.main.async { self.status.stringValue = "The website is taking longer. Retrying safely…" }
@@ -2233,6 +2236,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     // Return to the account card with its failed status and
                     // diagnostics after review; this never marks it connected.
                     return state
+                }
+                if outcome == "NEEDS_USER", account.hasPrefix("website-") {
+                    // Its page names this stop, also one saved after the last answer.
+                    let state = try request("owner/state")
+                    if (state["accounts"] as? [[String: Any]] ?? []).contains(where: { Self.stopped($0, account) }) { return state }
                 }
                 let reason = result["reason"] as? String ?? ""
                 if reason == "browser_captcha_required" {
@@ -2271,16 +2279,29 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
-    @objc func retryConnection() {
+    @objc func retryConnection() { verifyConnection() }
+
+    static func stopped(_ item: [String: Any], _ account: String) -> Bool {
+        item["account"] as? String == account && !(item["challenges"] as? [Any] ?? []).isEmpty
+    }
+
+    func verifyConnection(reviewed: [String] = []) {
         guard let account = failedAccount else { reopen(); return }
+        // A website can first need its phone or mailbox, then a pause and one more sign-in.
+        let limit: TimeInterval = website(account) == nil ? 150 : 300
         busy = true
         page("Checking your saved sign-in", "Account Access will retry temporary failures while keeping login attempts limited.")
         progress()
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let job = try self.request("owner/verify", body: ["account": account])
-                let state = try self.waitForConnection(job, account: account)
-                DispatchQueue.main.async { self.busy = false; self.accept(state); self.showAccountHome() }
+                let job = try self.request("owner/verify", body: reviewed.isEmpty ? ["account": account] : ["account": account, "reviewed": reviewed])
+                let state = try self.waitForConnection(job, account: account, timeout: limit, reviewed: reviewed)
+                DispatchQueue.main.async {
+                    self.busy = false
+                    self.accept(state)
+                    let stopped = self.website(account) != nil && self.accounts.contains { Self.stopped($0, account) }
+                    if stopped { self.showWebsite(account) } else { self.showAccountHome() }
+                }
             } catch { self.fail(error, retry: #selector(self.retryConnection)) }
         }
     }
@@ -2633,8 +2654,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             panel.addArrangedSubview(control)
             control.widthAnchor.constraint(lessThanOrEqualTo: panel.widthAnchor).isActive = true
         }
-        let stop = (saved["challenges"] as? [[String: Any]] ?? []).first
-        if let stop { card("Sign-in stopped", websiteStopMessage(stop), status: "Needs your review", good: false) }
+        let stops = saved["challenges"] as? [[String: Any]] ?? []
+        for stop in stops { card("Sign-in stopped", websiteStopMessage(stop), status: "Needs your review", good: false) }
+        shownStops = stops.compactMap { $0["id"] as? String }  // Only these count as reviewed.
         let review = site["address_to_review"] as? String
         if let review {
             let related = site["address_is_related"] as? Bool == true
@@ -2651,7 +2673,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                          : "Set up: " + methods.joined(separator: ", ") + ".")
         button("Connect a verification method", #selector(showWebsiteMethod), in: codes)
         addMissingVerificationActions(account, to: codes)
-        if stop != nil && review == nil {
+        if !stops.isEmpty && review == nil {
             primary("Check this sign-in now", #selector(checkWebsite)).identifier = NSUserInterfaceItemIdentifier(account)
         }
         if saved["saved_login_exportable"] as? Bool == true {
@@ -2702,7 +2724,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     @objc func checkWebsite(_ sender: NSButton) {
         guard !busy, let account = sender.identifier?.rawValue, website(account) != nil else { return }
         failedAccount = account
-        retryConnection()
+        verifyConnection(reviewed: shownStops)
     }
 
     @objc func allowWebsiteAddress(_ sender: NSButton) {

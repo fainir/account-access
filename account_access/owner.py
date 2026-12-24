@@ -63,17 +63,20 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
     from .harel_sms_setup import HarelSmsSetup
     harel_sms_setup = HarelSmsSetup(broker)
 
-    def verify(account, job_id, visible=False, setup_method=None, review_stop=None):
+    def verify(account, job_id, visible=False, setup_method=None, review_stop=None, reviewed=()):
         with verification_slots:
             if review_stop and review_stop.is_set():
                 with guard:
                     jobs[job_id] = {"status": "CANCELLED", "account": account}
                 return
-            _verify(account, job_id, visible, setup_method, review_stop)
+            _verify(account, job_id, visible, setup_method, review_stop, reviewed)
 
-    def _verify(account, job_id, visible=False, setup_method=None, review_stop=None):
+    def _verify(account, job_id, visible=False, setup_method=None, review_stop=None, reviewed=()):
+        website = account.startswith("website-")
+        fingerprint = None
         try:
-            config = broker.store.config().accounts[account]
+            current = broker.store.config()
+            config, fingerprint = current.accounts[account], current.fingerprint(account)
             def requested(kind, at, http_status, diagnostics):
                 with guard:
                     jobs[job_id]["code_requested"] = {"kind": kind, "at": at, "http_status": http_status,
@@ -83,6 +86,9 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     jobs[job_id]["attention"] = {"status": status, "reason": reason, "kind": kind,
                                                  "diagnostics": diagnostics}
             with broker.store.lock("account:" + account, timeout=5):
+                if website:
+                    from .website import reviewed as review
+                    review(broker.store, account, reviewed)
                 broker.browser.read(account, next(iter(config.operations.values())), config,
                                     secret_values=set(), visible=visible, setup_method=setup_method,
                                     review_stop=review_stop,
@@ -98,7 +104,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     raise
             result = {"status": "CONNECTED", "account": account}
         except AccessError as exc:
-            result = broker.error(exc, account)
+            result = (broker.after_stop(exc, account, next(iter(config.operations)), fingerprint, jobs[job_id].get("attention"))
+                      if website and fingerprint else broker.error(exc, account))
         except Exception:
             result = {"status": "NEEDS_USER", "reason": "connection_not_completed", "account": account}
         with guard:
@@ -910,8 +917,13 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     from .browser_sessions import cancel
                     self.send(200, cancel(broker.store, account, data["id"]))
                 elif guided and self.path == "/owner/verify":
-                    if (set(data) not in ({"account"}, {"account", "visible"})
+                    # The stops that the app showed when its owner asked for one more sign-in.
+                    reviewed = data.get("reviewed", [])
+                    if (set(data) not in ({"account"}, {"account", "visible"}, {"account", "reviewed"})
                             or not isinstance(data.get("visible", False), bool)
+                            or not isinstance(reviewed, list) or len(reviewed) > 20
+                            or not all(isinstance(stop, str) and re.fullmatch("[0-9a-f]{32}", stop) for stop in reviewed)
+                            or reviewed and not account.startswith("website-")
                             or not isinstance(config.accounts[account], BrowserAccount)):
                         raise ValueError()
                     visible = data.get("visible", False)
@@ -922,7 +934,7 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     if stop:
                         with guard:
                             reviews[ident] = stop
-                    threading.Thread(target=verify, args=(account, ident, visible, None, stop), daemon=True).start()
+                    threading.Thread(target=verify, args=(account, ident, visible, None, stop, reviewed), daemon=True).start()
                     self.send(200, {"status": "CONNECTING", "id": ident})
                 elif self.path == "/owner/credential":
                     if isinstance(config.accounts[account], OAuthAccount):
