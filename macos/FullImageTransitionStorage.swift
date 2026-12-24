@@ -70,6 +70,7 @@ struct FullImageFileOperation: Codable, Equatable {
     static let websiteSignInPlanSHA256 = "793fe96be89631ce993ddbd42ff682ba5520d5822673a2409d4d02fa9f8c9c8a"
     static let websiteImportPlanSHA256 = "14717d4150d1fe7f1012fbd0903ec8c198bba32ea67bb2f27efb196394e75337"
     static let serviceUpdatePlanSHA256 = "1fab36d3291fd30e33a92c0ace10c7f578f2eee022ef170a6f2271df0d380ab2"
+    static let serviceResponsePlanSHA256 = "c2ecaf1335e885807a6d8e973b84f68f69613d54d1223525adba65b140d31d10"
     let schema: Int
     let unit: FullImageFileUnit
     let planSHA256: String
@@ -91,7 +92,7 @@ struct FullImageFileOperation: Codable, Equatable {
                           Self.agentSignInPlanSHA256, Self.savedSignInPlanSHA256,
                           Self.smsRecoveryPlanSHA256, Self.verificationSetupPlanSHA256,
                           Self.websiteSignInPlanSHA256, Self.websiteImportPlanSHA256,
-                          Self.serviceUpdatePlanSHA256].contains(planSHA256)
+                          Self.serviceUpdatePlanSHA256, Self.serviceResponsePlanSHA256].contains(planSHA256)
         guard schema == 1, FullImageJSON.hex(planSHA256), (0..<(directPlan ? 256 : 64)).contains(index),
               before != nil || after != nil, before != after else { throw FullImageFailure.journal }
         if unit == .directPublicFile {

@@ -67,7 +67,10 @@ RELEASES = {"120": (BEFORE, AFTER, TARGET_SOURCE),
                     "209003165de427f7b184517b12623280fb0b4aaa"),
             "141": ("50e34c5feb6a9c52342b7405cb459ee7e1e397f4ad3f00df4457fa02710a5cdf",
                     "ef3b212f75709b74622fa9c69002063574bc4666c0c207a40a16fe6212442288",
-                    "2593bc7d955cc67bad82e2b514f3cf74c3b002b5")}
+                    "2593bc7d955cc67bad82e2b514f3cf74c3b002b5"),
+            "142": ("ef3b212f75709b74622fa9c69002063574bc4666c0c207a40a16fe6212442288",
+                    "f2a512405a39a16f0e006c3438587a8a0d8fbd1ccd4c7904d68cc0672f1666e2",
+                    "7a5188f754c5674ea901f490d3f787f42c57ec2f")}
 ORIGINAL_RECEIPT_MANIFEST = image.ORIGINAL_MANIFEST
 MARKER = "account-access-exact-installed-runtime-delta-v1"
 SUPPORT = image.SUPPORT
