@@ -108,7 +108,11 @@ struct DirectRuntimeUpgradeSource: PublicImageTransitionSource {
         .init(pins: .init(planSHA256: FullImageFileOperation.serviceResponsePlanSHA256,
                          beforeSHA256: "ef3b212f75709b74622fa9c69002063574bc4666c0c207a40a16fe6212442288",
                          afterSHA256: "f2a512405a39a16f0e006c3438587a8a0d8fbd1ccd4c7904d68cc0672f1666e2",
-                         targetSourceCommit: "7a5188f754c5674ea901f490d3f787f42c57ec2f"), namespace: .serviceResponse)
+                         targetSourceCommit: "7a5188f754c5674ea901f490d3f787f42c57ec2f"), namespace: .serviceResponse),
+        .init(pins: .init(planSHA256: FullImageFileOperation.secondStepPlanSHA256,
+                         beforeSHA256: "f2a512405a39a16f0e006c3438587a8a0d8fbd1ccd4c7904d68cc0672f1666e2",
+                         afterSHA256: "ae500a9c0cd1a43cec516678d833a47609554a3ec9e0ace133a613cc662ab3b8",
+                         targetSourceCommit: "0e4674530ba4672df2f784e873be15e55cfebd28"), namespace: .secondStep)
     ]
     static func release(_ pins: Pins) throws -> Release {
         guard let value = releases.first(where: { $0.matches(pins) }) else { throw Refused(line: #line) }

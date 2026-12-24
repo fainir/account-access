@@ -60,6 +60,12 @@ def test_service_response_uses_only_the_141_predecessor():
     assert release.before == check.RELEASE141.after != release.after
 
 
+def test_second_step_uses_only_the_142_predecessor():
+    release = check.builder.RELEASES['143']
+    assert release is check.RELEASE143 and release.predecessor_build == 142
+    assert release.before == check.RELEASE142.after != release.after
+
+
 def test_website_import_uses_only_the_139_predecessor():
     release = check.builder.RELEASES['140']
     assert release is check.RELEASE140 and release.predecessor_build == 139

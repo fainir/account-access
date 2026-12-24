@@ -649,3 +649,8 @@ time alone and in the packaged run.
 
 Installed build 142 was measured again on a calm Mac before the update: 5.8 seconds of processor time in
 40 seconds, about 14% of one processor. Build 143 is compared with that number.
+
+The owner signed the app and the three service programs on December 24 at 18:54. Before that, one signing
+run stopped by itself: one website check failed at a load of 185. The next run passed all 638 checks and
+the builder now names a failed check. The update from 142 changes 19 files in 15 steps. Its 122 installer
+tests and the four native update and rollback probes passed on the signed files.
