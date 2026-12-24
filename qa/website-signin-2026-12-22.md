@@ -654,3 +654,9 @@ The owner signed the app and the three service programs on December 24 at 18:54.
 run stopped by itself: one website check failed at a load of 185. The next run passed all 638 checks and
 the builder now names a failed check. The update from 142 changes 19 files in 15 steps. Its 122 installer
 tests and the four native update and rollback probes passed on the signed files.
+
+Apple accepted the update at 19:08. `Account-Access-0.8.0-build-143-update-from-142.pkg`, 6,589,045 bytes,
+SHA-256 `c2eb4e3289df3311608579ce2180a87feafa173d8e52879d79cf9c937ab9e36c`, is stapled, trusted by
+Gatekeeper and its expanded files passed the native update probe. Two builds of the agent helper were
+identical. The installed build 142 matched its signed release right before the update. The after-restart
+command with its values is in `release-143/baseline-142.txt`, next to the package.
