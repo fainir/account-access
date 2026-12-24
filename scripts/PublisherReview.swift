@@ -123,6 +123,17 @@ case ["--app-143"]:
     """
     action = "Sign Build 143"
     response = "APPROVED_ACCOUNT_ACCESS_143"
+case ["--app-144"]:
+    review.messageText = "Sign Account Access build 144?"
+    review.informativeText = """
+    Sign the Mac app, its background helper and the background service with your existing Developer ID for team WBULD6N4NQ.
+
+    When you press "Check this sign-in now", this build really tries a stopped website once more and shows how it ended. The setup screen shows your connected phone and mailbox. The checks used test websites and temporary accounts.
+
+    Signing costs $0. This step leaves your installed app and accounts unchanged. It does not submit an installer to Apple or publish anything.
+    """
+    action = "Sign Build 144"
+    response = "APPROVED_ACCOUNT_ACCESS_144"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """
@@ -204,6 +215,15 @@ case ["--installer-142-to-143"]:
     """
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_142_TO_143"
+case ["--installer-143-to-144"]:
+    review.messageText = "Sign and notarize the update from build 143 to 144?"
+    review.informativeText = """
+    Sign the Account Access updater and installer with your Developer ID for team WBULD6N4NQ and submit the package to Apple for notarization.
+
+    Only program files go to Apple. This costs $0. Your installed app and accounts stay unchanged. This does not publish the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_143_TO_144"
 case ["--fresh-136"]:
     review.messageText = "Sign the installer for new Macs?"
     review.informativeText = """
