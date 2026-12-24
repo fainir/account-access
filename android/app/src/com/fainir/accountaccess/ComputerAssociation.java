@@ -28,7 +28,8 @@ final class ComputerAssociation {
  static String binding(JSONObject pair) throws Exception {
   JSONArray fields = new JSONArray();
   for (String key : new String[]{"url", "certificate_sha256", "source", "token", "sender", "recipient", "template", "bluetooth_service_uuid"}) {
-   fields.put(pair.getString(key));
+   // The pairing for every website has no sender or template. An exact pairing always has both.
+   fields.put("sender".equals(key) || "template".equals(key) ? pair.optString(key) : pair.getString(key));
   }
   return LoginNotifications.hex(MessageDigest.getInstance("SHA-256").digest(fields.toString().getBytes("UTF-8")));
  }

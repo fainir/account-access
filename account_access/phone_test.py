@@ -78,6 +78,10 @@ def start(broker):
         _, source = checked_source(store)
         if source is None:
             raise AccessError('NEEDS_USER', 'phone_test_not_configured', 'sms')
+        if ((store.get('source:' + SOURCE) or {}).get('enabled') is True
+                and not (store.get('phone-pair:' + SOURCE) or {}).get('token')):
+            # The one pairing for every website replaced this one on the phone, which ignores a test message.
+            raise AccessError('NEEDS_USER', 'phone_not_paired', 'sms')
         previous = store.get(RECORD) or {}
         if previous.get('status') == 'WAITING' and time.time() - previous['started'] < 120:
             # A double click or uncertain response does not open another window.

@@ -4,7 +4,18 @@ This companion pairs with the Mac/local Account Access service on private Wi-Fi.
 
 Android's notification-access permission grants broader access than the app's own filter. The companion does not request SMS inbox permissions, become the default SMS app, or upload a notification archive. Messages hidden by Android, the SMS app, a work profile, or notification settings cannot be retrieved this way. Codes approving payments or account changes must never be configured as login messages.
 
-## Setup
+## One pairing for every website
+
+Mac build 141 and phone app version 4 use one pairing for the text message codes of every website the owner added. The phone sends only messages that look like a sign-in code. The Mac uses one only while a sign-in waits, only if the message arrived after that sign-in began, and only if it names that website where a sign-in message puts the name. Every other word in the message must be ordinary sign-in wording. A message that names no website, has a word that could be another company, mentions a payment or a reset, or fits two waiting sign-ins supplies nothing. Some messages cannot be told apart: a bank that texts only "your verification code for" the waiting website without naming itself, or a company whose whole name is ordinary sign-in wording. A website's exact reviewed message works through the same pairing.
+
+1. In Account Access on your Mac, open **Verification** and choose **Connect my Android phone** under **Text message codes for your websites**.
+2. Scan the QR with the companion and follow the steps on the phone. The Mac shows **On for all your websites** only after the phone answered.
+
+**Stop using this phone** on the Mac ends it for every website at once, also for a sign-in that already waits. The phone keeps one pairing. Pairing a connection test or one exact message instead ends the pairing for every website, and the Mac shows that. The pairing lasts two years on the same private network address. A permanent move needs a new QR.
+
+Version 3 of the companion refuses this QR. This pairing has automated checks only. It has not been tested on an emulator or a physical phone.
+
+## Setup for one exact message
 
 1. Install the signed **development preview APK** from the release. It is not a Play Store distribution or a validated production phone release.
 2. In Account Access on your Mac, open **Verification → Set up Android phone**. Enter the exact sender number or contact name shown in the phone notification, then choose **Save sender and pair Android**. This connection test is available before connecting a website. For an existing website-specific Android source, select that source and choose **Pair Android phone**.
@@ -47,7 +58,7 @@ and [ordinary companion-device pairing](https://developer.android.com/develop/co
 
 Pairing is encrypted using the Android Keystore. The phone pins the computer's TLS certificate and refuses public IP destinations, HTTP and redirects. Pairing rotation replaces the source's previous token. Disconnect on the phone to remove its pairing, or disable the source in owner setup to reject further deliveries.
 
-In the Mac source for build 137, restarting offline, temporarily switching networks or finding the saved port busy leaves the original pairing intact. The service checks the saved address and listener before requesting an SMS. It can resume when the original endpoint is available again. The Mac checks its own listener only. The phone still needs to be reachable on that network. A permanent move or expiry of the 30-day certificate requires a new pairing.
+In the Mac source for build 137, restarting offline, temporarily switching networks or finding the saved port busy leaves the original pairing intact. The service checks the saved address and listener before requesting an SMS. It can resume when the original endpoint is available again. The Mac checks its own listener only. The phone still needs to be reachable on that network. A permanent move or an expired certificate requires a new pairing. The certificate lasts 30 days for one exact message and two years for every website.
 
 The development source retries the same fresh notification after temporary
 socket, timeout or DNS failures. Each attempt checks that the pairing and login

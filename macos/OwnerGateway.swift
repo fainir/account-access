@@ -180,6 +180,7 @@ struct OwnerGatewayRoute {
         "owner/credential", "owner/grant", "owner/revoke", "owner/add", "owner/verify",
         "owner/standard-site", "owner/standard-site/remove",
         "owner/website", "owner/website/method", "owner/website/address", "owner/website/remove", "owner/website/mailbox",
+        "owner/website/phone",
         "owner/import/preview", "owner/import/apply", "owner/authenticator/preview",
         "owner/authenticator/apply", "owner/authenticator/batch-preview", "owner/authenticator/batch-apply",
         "owner/authenticator/discard", "owner/source",
@@ -196,7 +197,7 @@ struct OwnerGatewayRoute {
     static let restrictions: Set<String> = ["owner/stop", "owner/revoke", "owner/source/revoke",
         "owner/mailbox/remove", "owner/mailbox/oauth/cancel", "owner/password-sync/disconnect", "owner/authenticator/discard",
         "owner/device-email/discard", "owner/device-email/remove", "owner/bitwarden/disconnect", "owner/account/forget",
-        "owner/website/remove", "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
+        "owner/website/remove", "owner/website/phone", "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
 
     private static func approved(_ value: [String: Any]) -> Bool {
         guard let consent = value["consent"] as? NSNumber else { return false }
@@ -228,6 +229,10 @@ struct OwnerGatewayRoute {
         if route == "owner/website/mailbox" {
             return Set(value.keys) == ["mailbox", "consent"]
                 && (value["mailbox"] is NSNull || matches("mailbox", "(?:gmail-)?mailbox-[a-f0-9]{24}"))
+        }
+        if route == "owner/website/phone" { // It can only end the phone's access. Pairing has its own route.
+            guard Set(value.keys) == ["stop", "consent"], let stop = value["stop"] as? NSNumber else { return false }
+            return CFGetTypeID(stop) == CFBooleanGetTypeID() && stop.boolValue
         }
         guard matches("account", "website-[a-f0-9]{24}") else { return false }
         if route == "owner/website/remove" { return Set(value.keys) == ["account", "consent"] }

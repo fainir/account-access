@@ -22,6 +22,7 @@ PURPOSE = "website-login-code"
 METHODS = ("email", "sms", "totp")
 MAILBOX = "website-mailbox"
 MOVED = "website-mailbox-moved"  # The choice that every earlier website already follows.
+PHONE = "website-phone"  # One pairing that serves every website.
 HANDLE = re.compile(r"website-[a-f0-9]{24}")
 # Harel and Phoenix keep their own reviewed decisions.
 EXCLUDED = ("harel-group.co.il", "fnx.co.il", "phoenix.co.il")
@@ -89,6 +90,13 @@ def mail_source(source):
                  else bool(source.host) and source.account is None))
 
 
+def phone_source(source):
+    """The paired phone and one website's address. The message check is in email_codes."""
+    return (source.kind == "phone_relay" and source.message_purpose == PURPOSE and source.recipient == "paired-android-phone"
+            and isinstance(source.sender, str) and bool(_DOMAIN.fullmatch(source.sender)) and not shared(source.sender)
+            and all(getattr(source, name) is None for name in ("account", "subject", "template", "host")))
+
+
 def message_source(sender, template):
     if (not isinstance(sender, str) or not 1 <= len(sender) <= 100 or not sender.isprintable()
             or sender.strip() != sender or not isinstance(template, str) or not 10 <= len(template) <= 500
@@ -109,7 +117,7 @@ def validate_configuration(config, account, spec):
         valid = source is not None and (
             source == CodeSource(kind="totp") if method == "totp"
             else mail_source(source) if method == "email"
-            else source == message_source(source.sender, source.template))
+            else phone_source(source) or source == message_source(source.sender, source.template))
         shared = any(other != account and isinstance(item, BrowserAccount) and item.login
                      and factor.code_source in item.login.sources() for other, item in config.accounts.items())
         if not valid or shared:
@@ -196,7 +204,8 @@ def carried(store, account, fingerprint, current):
 def connect_method(store, data, *, choice=None):
     """Add one code source to one website after the owner reviews it, or through their one choice for every website."""
     method = data.get("method") if isinstance(data, dict) else None
-    fields = {"totp": set(), "sms": {"sender", "template"}, "email": {"mailbox", "sender"}}.get(method)
+    fields = {"totp": set(), "sms": set() if choice == PHONE else {"sender", "template"},
+              "email": {"mailbox", "sender"}}.get(method)
     if fields is None:
         refuse("unsupported_website")
     account, _ = _account(store.config(), data, fields | {"method"})
@@ -207,7 +216,11 @@ def connect_method(store, data, *, choice=None):
         held.enter_context(source_mutation(store, source_id))
         previous = store.config()
         _, spec = _account(previous, data, fields | {"method"})
-        if choice is not None and (store.get(MAILBOX) != choice or not _follows_choice(store, account, spec, choice)):
+        if choice == PHONE:
+            from .phone import connected
+            if not connected(store) or method in spec.login.factors:
+                refuse("website_phone_changed")
+        elif choice is not None and (store.get(MAILBOX) != choice or not _follows_choice(store, account, spec, choice)):
             refuse("website_mailbox_changed")
         credential = None
         if method == "email":
@@ -222,13 +235,21 @@ def connect_method(store, data, *, choice=None):
                           else {"enabled": True, "mailbox": data["mailbox"]})
             if choice is not None:
                 credential["website_choice"] = choice["exact"]
+        elif choice == PHONE:
+            credential = {"enabled": True}
         try:
             source = (CodeSource(kind="totp") if method == "totp"
+                      else CodeSource(kind="phone_relay", message_purpose=PURPOSE, sender=mail_domain(spec.login_url),
+                                      recipient="paired-android-phone") if choice == PHONE
                       else message_source(data["sender"], data["template"]) if method == "sms"
                       else CodeSource(**definition))
         except ValueError:
             refuse("invalid_login_message" if method == "sms" else "invalid_login_sender")
-        if method == "sms" and any(
+        if method == "sms" and choice != PHONE:
+            from .email_codes import leaves_phone
+            if not leaves_phone(source.template.replace("{code}", "482913")):
+                refuse("invalid_login_message")
+        if method == "sms" and choice != PHONE and any(
                 key != source_id and item.kind == "phone_relay" and item.sender == source.sender
                 and item.template == source.template for key, item in previous.code_sources.items()):
             refuse("standard_source_in_use")
@@ -242,10 +263,15 @@ def connect_method(store, data, *, choice=None):
             _publish(store, previous, updated, account, db)
             if credential:
                 replace_source(store, source_id, credential, db=db)
-            elif changed and source_id in previous.code_sources:
-                # A changed SMS filter needs a new pairing on the phone.
-                replace_source(store, source_id, {"enabled": False}, db=db)
+            elif (changed and source_id in previous.code_sources
+                    or method == "sms" and (store.get("source:" + source_id) or {}).get("enabled") is False):
+                # A changed SMS filter needs a phone again. Saving it is also the owner's yes after an earlier no.
+                replace_source(store, source_id, None if method == "sms" else {"enabled": False}, db=db)
                 store.put("phone-pair:" + source_id, None, db=db)
+    if method == "sms" and choice is None:
+        from .phone import serve_approved
+        serve_approved(store)
+        methods_ready(store, phone=True, only=account)
     store.audit("service" if choice else "owner", account, "", "website_method_connected", method)
     return {"status": "CONNECTED" if credential else "SAVED", "account": account, "source": source_id}
 
@@ -329,15 +355,37 @@ def connect_chosen_mailbox(store, account):
     return not store.pending(account)
 
 
+def connect_phone(store, account):
+    """Give a website its text message codes when its sign-in asks for one. True when the sign-in can continue."""
+    try:
+        connect_method(store, {"account": account, "method": "sms", "consent": True}, choice=PHONE)
+    except AccessError:
+        return False  # The owner can still review this website's exact message.
+    methods_ready(store)
+    return not store.pending(account)
+
+
+def _stopped(store, kind):
+    with store.db() as db:
+        return {row[0] for row in db.execute(
+            "SELECT DISTINCT account FROM challenges WHERE resolved IS NULL AND kind=? AND reason=? AND account LIKE 'website-%'",
+            (kind, "browser_" + kind + "_required"))}
+
+
 def connect_waiting(store, seconds=5):
-    """Connect websites that stopped for an emailed code or used an earlier choice. The worker continues with the rest."""
+    """Connect websites that stopped for a code or used an earlier mailbox. The worker continues with the rest."""
+    from .phone import connected
+    until = time.monotonic() + seconds
+    if connected(store):
+        stopped = sorted(_stopped(store, "sms"))
+        for account in random.sample(stopped, len(stopped)):
+            if time.monotonic() > until:
+                break
+            connect_phone(store, account)
     choice = _choice(store)
     if choice is None:
         return
-    with store.db() as db:
-        waiting = {row[0] for row in db.execute(
-            "SELECT DISTINCT account FROM challenges WHERE resolved IS NULL AND kind='email' "
-            "AND reason='browser_email_required' AND account LIKE 'website-%'")}
+    waiting = _stopped(store, "email")
     moving = set()
     if store.get(MOVED) != choice["exact"]:
         with store.reading():
@@ -350,7 +398,6 @@ def connect_waiting(store, seconds=5):
                     store.put(MOVED, choice["exact"])
     waiting |= moving
     waiting = random.sample(sorted(waiting), len(waiting))  # One that cannot be connected must not hold up the others.
-    until = time.monotonic() + seconds
     for account in waiting:
         if time.monotonic() > until:
             break
@@ -437,18 +484,23 @@ def password_changed(account, db, now):
                "AND kind='login' AND reason='website_sign_in_rejected'", (now, account))
 
 
-def methods_ready(store):
+def methods_ready(store, *, phone=False, only=None):
     """Continue a stopped sign-in once the code source it asked for is connected.
 
     The website still decides. This only ends the setup stop for that method.
+    A stop for the phone itself ends once, when a phone answers or the owner
+    saves a message. Checking it all the time could repeat a sign-in without end.
     """
     from .standard_site import missing_factor
     with store.db() as db:
         waiting = db.execute("SELECT id,account,kind,reason FROM challenges WHERE resolved IS NULL AND kind IN ('email','sms','totp') "
-                             "AND (reason='browser_' || kind || '_required' OR reason='mailbox_not_connected') "
-                             "AND account LIKE 'website-%'").fetchall()
+                             "AND (reason='browser_' || kind || '_required' OR reason='mailbox_not_connected' "
+                             "OR (? AND kind='sms' AND reason IN ('phone_not_paired','login_code_not_received'))) "
+                             "AND account LIKE 'website-%'", (phone,)).fetchall()
     config = store.config() if waiting else None
     for challenge in waiting:
+        if only not in (None, challenge["account"]):
+            continue
         spec = config.accounts.get(challenge["account"])
         if (not isinstance(spec, BrowserAccount) or spec.login_challenge != POLICY
                 or challenge["kind"] not in spec.login.factors or missing_factor(store, spec)
@@ -472,8 +524,11 @@ def owner_view(store, account, spec):
         return {}
     review = store.get("website-review:" + account) or {}
     address = review.get("address")
+    from .phone import paired
     ended = [kind for kind, factor in spec.login.factors.items()
-             if kind == "email" and choice_ended(store, store.get("source:" + factor.code_source) or {})]
+             if kind == "email" and choice_ended(store, store.get("source:" + factor.code_source) or {})
+             or kind == "sms" and (store.get("source:" + factor.code_source) or {}).get("enabled") is True
+             and not paired(store, factor.code_source)]
     return {"website": True, "login_url": spec.login_url, "methods": sorted(set(spec.login.factors) - set(ended)),
             "approved_addresses": [origin(spec.login_url), *spec.login_hosts],
             "suggested_sender": family(spec.login_url),

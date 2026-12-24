@@ -418,7 +418,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                                           ("source:" + key, "phone-pair:" + key, "source-generation:" + key,
                                            "phone-delivery:" + key)).fetchall()
                     values = {row["id"]: broker.store.unseal(row["id"], row["value"]) for row in rows}
-                    paired = (values.get("phone-pair:" + key) or {}).get("token")
+                    from .phone import paired as phone_paired
+                    paired = phone_paired(broker.store, key)
                     credential = values.get("source:" + key) if paired else None
                     generation = values.get("source-generation:" + key)
                     metadata["delivery_verified"] = bool(credential and credential.get("enabled") is True
@@ -451,6 +452,10 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 from .website import chosen_mailbox, mailboxes as website_mailboxes
                 state["website_mailboxes"] = website_mailboxes(broker.store)
                 state["website_mailbox"] = chosen_mailbox(broker.store)
+                from .phone import EVERY, away as phone_away, connected as phone_connected, expires as phone_expires
+                state["website_phone"] = {"prepared": bool((broker.store.get("phone-pair:" + EVERY) or {}).get("token")),
+                                          "connected": phone_connected(broker.store), "away": phone_away(broker.store),
+                                          "expires": phone_expires(broker.store)}
             if guided and server_socket is not None and not local_host_actions:
                 from .harel_setup import available, _vacant
                 state["harel_email_setup"] = {"available": _vacant(broker.store, config),
@@ -818,6 +823,12 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                               "/owner/website/address": approve_address, "/owner/website/mailbox": choose_mailbox,
                               "/owner/website/remove": remove_website}[self.path]
                     self.send(200, change(broker.store, data))
+                    return
+                if guided and self.path == "/owner/website/phone":
+                    from .phone import disconnect
+                    if data != {"stop": True, "consent": True}:
+                        raise ValueError()
+                    self.send(200, disconnect(broker.store))
                     return
                 if guided and self.path == "/owner/standard-site/remove":
                     from .standard_site import remove

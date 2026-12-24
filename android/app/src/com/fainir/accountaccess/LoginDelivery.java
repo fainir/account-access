@@ -14,8 +14,11 @@ final class LoginDelivery {
  interface Status { void record(String value); }
 
  static boolean send(Attempt attempt, Gate gate, Sleeper sleeper, Status status) throws Exception {
+  return send(attempt,gate,sleeper,status,30);
+ }
+ static boolean send(Attempt attempt, Gate gate, Sleeper sleeper, Status status, int attempts) throws Exception {
   try {
-   for(int index=0;index<30;index++) {
+   for(int index=0;index<attempts;index++) {
     if(Thread.currentThread().isInterrupted())throw new InterruptedException();
     if(!gate.allowed())return false;
     try {
@@ -30,7 +33,7 @@ final class LoginDelivery {
     }
     // SSL/certificate/protocol errors and other unexpected failures propagate
     // without retry; all attempts keep the original pinned transport.
-    if(index<29)sleeper.pause(1000);
+    if(index<attempts-1)sleeper.pause(1000);
    }
    return false;
   } catch(InterruptedException interrupted) {

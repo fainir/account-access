@@ -4,6 +4,7 @@ from hashlib import sha256
 from contextlib import ExitStack
 import re
 
+from .email_codes import leaves_phone
 from .errors import AccessError
 from .models import BrowserAccount, BrowserOperation, CodeSource, Configuration, LoginFactor, LoginForm, origin
 
@@ -99,7 +100,8 @@ def missing_factor(store, spec):
                 if credential.get("enabled") is not True or choice_ended(store, credential):
                     return "mailbox_not_connected"
             elif kind == "sms":
-                if credential.get("enabled") is not True or not (store.get("phone-pair:" + key) or {}).get("token"):
+                from .phone import paired
+                if credential.get("enabled") is not True or not paired(store, key):
                     return "phone_not_paired"
             elif not credential.get("seed") or credential.get("enabled") is False:
                 return "authenticator_not_enrolled"
@@ -183,10 +185,15 @@ def register(store, data):
                     source = _message(data["sender"], data["template"]) if method == "sms" else CodeSource(kind="totp")
                 except ValueError:
                     raise AccessError("DENIED", "invalid_login_message") from None
+                if method == "sms" and not leaves_phone(source.template.replace("{code}", "482913")):
+                    raise AccessError("DENIED", "invalid_login_message")
                 if method == "sms" and any(item.kind == "phone_relay" and item.sender == source.sender
                                            and item.template == source.template for item in config.code_sources.values()):
                     raise AccessError("DENIED", "standard_source_in_use")
                 config.code_sources[key] = source
         config.accounts[handle] = profile
         store.configure(Configuration.model_validate(config.model_dump()))
+    if method == "sms":
+        from .phone import serve_approved
+        serve_approved(store)
     return {"status": "ADDED", "account": handle}

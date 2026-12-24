@@ -38,9 +38,14 @@ public final class LoginNotifications extends NotificationListenerService {
    Bundle extras=notification.getNotification().extras;
    String sender=String.valueOf(extras.getCharSequence(Notification.EXTRA_TITLE,""));
    String body=String.valueOf(extras.getCharSequence(Notification.EXTRA_BIG_TEXT,extras.getCharSequence(Notification.EXTRA_TEXT,""))).trim();
-   String template=pair.getString("template");int split=template.indexOf("{code}");
-   String regex=Pattern.quote(template.substring(0,split))+"[0-9]{6}"+Pattern.quote(template.substring(split+6));
-   if(!sender.equals(pair.getString("sender")) || !body.matches(regex)){getSharedPreferences("settings",0).edit().putString("last_status","filter_mismatch").apply();return;}
+   boolean matches;
+   if(Pairing.every(pair))matches=!sender.isEmpty()&&SignInMessage.looksLikeCode(body);
+   else{
+    String template=pair.getString("template");int split=template.indexOf("{code}");
+    String regex=Pattern.quote(template.substring(0,split))+"[0-9]{6}"+Pattern.quote(template.substring(split+6));
+    matches=sender.equals(pair.getString("sender"))&&body.matches(regex);
+   }
+   if(!matches){getSharedPreferences("settings",0).edit().putString("last_status","filter_mismatch").apply();return;}
    JSONObject payload=new JSONObject();payload.put("id",hex(MessageDigest.getInstance("SHA-256").digest((notification.getKey()+body).getBytes("UTF-8"))));payload.put("sender",sender);payload.put("recipient",pair.getString("recipient"));payload.put("body",body);payload.put("received_at",notification.getPostTime()/1000.0);
    status("delivery_queued");
    PhoneCodeDelivery.submitNotification(this,pair,payload);

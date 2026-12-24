@@ -31,7 +31,8 @@ public final class MainActivity extends Activity {
  private EditText paste,manualCode;
  private Button review,sendCode,disconnect;
  private final Runnable listenerChange=this::refreshConnection;
- private boolean rebindRequested;
+ private boolean rebindRequested,answering;
+ private String mac;  // What the paired Mac answered since this screen opened.
 
  @Override public void onCreate(Bundle saved){
   super.onCreate(saved);
@@ -74,7 +75,7 @@ public final class MainActivity extends Activity {
    if(!isDestroyed()){refreshConnection();if(association.isShown())message(message);}
   }));
   permission=section(card,0);
-  text(permission,"Android grants access to all notifications. Account Access only forwards fresh sign-in messages matching your approved sender and format. It discards the rest on this phone.",15,false,10);
+  text(permission,"Android grants access to all notifications. Account Access sends only fresh text messages that look like a sign-in code, straight to your paired Mac. It ignores the rest on this phone.",15,false,10);
   add(permission,"Allow login notification access",true,this::openNotificationSettings);
   feedback=text(card,"",15,false,10);
   feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -88,10 +89,10 @@ public final class MainActivity extends Activity {
 
   manual=section(page,20);
   TextView codeLabel=text(manual,"Enter a login code manually",17,true,0);
-  text(manual,"If Android hides a code, use only the current sign-in message from the approved sender. Never use a code for payments or account changes.",15,false,6);
-  text(manual,"Sending confirms the message matches your login. The code goes to your paired Mac using the approved format. It is never saved or shown in AI chat.",14,false,6);
+  text(manual,"If Android hides a code, use only the message for the sign-in that waits on your Mac. Never use a code for payments or account changes.",15,false,6);
+  text(manual,"Sending confirms the message matches your login. The code goes straight to your paired Mac. It is never saved or shown in AI chat.",14,false,6);
   manualCode=new EditText(this);
-  manualCode.setHint("Six-digit login code");
+  manualCode.setHint("Login code");
   manualCode.setContentDescription("Account Access login code input");
   manualCode.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
   manualCode.setTransformationMethod(PasswordTransformationMethod.getInstance());
@@ -100,7 +101,7 @@ public final class MainActivity extends Activity {
     super.onInitializeAccessibilityNodeInfo(host,info);info.setPassword(true);
    }
   });
-  manualCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)});
+  manualCode.setFilters(new InputFilter[]{new InputFilter.LengthFilter(8)});
   field(manual,manualCode,codeLabel);
   sendCode=add(manual,"Send code to paired computer",false,this::sendManualCode);
   sendCode.setContentDescription("Send login code to paired computer");
@@ -135,7 +136,9 @@ public final class MainActivity extends Activity {
  String manualMessage(String result){
   switch(result){
    case "delivered":return "Code delivered to the paired computer.";
-   case "manual_code_invalid":return "Enter the six-digit code from the current login message.";
+   case "manual_code_invalid":return "Enter only the digits of the code from the current login message.";
+   case "http_403":return "Your Mac did not use this code. It needs exactly one waiting sign-in. Ask your AI to sign in again, then use the new code.";
+   case "http_401":return "Your Mac no longer accepts this pairing. Scan a new pairing QR from Account Access on your Mac.";
    case "computer_permission_required":return "Connect this phone to the paired computer before sending a code.";
    case "pairing_unavailable":return "Phone pairing is unavailable. Pair again from Account Access on the computer.";
    case "delivery_expired":return "The code expired before delivery. Request a fresh code and try again.";
@@ -198,6 +201,7 @@ public final class MainActivity extends Activity {
  }
  private void resetInputs(){
   getSharedPreferences("settings",0).edit().remove("disconnect_pending").apply();
+  mac=null;
   paste.setText("");manualCode.setText("");manualStatus.setText("");message("");
   rebindRequested=false;
  }
@@ -238,7 +242,7 @@ public final class MainActivity extends Activity {
    detail.setText("On your Mac, open Account Access and choose Pair Android phone. Keep both devices on the same private Wi-Fi.");
    source.setText("");
   }else{
-   source.setText("Approved sender  "+pair.optString("sender")+"\nSMS app  "+getSharedPreferences("settings",0).getString("sms_package",""));
+   source.setText((Pairing.every(pair)?"Sign-in codes for all your websites":"Approved sender  "+pair.optString("sender"))+"\nSMS app  "+getSharedPreferences("settings",0).getString("sms_package",""));
    if(!associated){
     status.setText("Connect your Mac");
     detail.setText("Pairing saved. Android needs your approval before messages can be shared.");
@@ -250,13 +254,37 @@ public final class MainActivity extends Activity {
     detail.setText("Pairing saved. Wait for notification access to connect before starting a sign-in.");
    }else{
     status.setText("Notifications connected");
-    detail.setText("Keep both devices on the same private Wi-Fi. Use the message test on your Mac to confirm delivery.");
+    if(!Pairing.every(pair))detail.setText("Keep both devices on the same private Wi-Fi. Use the message test on your Mac to confirm delivery.");
+    else if(mac==null){
+     status.setText("Checking your Mac");
+     detail.setText("Keep both devices on the same private Wi-Fi.");
+     answer(pair);
+    }else if("delivered".equals(mac)){
+     status.setText("Connected to your Mac");
+     detail.setText("Setup is complete for all your websites. Keep both devices on the same private Wi-Fi.");
+    }else if("http_401".equals(mac)){
+     status.setText("Pair this phone again");
+     detail.setText("Your Mac no longer accepts this pairing. Choose Disconnect phone, then scan a new QR from Account Access on your Mac.");
+    }else{
+     status.setText("Your Mac did not answer");
+     detail.setText("Check that both devices use the same private Wi-Fi, then open this app again. If you made a newer pairing code on your Mac, scan that one.");
+    }
    }
   }
  }
+ private void answer(JSONObject pair){
+  if(answering)return;
+  answering=true;
+  PhoneCodeDelivery.submitReady(getApplicationContext(),pair,result->runOnUiThread(()->{
+   answering=false;
+   if(isDestroyed())return;
+   mac=result;
+   refreshStatus();
+  }));
+ }
  @Override protected void onStart(){super.onStart();LoginNotifications.observe(listenerChange);}
  @Override protected void onStop(){LoginNotifications.removeObserver(listenerChange);super.onStop();}
- @Override protected void onResume(){super.onResume();refreshConnection();}
+ @Override protected void onResume(){super.onResume();mac=null;refreshConnection();}
  private void refreshConnection(){
   refreshStatus();
   if(LoginNotifications.connected())rebindRequested=false;
