@@ -70,6 +70,19 @@ def test_the_packaged_checks_include_one_phone_for_every_website(tmp_path, monke
             publisher.check_websites(tmp_path / "payload", tmp_path, build)
 
 
+@pytest.mark.parametrize("output,reason", [
+    (b"F.F\nFAILED ../../a folder/dev::test_one[passkey-first] - AssertionError: {'fictional': 'secret'}\n"
+     b"FAILED tests/test_website_rules.py::test_two - assert 1 == 2\n2 failed, 1 passed in 3.00s\n",
+     "candidate_check_failed:test_one[passkey-first], test_two"),
+    (b"stopped", "candidate_check_failed:python"),
+])
+def test_a_failed_packaged_check_names_its_tests_and_nothing_they_compared(monkeypatch, output, reason):
+    monkeypatch.setattr(publisher.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stdout=output, stderr=b""))
+    with pytest.raises(ValueError) as error:
+        publisher.command(["/image/bin/python", "-c", "checks"])
+    assert str(error.value) == reason
+
+
 def service(folder, monkeypatch, content=b"program"):
     folder.mkdir()
     for role in publisher.ROLES:

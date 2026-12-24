@@ -200,7 +200,9 @@ def command(argv, timeout=180, **kwargs):
         lines = re.findall(rb'test_verification_journey\.py", line ([0-9]+)', result.stderr)
         line = lines[-1].decode() if lines else 'startup'
         raise ValueError('packaged_signin_failed_at_' + line)
-    require(result.returncode == 0, 'candidate_check_failed:' + Path(argv[0]).name)
+    # Name the failed tests, never what they compared.
+    failed = [name.decode() for name in re.findall(rb'^(?:FAILED|ERROR) .*?::(\w+(?:\[[\w./:-]+\])?)', result.stdout, re.M)]
+    require(result.returncode == 0, 'candidate_check_failed:' + (', '.join(failed[:9]) or Path(argv[0]).name))
     return result
 
 
