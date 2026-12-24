@@ -273,7 +273,8 @@ def check_websites(payload, scratch, build=139):
     home = scratch / 'website-home'
     home.mkdir(mode=0o700)
     runtime = payload / 'runtime'
-    program = """
+    names = ['test_website_rules.py', 'test_website_login.py'] + (['test_website_phone.py'] if build >= 141 else [])
+    program = f"NAMES = {names!r}" + """
 from pathlib import Path
 import sys, account_access, playwright
 runtime, tests, deps = map(Path, sys.argv[1:])
@@ -281,7 +282,7 @@ assert __debug__ and Path(sys.executable).resolve().is_relative_to(runtime)
 sys.path.extend([str(deps), str(tests), str(tests.parent)])
 import pytest
 status = pytest.main(['-q', '-p', 'no:cacheprovider', '-c', '/dev/null', '--import-mode=importlib',
-                      str(tests / 'test_website_rules.py'), str(tests / 'test_website_login.py')])
+                      *(str(tests / name) for name in NAMES)])
 for name, module in list(sys.modules.items()):
     if name.split('.')[0] in ('account_access', 'playwright') and getattr(module, '__file__', None):
         assert Path(module.__file__).resolve().is_relative_to(runtime)
@@ -292,7 +293,7 @@ sys.exit(status)
                      env={'HOME': str(home), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
                           'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
     summary = result.stdout.splitlines()
-    expected = {139: 120, 140: 171}[build]
+    expected = {139: 120, 140: 171, 141: 380}[build]
     require(summary and re.fullmatch(rb'%d passed in [0-9.]+s(?: \([0-9:]+\))?' % expected, summary[-1]),
             'incomplete_website_checks')
     print(f'Passed {expected} packaged website sign-in, code and refusal checks with temporary accounts.', flush=True)
@@ -481,6 +482,8 @@ def main():
                         'tests/test_direct_sms_transport.py', 'tests/test_identity_contact_login.py'])
     if args.build in {139, 140, 141}:
         sources.extend(['tests/test_website_rules.py', 'tests/test_website_login.py', 'tests/websites.py'])
+    if args.build == 141:
+        sources.append('tests/test_website_phone.py')
     if args.build in {138, 139, 140, 141}:
         sources.extend(['tests/test_standard_site.py', 'tests/test_standard_site_journey.py',
                         'tests/test_authenticator_import.py', 'tests/test_signin_restart.py',
