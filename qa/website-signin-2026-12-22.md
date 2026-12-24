@@ -483,7 +483,7 @@ access again. A second check by the same reviewer found nothing left that has to
 
 ## Build 142
 
-Signed, accepted by Apple and ready to install on December 24. It replaces the app, the Python code and the three service programs. It answers in time on a busy Mac and signs in to [Namecheap](#namecheap) like any website.
+Signed, accepted by Apple and [installed](#installed-142) on December 24. It replaces the app, the Python code and the three service programs. It answers in time on a busy Mac and signs in to [Namecheap](#namecheap) like any website.
 
 | File | Value |
 | --- | --- |
@@ -509,6 +509,21 @@ Signed, accepted by Apple and ready to install on December 24. It replaces the a
   After the restart, run it with `--target 142 --after 11dafd6e-2878-426d-b84c-60d798c20eea 928234084 556369026`.
 - Both agents have the 142 startup helper and reported `READY` on 141.
 - The files are in `release-142`, next to the earlier releases. This exact package has not run on a copy of the Mac.
+
+## Installed 142
+
+The owner installed the update on December 24. The package script finished at 14:50:15 with
+`"checkpoint":"complete"` and the Mac started again at about 14:52.
+
+| Check after the restart | Result |
+| --- | --- |
+| Installed build, every public file and signature against the signed release | 142, matched |
+| Support folder and app link identity | same as before the update |
+| Background service | expected program, still on its first start, at a load of up to 901 |
+| Service priority | 31 to 37. Build 141 ran at 4 |
+| Codex and Claude Code | both `READY` about 5 minutes after the start, 141 needed about 8 |
+| Account list for an agent | 0.9 to 2.0 seconds at a load of 364, 486 entries. Build 141 took 11 to 33 seconds |
+| Accounts screen | the Namecheap card offers **Use website sign-in**, and its confirmation reads as designed |
 
 ## Not covered
 
