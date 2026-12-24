@@ -72,6 +72,10 @@ def candidate(build):
         return Candidate('2593bc7d955cc67bad82e2b514f3cf74c3b002b5',
                          'eb10571c93dcb135835bacc1e6a254c84c761068607aa49ae3be02cc0b5b18a2',
                          'd40c36407a627dbeb3c300ac3ab0ed8ad1639a78c3f9dc92aa55035e7232e117')
+    if build == 142:
+        return Candidate('7a5188f754c5674ea901f490d3f787f42c57ec2f',
+                         '85a6d0fe1a67d17a79dc4644cf9ad524676159eb0d8e33c6100ca190cc02386b',
+                         'ef5a99897508bc8f7456cc77a4032837de7adebc4c68b9711942788d2bb92a6b')
     raise ValueError('unknown_signin_build')
 
 # Load the test decorator separately. No development package directory is on
@@ -100,6 +104,9 @@ for mode in ('direct', 'restart', 'launchers'):
 def service_programs(build):
     """Digests of the service programs. From build 141 they come from the same commit as the app."""
     return {141: ('7fdd739e0d54ad280f2a5fbd35e1e16e85389a027e88559f99185880f48dc597',
+                  '4ea27305272ff627284a476fb1a25c4c970cb7f198c8381f7ab5af6d37ea769b',
+                  'd0ae59dae4b92b4f9ad74984273463cfdef830e3b35b546e9c1bf05a605587d9'),
+            142: ('33a07e495ad02f410bef04b508b078d5d0b1dbb0be03421d925c85c1d1536a20',
                   '4ea27305272ff627284a476fb1a25c4c970cb7f198c8381f7ab5af6d37ea769b',
                   'd0ae59dae4b92b4f9ad74984273463cfdef830e3b35b546e9c1bf05a605587d9')}.get(build, ())
 
