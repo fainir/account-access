@@ -1,4 +1,4 @@
-"""Exercise the notarized 136 installer, or the reviewed or notarized 137, 138 or 142 installer.
+"""Exercise the notarized 136 installer, or the reviewed or notarized 137, 138, 142 or 144 installer.
 
 Ordinary user only. No Installer transaction, system registration, owner data,
 or existing Mac permissions. Only the isolated test worker is ever stopped.
@@ -22,10 +22,12 @@ COUNTS = dict(files=25229, directories=2312, aliases=21)
 # Build 138 adds one program file.
 COUNTS138 = dict(COUNTS, files=25230)
 COUNTS142 = dict(files=25235, directories=2312, aliases=21)
+COUNTS144 = dict(files=25235, directories=2312, aliases=21)
 MANIFESTS = {136: '6e74a0903cf16b7fdcf8ef7b816358e398c5414a08469424315bac6b1a740cb5',
              137: 'd21c66a12f8a0789a65f6c0091fb7ffd6eabbd2c0ee8ee9a40cf04b1a18e6b64',
              138: '8e9e91b0201d4473d83c16b2663cb0bcfb6470ea1dd6e72d379c7dad2a64a194',
-             142: 'f2a512405a39a16f0e006c3438587a8a0d8fbd1ccd4c7904d68cc0672f1666e2'}
+             142: 'f2a512405a39a16f0e006c3438587a8a0d8fbd1ccd4c7904d68cc0672f1666e2',
+             144: '48318d1b41586fb619f43a11c4b984db259e4c7a5f5c102fd80d5ddbb8b13927'}
 # The final, stapled pair is distinct from the build folder's review inputs.
 DELIVERY_PACKAGE = 'Account-Access-0.8.0-build137-Mac-arm64.pkg'
 DELIVERY_DIGEST = '1e108006a52deaece002f1eecc4ce1658dba7d607fe520f18f7b5cb7347a92f8'
@@ -48,7 +50,7 @@ def verify_choices(raw):
 
 
 def counts(build):
-    return {138: COUNTS138, 142: COUNTS142}.get(build, COUNTS)
+    return {138: COUNTS138, 142: COUNTS142, 144: COUNTS144}.get(build, COUNTS)
 
 
 def materialize(work, *, repair, build=136):
@@ -236,7 +238,7 @@ def selected_package(mode, delivery=None):
         package, digest, release = PACKAGE, DIGEST, builder.RELEASE136
     else:
         action, _, number = mode.rpartition('-')
-        require(action in ('--candidate', '--notarized') and number in ('137', '138', '142'), 'unknown_install_image')
+        require(action in ('--candidate', '--notarized') and number in ('137', '138', '142', '144'), 'unknown_install_image')
         build, release = int(number), builder.RELEASES[number]
         plan = review.candidate(build)
         review.pinned(plan.source, plan.digest)
@@ -360,7 +362,7 @@ def run(work, mode='136', delivery=None):
 def main():
     args = sys.argv[1:]
     delivery = len(args) == 2 and args[0] == '--delivery-137' and Path(args[1]).is_absolute()
-    require((delivery or args in ([], *([f'--{kind}-{build}'] for kind in ('candidate', 'notarized') for build in (137, 138, 142))))
+    require((delivery or args in ([], *([f'--{kind}-{build}'] for kind in ('candidate', 'notarized') for build in (137, 138, 142, 144))))
             and sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0,
             'ordinary_mac_test_only')
     with tempfile.TemporaryDirectory(prefix='aa-', dir='/private/tmp') as folder:

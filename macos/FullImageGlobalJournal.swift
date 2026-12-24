@@ -7,7 +7,7 @@ import Darwin
 // Closed native selection; journal or package JSON never supplies a root path.
 enum PublicImageNamespace {
     case fullImage, runtimeUpgrade, ownerUpgrade, directRuntimeRecovery, runtimeJITRepair, ownerConnectionRepair, betterloopConnection, lemonSqueezyConnection, workerStartupRecovery, automaticSetup, loginNavigation, harelEmail
-    case opentelemetrySecurity, brokerStartupSecurity, harelSmsSecurity, agentSignIn, savedSignIn, smsRecovery, verificationSetup, websiteSignIn, websiteImport, serviceUpdate, serviceResponse, secondStep
+    case opentelemetrySecurity, brokerStartupSecurity, harelSmsSecurity, agentSignIn, savedSignIn, smsRecovery, verificationSetup, websiteSignIn, websiteImport, serviceUpdate, serviceResponse, secondStep, ownerCheck
     var name: String {
         switch self {
         case .fullImage: return "Account Access Full Images"
@@ -34,6 +34,7 @@ enum PublicImageNamespace {
         case .serviceUpdate: return "Account Access Service Update"
         case .serviceResponse: return "Account Access Service Response"
         case .secondStep: return "Account Access Second Step"
+        case .ownerCheck: return "Account Access Owner Check"
         }
     }
     var path: String { "/Library/Application Support/" + name }

@@ -751,3 +751,20 @@ as signed in. Each of these is now a test.
 
 One narrow limit stays, as before: a page that draws its account menu from saved data, while its server needs more
 than four seconds to refuse an old session, can still read as signed in until the next check.
+
+## Build 144
+
+Build 144 brings three fixes to the Mac: the setup screen shows the connected phone and mailbox (D107), the
+owner's **Check this sign-in now** really tries a stopped website again (D108), and a finished sign-in is
+recognised through the page's own account menu (D110).
+
+| Check on program commit `07522a8` | Result |
+| --- | --- |
+| Packaged build with its own Python and browser | sign-in, restart and both launchers; 15 SMS recovery, 45 setup and 649 website checks passed |
+| Full local test run | 6,669 passed, none failed |
+| Independent review of D110 | the first version was rejected; the fourth round approved the current one |
+
+The owner signed the app and the three service programs on December 24 at 22:50. The signed copy matches the
+tested one: its signature is valid, and the program, app and service hashes are the pinned ones. The update from
+143 changes 19 files in 15 steps. Its installer tests and the four native update and rollback probes passed on the
+signed files.

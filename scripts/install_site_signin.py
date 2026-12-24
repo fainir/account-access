@@ -37,6 +37,7 @@ WEBSITE_IMPORT_WHEEL = "24c549c42171d640f65ab4b8b884fa573fefb120244c253794e59227
 SERVICE_UPDATE_WHEEL = "eb10571c93dcb135835bacc1e6a254c84c761068607aa49ae3be02cc0b5b18a2"
 SERVICE_RESPONSE_WHEEL = "85a6d0fe1a67d17a79dc4644cf9ad524676159eb0d8e33c6100ca190cc02386b"
 SECOND_STEP_WHEEL = "6736eed0c36f895fa2ffdfd27a64bf7e9d65ec603d1b101c14f4b0eba8a43cad"
+OWNER_CHECK_WHEEL = "fa7e283b38de87e87f431ad1de2b71e2e3d34bd7d5e3f44e2241d62129c0210b"
 
 
 def reviewed_program():
@@ -51,7 +52,7 @@ def reviewed_program():
         data = stream.read(2_000_001)
     digest = hashlib.sha256(data).hexdigest()
     wheels = (AUTOMATIC_SETUP_WHEEL, WEBSITE_SIGNIN_WHEEL, WEBSITE_IMPORT_WHEEL, SERVICE_UPDATE_WHEEL, SERVICE_RESPONSE_WHEEL,
-              SECOND_STEP_WHEEL)
+              SECOND_STEP_WHEEL, OWNER_CHECK_WHEEL)
     return data if digest in COMBINED_GUIDANCE or digest in wheels else None
 
 
