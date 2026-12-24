@@ -660,3 +660,25 @@ SHA-256 `c2eb4e3289df3311608579ce2180a87feafa173d8e52879d79cf9c937ab9e36c`, is s
 Gatekeeper and its expanded files passed the native update probe. Two builds of the agent helper were
 identical. The installed build 142 matched its signed release right before the update. The after-restart
 command with its values is in `release-143/baseline-142.txt`, next to the package.
+
+## Installed 143
+
+The owner installed the update on December 24 at 19:14 and restarted the Mac at 19:25.
+
+| Check on the installed Mac | Result |
+|---|---|
+| Installer | its own script ended with `UPDATED_GUI_UNVERIFIED`, checkpoint complete; one run |
+| Files | every file and signature matches the signed 143 release, the expected broker runs, a new boot session |
+| After the restart | the worker started by itself and both agents were ready 4 minutes later, at a load above 500 |
+| Agent helper | replaced with the 143 one; its command files are verified for Codex and Claude Code |
+| Accounts | 485 connections and 479 websites on request, as before the update |
+| Mailbox and phone | both still say "On for all your websites" |
+| Work while idle | 1.20 s of processor time in 45 s and 1.12 s in 41 s, 2.7% of one processor. Build 142 used 14% |
+| Stop reasons | the app names a different, fitting reason for each stopped website, and an agent gets the same one for GitHub |
+
+One mistake was found on the screen. "Set up automatic sign-in" still offered "Connect my Android phone" while
+the phone was connected for all websites, because it knew only phones paired for one account. On a Mac without a
+phone that button led to a test pairing, not to the single one for all websites. The screen now shows the same
+cards for the mailbox and the phone as Verification, and stays open after a choice (D107). The screen checks cover
+no phone, a waiting phone, a phone away from its Wi-Fi and a connected one. They fail with the earlier screen.
+This is in the source and not on the Mac yet.

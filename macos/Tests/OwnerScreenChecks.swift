@@ -680,6 +680,25 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(channel.websiteRequests.count == phoneRequests + 1 && channel.websiteRequests[phoneRequests].count == 2
             && channel.websiteRequests[phoneRequests]["stop"] as? Bool == true && channel.websiteRequests[phoneRequests]["consent"] as? Bool == true)
         precondition(!owner.websitePhoneConnected && labels().contains("One-time setup"))
+        // The setup screen offers the same single choices, never the test pairing, and stays open after one is made.
+        owner.showAutomaticSetup()
+        precondition(!labels().contains("SMS on Android") && !labels().contains("Gmail or email"))
+        precondition(buttons().filter { $0.title == "Connect my Android phone" }.map(\.action) == [#selector(AccountAccess.pairWebsitePhone(_:))])
+        buttons().first { $0.title.hasPrefix("Use ") && $0.title.hasSuffix(" for all my websites") }!.performClick(nil)
+        awaitResponse()
+        precondition(owner.section == "automatic-setup" && owner.websiteMailbox == mailbox && labels().contains("On for all your websites"))
+        for (phone, status) in [(["prepared": true, "connected": false], "Waiting for your phone"),
+                                (["prepared": true, "connected": true, "away": true], "Waiting for your usual Wi-Fi"),
+                                (["prepared": true, "connected": true, "away": false], "On for all your websites")] {
+            channel.state["website_phone"] = phone
+            channel.state["website_mailbox"] = NSNull()
+            owner.accept(channel.state)
+            owner.showAutomaticSetup()
+            precondition(labels().contains(status) && !buttons().contains { $0.title == "Connect my Android phone" })
+        }
+        buttons().first { $0.title == "Stop using this phone" }!.performClick(nil)
+        awaitResponse()
+        precondition(owner.section == "automatic-setup" && !owner.websitePhoneConnected)
         // An earlier fixed connection offers one way forward. Its login moves only after the owner confirms.
         let earlierLogin = "https://www.namecheap.com/myaccount/login/"
         channel.state["accounts"] = [["account": "personal-namecheap", "label": "Namecheap", "environment": "live", "saved_login_available": true,

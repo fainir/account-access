@@ -2343,21 +2343,27 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         buttons(in: passwords, [(saved > 0 ? "Import more passwords" : "Import my passwords", #selector(importPasswords)),
                                 ("Keep passwords current", #selector(showPasswordSync))])
 
-        let checked = serviceEnvironment != "controlled-demo" && (mailboxes.contains {
-            $0["host"] as? String != "127.0.0.1"
-                && ($0["connection_check"] as? [String: Any])?["status"] as? String == "VERIFIED"
-        } || mailboxOAuth.contains {
-            $0["environment"] as? String == "personal" && $0["publisher_configured"] as? Bool == true
-                && Self.googleMailboxState($0).identityChecked
-        })
-        let email = card("Gmail or email", checked
-                         ? "Approved websites reuse your checked mailbox. Choose it when adding another website."
-                         : "Connect and check your mailbox once so supported websites can use fresh sign-in emails.",
-                         status: checked ? "Mailbox checked" : nil)
-        if mailboxes.isEmpty && !mailboxOAuth.contains(where: { $0["connected"] as? Bool == true }) {
-            buttons(in: email, [("Connect Gmail or email", #selector(showEmailSetup))])
+        // Added websites share one mailbox and one phone, so their setup is the same card as in Verification.
+        let websites = accounts.contains { Self.isAddedWebsite($0["account"] as? String) }
+        if websites && !websiteMailboxes.isEmpty {
+            showWebsiteMailbox()
         } else {
-            buttons(in: email, [("Review my email connection", #selector(showFactors))])
+            let checked = serviceEnvironment != "controlled-demo" && (mailboxes.contains {
+                $0["host"] as? String != "127.0.0.1"
+                    && ($0["connection_check"] as? [String: Any])?["status"] as? String == "VERIFIED"
+            } || mailboxOAuth.contains {
+                $0["environment"] as? String == "personal" && $0["publisher_configured"] as? Bool == true
+                    && Self.googleMailboxState($0).identityChecked
+            })
+            let email = card("Gmail or email", checked
+                             ? "Approved websites reuse your checked mailbox. Choose it when adding another website."
+                             : "Connect and check your mailbox once so supported websites can use fresh sign-in emails.",
+                             status: checked ? "Mailbox checked" : nil)
+            if mailboxes.isEmpty && !mailboxOAuth.contains(where: { $0["connected"] as? Bool == true }) {
+                buttons(in: email, [("Connect Gmail or email", #selector(showEmailSetup))])
+            } else {
+                buttons(in: email, [("Review my email connection", #selector(showFactors))])
+            }
         }
 
         let linked = sources.filter {
@@ -2368,21 +2374,25 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let smsSaved = !smsSources.isEmpty
         let smsVerified = smsSaved && smsSources.allSatisfy { $0["delivery_verified"] as? Bool == true }
         let canPair = !approvedPhoneSources.isEmpty
-        let smsDetail = smsSaved && !smsVerified
-            ? "Finish pairing on Android. SMS delivery will be checked when your AI requests a sign-in. A saved connection alone does not confirm delivery."
-            : smsSaved || canPair
-                ? "Only matching sign-in texts for approved accounts can be used. Keep the paired Android phone available."
-                : "Pair Account Access Phone and check delivery with a test text. Only approved accounts with a matching SMS filter can use login texts."
-        let sms = card("SMS on Android", smsDetail,
-                       status: smsVerified ? "SMS delivery verified" : smsSaved ? "SMS source saved" : canPair ? nil : androidTestStatus,
-                       good: smsSaved ? smsVerified : androidTestVerified)
-        if canPair {
-            buttons(in: sms, [("Connect my Android phone", #selector(showApprovedPhoneSources))])
-        } else if !smsSaved && androidConnectionTest["available"] as? Bool == true {
-            let title = androidTestVerified ? "Review Android test" : androidTestPrepared ? "Continue Android setup" : "Connect my Android phone"
-            buttons(in: sms, [(title, #selector(showAndroidTest))])
+        if websites && (websitePhoneConnected || !smsSaved && !canPair) {
+            showWebsitePhone()
         } else {
-            buttons(in: sms, [("Review SMS verification", #selector(showFactors))])
+            let smsDetail = smsSaved && !smsVerified
+                ? "Finish pairing on Android. SMS delivery will be checked when your AI requests a sign-in. A saved connection alone does not confirm delivery."
+                : smsSaved || canPair
+                    ? "Only matching sign-in texts for approved accounts can be used. Keep the paired Android phone available."
+                    : "Pair Account Access Phone and check delivery with a test text. Only approved accounts with a matching SMS filter can use login texts."
+            let sms = card("SMS on Android", smsDetail,
+                           status: smsVerified ? "SMS delivery verified" : smsSaved ? "SMS source saved" : canPair ? nil : androidTestStatus,
+                           good: smsSaved ? smsVerified : androidTestVerified)
+            if canPair {
+                buttons(in: sms, [("Connect my Android phone", #selector(showApprovedPhoneSources))])
+            } else if !smsSaved && androidConnectionTest["available"] as? Bool == true {
+                let title = androidTestVerified ? "Review Android test" : androidTestPrepared ? "Continue Android setup" : "Connect my Android phone"
+                buttons(in: sms, [(title, #selector(showAndroidTest))])
+            } else {
+                buttons(in: sms, [("Review SMS verification", #selector(showFactors))])
+            }
         }
 
         let authenticators = linked.filter { $0["kind"] as? String == "totp" }.count
@@ -5405,15 +5415,17 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
 
     @objc func stopWebsitePhone(_ sender: NSButton) {
         guard !busy, sender.isDescendant(of: stack) else { return }
-        changeWebsite("owner/website/phone", ["stop": true, "consent": true], confirmed: "DISCONNECTED") { self.showFactors() }
+        let back = section == "automatic-setup" ? showAutomaticSetup : showFactors
+        changeWebsite("owner/website/phone", ["stop": true, "consent": true], confirmed: "DISCONNECTED") { back() }
     }
 
     @objc func chooseWebsiteMailbox(_ sender: NSButton) {
         guard !busy, sender.isDescendant(of: stack) else { return }
         let mailbox = sender.identifier?.rawValue
         guard mailbox == nil || websiteMailboxes.contains(where: { $0["id"] as? String == mailbox }) else { return }
+        let back = section == "automatic-setup" ? showAutomaticSetup : showFactors
         changeWebsite("owner/website/mailbox", ["mailbox": mailbox ?? NSNull(), "consent": true],
-                      confirmed: mailbox == nil ? "DISCONNECTED" : "CONNECTED") { self.showFactors() }
+                      confirmed: mailbox == nil ? "DISCONNECTED" : "CONNECTED") { back() }
     }
 
     private func showWebsiteList(_ websites: [[String: Any]]) {
