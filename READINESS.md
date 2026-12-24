@@ -131,6 +131,8 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D101 | Move the saved Namecheap login to the ordinary website sign-in | Accounts screen, password import, website sign-in | verified | The earlier fixed connection could not enter an emailed code. On December 24 the owner moved it with [one click](qa/website-signin-2026-12-22.md#namecheap) in installed 142. The sign-in itself is refused by Namecheap (F11). Serves F2/F12. | 2026-12-24 |
 | D102 | Say so when a website's check for humans refuses the sign-in, and never blame the password | website sign-in, both agents | building (Claude) | Found with Namecheap. [Fixed in the source](qa/website-signin-2026-12-22.md#namecheap-refuses-automated-browsers) with 17 new tests and an independent review. Next: deliver it with the next Mac update, after one real website has signed in, so the owner installs once. Serves F2/F6. | |
 | D103 | Accept the emailed or texted code when the login page has its own name, such as cloud.example.com | Verification, website sign-in | building (Claude) | Found while choosing the next real website: build 142 looks only for codes from the exact page name. [Fixed in the source](qa/website-signin-2026-12-22.md#codes-for-a-login-page-with-its-own-name) for names that websites keep for themselves. Next: deliver it with D102. Serves F3/F4/F12. | |
+| D104 | Use a connected code when the website first asks for a passkey, security key or phone approval | website sign-in, both agents | building (Claude) | Found with [GitHub](qa/website-signin-2026-12-22.md#github-asks-for-something-else-first): the password step passed, the second step was not recognised. Fixed in the source with tests; not on the Mac yet |
+| D105 | Keep the page details of every stopped website, also GitHub | Accounts, website details | building (Claude) | Build 142 skipped them for `github.com`. Fixed in the source with a test; not on the Mac yet |
 
 ## Gates
 
@@ -238,8 +240,8 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 The Mac runs [build 142](qa/website-signin-2026-12-22.md#installed-142). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-142`, next to `release-138` below. No reinstall or repeat approval.
 
-1. D91: ask the owner for one website whose login page allows automatic sign-in, then let one agent sign in once. A code it sends closes part of D90. Do not repeat a submission or try other accounts one after another.
-2. D102 and D103: put the fixes in the next Mac update, with anything that sign-in shows. Until then choose a website whose login page is on its main address.
+1. D102 to D105: put the fixes in the next Mac update (143).
+2. D91: after that update, one GitHub sign-in. The owner approved GitHub and its one try on build 142 is used, so the owner first presses **Check this sign-in now** for it. Do not repeat a submission or try other accounts one after another.
 3. F10: the [142 package for new Macs](qa/first-install-142.md) passed in an empty folder. Do not sign it. Build the package again with the next Mac update, so the owner signs once.
 
 D88 and D89 are complete. Preserve the [notarized 138 first installer](qa/first-install-138.md#notarized-delivery) and its source in `release-138/first-install-138` outside the checkout. Preserve the [signed update](qa/automatic-setup-138.md#signed-update-with-the-new-file-check), baseline and source in `/Users/nirfeinstein/Documents/Codex/2026-11-06/finish-this-product/release-138`. The installation follow-up is deleted. No reinstall or repeat approval. Keep PR3 in draft.
@@ -254,6 +256,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-24 - One [GitHub sign-in](qa/website-signin-2026-12-22.md#github-asks-for-something-else-first) passed the password step and stopped at a second step the app did not recognise. Fixed in the source (D104, D105) for the next Mac update.
 - 2026-12-24 - The phone is connected for all websites. [Namecheap refuses automated browsers](qa/website-signin-2026-12-22.md#namecheap-refuses-automated-browsers): one try, nothing was sent. The app will now name such a refusal instead of blaming the password (D102).
 - 2026-12-24 - [Build 142](qa/website-signin-2026-12-22.md#installed-142) is installed. It answers in time on a busy Mac and signs in to Namecheap like any website. 6,545 tests, 642 packaged checks and the update and rollback checks passed.
 - 2026-12-24 - [Build 141 is installed](qa/website-signin-2026-12-22.md#installed-141). The owner imported a whole export at once and turned on one mailbox for all websites. [The first two real websites](qa/website-signin-2026-12-22.md#one-import-and-the-first-real-websites) did not sign in: one old password and one username that the form does not take. The clearer stop reasons (D99) are written for the next build.

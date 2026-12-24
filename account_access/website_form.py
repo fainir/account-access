@@ -97,25 +97,92 @@ FIND = r"""() => {
         return options.length && rank(options[0]) >= 2 ? options[0] : null;
     };
     const page = words(document.body ? document.body.innerText : '').slice(0, 20000);
-    const near = field => {
+    const near = root => {
         // Links and buttons offer other methods. They do not describe this one.
-        const root = area(field);
-        const copy = words((root === document.body ? document.body : root).innerText);
-        let value = copy;
-        for (const element of elements) {
-            if ((element.tagName === 'A' || button(element)) && inside(element, root)) {
-                const label = caption(element);
-                if (label.length > 2) value = value.split(label).join(' ');
+        const found = [], nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = nodes.nextNode(), count = 0; node && count < 20000; node = nodes.nextNode(), count += 1) {
+            let parent = node.parentElement;
+            if (!node.data.trim() || !parent || parent.closest('button, [role=button], option, script, style, noscript, template')) continue;
+            const link = parent.closest('a');
+            if (link) {  // "Enter the code from your [authenticator app]" is a sentence. "You can also [use SMS]" is another way.
+                const before = words(link.previousSibling && link.previousSibling.nodeType === Node.TEXT_NODE ? link.previousSibling.data : '');
+                if (!/\b(from (your|the|an)|(in|open) (your|the))$/.test(before)) continue;
             }
+            while (parent.parentElement && getComputedStyle(parent).display === 'contents') parent = parent.parentElement;
+            if (parent.checkVisibility({visibilityProperty: true, opacityProperty: false})) found.push(node.data);
         }
-        return value;
+        return words(found.join(' ')).slice(0, 20000);
     };
     const kinds = value => {
         const found = [];
         if (/authenticat\w+ app|authenticator|authentication app|authy|1password|code generator|totp|אפליקציית.?אימות/.test(value)) found.push('totp');
-        if (/text(ed)? (you|message)|text message|\bsms\b|(sent|send).{0,40}(phone|mobile|number)|phone number ending|מסרון|נייד/.test(value)) found.push('sms');
+        if (/text(ed)? (you|message)|text message|\bsms\b|(sent|send)(?:(?!request|notification|prompt).){0,40}(phone|mobile|number)(?! app\b)|phone number ending|מסרון|נייד/.test(value)) found.push('sms');
         if (/(sent|send|check|e-?mailed).{0,60}(e-?mail|inbox|@)|e-?mail.{0,40}code|code.{0,40}e-?mail|למייל|דוא.?ל/.test(value)) found.push('email');
         return found;
+    };
+    // Other ways to confirm this sign-in that the page offers. A control counts only when its whole label says so.
+    const code = '(?:(?:an? |the |my |your )?(?:one[- ]time |verification |security |login |sign[- ]?in |authentication |access )?(?:pass)?code)';
+    const start = '(?:(?:use|try|choose|select|get|enter|receive|send|request|verify|confirm|authenticate)(?: me)? )?(?:' + code
+        + ' )?(?:(?:with|using|via|by|through|from|in|on) )?(?:an? |the |my |your )?';
+    const phone = '(?:(?: to)?(?: (?:my|your))?(?: (?:phone|mobile|cell)(?: number)?| number)?(?: ending (?:in|with))?[ +()x*•.\\d-]*)';
+    const whole = (...parts) => new RegExp('^(?:' + parts.join('|') + ')(?: instead)?[ .…›>→]*$');
+    const labelled = {
+        totp: whole(start + '(?:google |microsoft |mobile |two-factor |2fa )?(?:authenticator|authentication app|totp)(?: app(?:lication)?)?(?: \\(totp\\))?(?: code)?',
+            '(?:שימוש ב|באמצעות |קוד מ)?אפליקציית ?ה?אימות'),
+        sms: whole(start + '(?:sms|text message|text)(?: ?/ ?(?:sms|text message|text))?(?: ' + code + '| message)?' + phone,
+            '(?:text|sms)(?: me)?(?: ' + code + ')?' + phone, 'send ' + code + ' to (?:my |your )?(?:phone|mobile)(?: number)?',
+            '(?:שליחת |שלחו? )?(?:לי )?(?:קוד )?(?:ב|באמצעות )?(?:מסרון|sms|הודעת טקסט|הודעת sms)(?: לנייד)?'),
+        email: whole('(?:(?:use|try|choose|select|get|receive|send|request)(?: me)? )?(?:' + code + ' )?(?:(?:with|using|via|by|through|from) )?(?:an? |my |your )?e-?mail(?: me)?(?: '
+            + code + ')?(?:(?: to)? \\S+@\\S+)?', 'send ' + code + ' to (?:(?:my |your )?e-?mail(?: address)?|\\S+@\\S+)',
+            '(?:שליחת |שלחו? )?(?:לי )?(?:קוד )?(?:ב|ל|באמצעות )?(?:מייל|אימייל|דוא.?ל)')};
+    const ask = whole('(?:send|get|request|receive)(?: me)? ' + code, '(?:שליחת|שלחו?|קבלת) (?:לי )?קוד');
+    const wider = whole('(?:show |see |view )?(?:more|other)(?: (?:sign[- ]?in|verification|authentication|two-factor))? (?:options|ways|methods)',
+        '(?:try|use|choose|select) (?:another|a different)(?: (?:sign[- ]?in|verification|authentication|two-factor))? (?:way|method|option)(?: to (?:sign|log) in)?',
+        'אפשרויות נוספות', '(?:ניסיון |לנסות |נסה )?(?:ב)?דרך אחרת');
+    // Any of these words anywhere in the control means that it does something else.
+    const unsafe = /set ?up|\bget (the|an?|our) (google |microsoft )?auth|\badd\b|enable|disable|turn o|activate|default|prefer|trust|remember|replac|resend|again|new code|another code|install|download|learn|help|lost|can.?t|cannot|don.?t|unable|chang|updat|edit|manage|remov|delet|recover|reset|support|contact|\bcall|approve|notification|push|\blink|sign ?(up|out)|log ?out|newsletter|הוספ|הסר|הגדר|שכח|שינוי|ביטול|איפוס|השבת|שוב|קישור/;
+    const leave = /(^|[^a-z])(log|sign)[-_ ]?(out|off)([^a-z]|$)|^(התנתק(ות)?|יציאה)$/;
+    const member = () => elements.some(element => ['A', 'BUTTON', 'FORM'].includes(element.tagName) && (
+        leave.test(attribute(element, 'href').split('?')[0]) || leave.test(attribute(element, 'action').split('?')[0])
+        || (element.tagName !== 'FORM' && words(element.textContent).length < 40 && leave.test(words(element.textContent)))));
+    const offered = () => {
+        const signed = member();
+        if (signed && /settings|preferences|manage|enabled|disable|turn off|הגדרות/.test(page)) return;  // Account settings, not a sign-in.
+        if (elements.some(element => element.tagName === 'TEXTAREA' && shown(element))) return;  // A message to someone, not a sign-in.
+        const says = near(document.body);
+        const already = /\b(code|text|sms|message|e-?mail) (that )?(was |has been |just |we (just )?)?sent\b|\b(sent|texted|e-?mailed) (you|your|an?|the|to|it)\b(?!.{0,20}(request|notification|prompt))|on (its|the) way|שלחנו|נשלח/.test(says);
+        result.promises = /(will|.ll|going to|about to) (now )?(send|text|e-?mail)|to (receive|get) (an?|your|the) .{0,30}(code|text|sms|message)|כדי לקבל|לקבלת|לשלוח/.test(says);
+        const listed = {totp: [], sms: [], email: []}, asks = {sms: [], email: []}, any = [], others = [];
+        const told = result.methods.length ? result.methods : kinds(says);
+        for (const element of elements) {
+            const pressed = button(element);
+            if (!pressed && (element.tagName !== 'A' || !shown(element) || !element.href || element.origin !== location.origin)) continue;
+            if (element.disabled || attribute(element, 'aria-disabled') === 'true') continue;
+            // A form with something else to fill in, such as a message to support, is not a choice.
+            if (result.kind !== 'code' && element.form && [...element.form.elements].some(item => shown(item)
+                && item.tagName === 'INPUT' && text.includes(item))) continue;
+            const full = caption(element), label = words((element.innerText || '').trim().split('\n')[0]) || full;
+            if (full.length > 160 || unsafe.test(full)) continue;
+            const kind = Object.keys(labelled).filter(name => labelled[name].test(label));
+            if (kind.length > 1 || signed && /^(text|sms|e-?mail|מייל|אימייל)$/.test(label)) continue;
+            // "Text message" can only choose the way. "Text me a code" already sends one.
+            const sends = pressed && /^(send|request)\b|^(text|e-?mail) me\b|^(text|e-?mail)\b.*\bcode\b|^(שליח|שלח)/.test(label);
+            if (kind.length) (sends && asks[kind[0]] ? asks : listed)[kind[0]].push(element);
+            else if (pressed && ask.test(label)) any.push(element);
+            else if (wider.test(label)) others.push(element);
+        }
+        // A label can sit inside its own control. Two different controls are a question for the owner.
+        const only = list => list.length && list.every(item => item === list[0] || inside(item, list[0])
+            || item.tagName === 'A' && item.href === list[0].href) ? list[0] : null;
+        for (const name of Object.keys(labelled)) {
+            const send = !asks[name] ? null : asks[name].length ? only(asks[name]) : told.length === 1 && told[0] === name ? only(any) : null;
+            const choice = listed[name].length ? only(listed[name]) : send;
+            if (choice) result.offers[name] = choice;
+            if (send && !already) result.sends[name] = send;
+            else if (send && choice === send) delete result.offers[name];
+        }
+        result.more = only(others);
+        result.place = [result.kind, location.pathname, ...Object.keys(result.offers), result.more ? 'more' : ''].join(':');
     };
 
     const captcha = elements.some(element => shown(element) && (
@@ -128,7 +195,8 @@ FIND = r"""() => {
         && /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|try again|locked|too many|expired|שגוי|לא נכונ|נסה שוב/.test(words(element.innerText || ''))));
 
     const result = {kind: 'none', username: null, password: null, code: [], submit: null, link: null,
-                    methods: [], error: alerts, captcha, signature: '', asks: false, member: false, size: page.length};
+                    methods: [], error: alerts, captcha, signature: '', asks: false, member: false, size: page.length,
+                    offers: {}, sends: {}, more: null, place: '', promises: false};
     // Generated ids can change whenever a page redraws, so they are left out.
     const signature = field => [result.kind, field.type, field.name || attribute(field, 'autocomplete'), ...result.methods].join(':');
     const finish = field => {
@@ -148,9 +216,12 @@ FIND = r"""() => {
     if (codes.length && !passwords.length) {
         result.kind = 'code';
         result.code = codes;
-        result.methods = kinds(near(codes[0]));
-        if (!result.methods.length) result.methods = kinds(page);
-        return finish(codes[0]);
+        result.methods = kinds(near(area(codes[0])));
+        if (!result.methods.length) result.methods = kinds(near(document.body));
+        if (!result.methods.length) result.methods = kinds(page);  // Only a "Resend SMS" button may say it.
+        finish(codes[0]);
+        offered();
+        return result;
     }
     if (chosen) {
         const field = chosen, root = area(field);
@@ -192,17 +263,15 @@ FIND = r"""() => {
         const email = match(/^((sign|log)[ -]?in|login|continue|use) (with |using |your )?(an? )?(e-?mail|password)( address| and password)?$|^(כניסה|התחברות|המשך) (עם|באמצעות) (מייל|אימייל|דוא.?ל|סיסמה)$/);
         result.link = email || match(/^(sign|log)[ -]?in$|^login$|^(sign|log)[ -]?in or (sign|log|create)[a-z -]*$|already have an account|^ל?(כניסה|התחבר(ות)?)( לחשבון| לאתר)?$/);
         result.asks = Boolean(email);
-        const leave = /(^|[^a-z])(log|sign)[-_ ]?(out|off)([^a-z]|$)|^(התנתק(ות)?|יציאה)$/;
-        result.member = elements.some(element => ['A', 'BUTTON', 'FORM'].includes(element.tagName) && (
-            leave.test(attribute(element, 'href').split('?')[0]) || leave.test(attribute(element, 'action').split('?')[0])
-            || (element.tagName !== 'FORM' && words(element.textContent).length < 40 && leave.test(words(element.textContent)))));
+        result.member = member();
         // A short page that is still asking for proof, with nothing to fill in yet.
         // Such a page can already offer to sign out, so that does not settle it.
         const factor = /(two|2|multi)[- ]?(factor|step)|אימות דו/.test(page)
             && !(result.member && /(enable|set ?up|turn on|add|manage|protect|הפעל)/.test(page));
-        if (!result.link && page.length < 2500 && (factor
+        if (!result.link && page.length < 2500 && (factor || !result.member && /verify (your|this) device|device verification/.test(page)
             || /verify (it.?s you|that it.?s you|your identity|your account)|verification (code|method)|(choose|select|pick|how).{0,40}(code|verif)|לאמת את/.test(page))) result.kind = 'choice';
     }
+    if (['passkey', 'device', 'choice'].includes(result.kind)) offered();
     return result;
 }"""
 
@@ -223,6 +292,11 @@ class Form(NamedTuple):
     asks: bool = False    # A visitor would have to sign in here.
     member: bool = False  # The page offers to sign out.
     size: int = 0         # Characters of visible text.
+    offers: dict = {}     # Controls for other ways to confirm this sign-in, by kind.
+    sends: dict = {}      # Buttons that ask the website to send a code, by kind.
+    more: object = None   # The control that shows those other ways.
+    place: str = ""       # Tells one page with such controls from the next.
+    promises: bool = False  # The page says that it will send a code, not that it did.
 
 
 LOADING = Form("loading")
@@ -235,16 +309,22 @@ def find(page):
         try:
             facts = found.evaluate("value => ({kind: value.kind, codes: value.code.length, methods: value.methods, "
                                    "error: value.error, captcha: value.captcha, signature: value.signature, "
-                                   "asks: value.asks, member: value.member, size: value.size})")
+                                   "asks: value.asks, member: value.member, size: value.size, "
+                                   "offers: Object.keys(value.offers), sends: Object.keys(value.sends), place: value.place, promises: value.promises})")
 
             def element(name):
                 return found.get_property(name).as_element()
+
+            def elements(name):
+                values = found.get_property(name)
+                return {kind: values.get_property(kind).as_element() for kind in facts[name]}
 
             codes = found.get_property("code")
             return Form(facts["kind"], element("username"), element("password"),
                         tuple(codes.get_property(str(index)).as_element() for index in range(facts["codes"])),
                         element("submit"), element("link"), tuple(facts["methods"]),
-                        facts["error"], facts["captcha"], facts["signature"], facts["asks"], facts["member"], facts["size"])
+                        facts["error"], facts["captcha"], facts["signature"], facts["asks"], facts["member"], facts["size"],
+                        elements("offers"), elements("sends"), element("more"), facts["place"], facts["promises"])
         finally:
             found.dispose()
     except PlaywrightError:

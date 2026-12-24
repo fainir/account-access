@@ -30,6 +30,53 @@ def code_form(copy, action="/code"):
             '<button type="button">Use another method</button><button>Verify</button></form>')
 
 
+# After the password, these websites first ask for something else and offer a code as another way.
+WAYS = ('<ul{}><li><a href="/second">Use your passkey</a></li><li><a href="/second/mobile">Example Mobile</a></li>'
+        '<li><a href="/second/app">Authenticator app</a></li><li><a href="/second/sms">SMS/Text message</a></li>'
+        '<li><a href="/second/recovery">Use a recovery code or begin account recovery</a></li></ul>')
+HIDDEN = ("<button type=\"button\" onclick=\"const list = document.querySelector('ul'); list.hidden = !list.hidden\">More options</button>"
+          + WAYS.format(" hidden"))
+KEY = '<h1>Two-factor authentication</h1><h2>Security key</h2><p>When you are ready, authenticate using the button below.</p><button>Use security key</button>'
+APP = '<h1>Two-factor authentication</h1>' + code_form("", "/second/app").replace("Use another method", "Cancel") + "<p>Open your two-factor authenticator (TOTP) app to view your code.</p>"
+SECOND = {
+    "passkey-first": {
+        "": "<h1>Two-factor authentication</h1><p>Use your passkey to verify it is you.</p><button>Use passkey</button>" + HIDDEN,
+        "/app": APP + WAYS.format(""),
+        "/sms": '<h1>Two-factor authentication</h1><p>We will send a text message to your phone.</p><form method="post" action="/second/sms/send">'
+                "<button>Send SMS</button></form>" + HIDDEN,
+        "/sms/code": "<h1>Two-factor authentication</h1>" + code_form("We just sent a text message with your code.", "/second/sms/code") + HIDDEN},
+    "key-first": {"": KEY + WAYS.format("")},
+    "phone-first": {"": "<h1>Two-factor authentication</h1><p>We sent a request to your Example Mobile app. Approve it on your phone.</p>" + WAYS.format("")},
+    "app-first": {"": APP.replace("/second/app", "/second") + HIDDEN},
+    "plain-send": {"": "<h1>Two-factor authentication</h1><p>We will send a text message to your phone.</p>"
+                       '<form method="post" action="/second/sms/send"><button>Send code</button></form>'},
+    # Every request shows the same button under a new address, and never a field for the code.
+    "redraws": {"": KEY + '<a href="/second/sms">Text message</a>',
+                "/sms": '<h1>Two-factor authentication</h1><p>We will send a text message to your phone.</p>'
+                        '<form method="post" action="/second/sms/send"><button>Send code</button></form>'},
+    # The first control already sends a text here, and the next page says so.
+    "sent-already": {"": KEY + '<form method="post" action="/second/sms/send"><button>SMS</button></form><button>Email me a code</button>',
+                     "/sms/code": '<h1>Two-factor authentication</h1><p>We sent a text message to your phone.</p>'
+                                  '<form method="post" action="/second/sms/send"><button>Send code</button></form><button>Email me a code</button>'},
+    "code-sent": {"": KEY + '<form method="post" action="/second/sms/send"><button>SMS</button></form>',
+                  "/sms/code": '<h1>Two-factor authentication</h1><p>Text message sent.</p><form method="post" action="/second/sms/send"><button>Send SMS</button></form>'},
+    "unsaid": {"": KEY + '<form method="post" action="/second/sms/send"><button>SMS</button></form>',
+               "/sms/code": '<h1>Two-factor authentication</h1><form method="post" action="/second/sms/send"><button>Send SMS</button></form>'},
+    # The first control only chooses the way. The next page has the button that sends.
+    "chooses": {"": KEY + '<form action="/second/sms"><button>Text message</button></form>'},
+    "app-sends": {"": KEY + '<a href="/second/app">Authenticator app</a>',
+                  "/app": '<h1>Two-factor authentication</h1><p>Verify your identity.</p><form method="post" action="/second/sms/send"><button>Send code</button></form>'},
+    "covered": {"": KEY + '<button type="button">Text me a code</button><div style="position:fixed;inset:0"></div>'},
+    "settings": {"": '<h1>Two-factor authentication settings</h1><a href="/second/app">Authenticator app</a><button>Disable authenticator app</button>'
+                     '<a href="/logout">Sign out</a>'},
+    "two-phones": {"": KEY + '<a href="/second/sms?n=1">Text message to 12</a><a href="/second/sms?n=2">Text message to 34</a>'},
+    "same-page": {"": KEY + '<a href="/second?again=1">Authenticator app</a>'},
+    "other-host": {"": KEY + '<a href="OUTSIDE/second/app">Authenticator app</a><button type="button" onclick="location = \'OUTSIDE/more\'">More options</button>'},
+    "passkey-only": {"": KEY + '<a href="/second/recovery">Use a recovery code</a><a href="/help">Get help with your authenticator app</a>'},
+    "robot": {"": KEY + '<div class="g-recaptcha" style="width:300px;height:70px"></div>' + WAYS.format("")},
+}
+
+
 # These pages ask the browser to check their fields and then go on, whatever it answers.
 SLOW_NAME = """<h1>Log in</h1><main><form><input type="email" name="email" autocomplete="username"><button>Next</button></form></main>
 <script>document.querySelector('button').onclick = async event => {
@@ -266,7 +313,8 @@ def website(kind="native", *, method=None):
         cookie = f"sid={token}; Path=/; HttpOnly; SameSite=Lax"
         if state.method:
             state.pending[token] = str(500000 + state.logins)
-            state.deliver(state.pending[token])
+            if state.kind not in SECOND:
+                state.deliver(state.pending[token])
             return cookie, "/code"
         state.sessions.add(token)
         return cookie, home
@@ -358,7 +406,21 @@ def website(kind="native", *, method=None):
             if state.kind in stops:
                 return request.reply(status=303, redirect=stops[state.kind], cookie="step=1; Path=/")
             cookie, target = session(request, home="/")
+            if state.kind in SECOND and target == "/code":
+                target = "/second"
             return request.reply(status=303, redirect=target, cookie=cookie)
+        if path.startswith("/second") and state.kind in SECOND:
+            step = path.removeprefix("/second")
+            if request.command == "POST" and step == "/sms/send":
+                state.asked.append("sms")
+                state.deliver(state.pending[token])
+                return request.reply(status=303, redirect=f"/second/sms/{len(state.asked)}" if state.kind == "redraws" else "/second/sms/code")
+            if request.command == "POST":
+                good = accepts(token, parse_qs(body).get("otp_attempt", [""])[0])
+                return request.reply(status=303, redirect="/" if good else path + "?error=1")
+            step = "/sms" if state.kind == "redraws" and step else step
+            page = SECOND[state.kind].get(step) or SECOND["passkey-first"].get(step, "Not this way")
+            return request.reply(page.replace("OUTSIDE", state.outside))
         if path == "/passkey":
             return request.reply("<h1>Verify it is you</h1><p>Use your passkey to continue.</p><button>Continue</button>")
         if path == "/device":

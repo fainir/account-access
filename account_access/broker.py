@@ -268,9 +268,9 @@ class Broker:
                     data = self.oauth.read(account, op, config)
                 elif isinstance(spec, BrowserAccount):
                     diagnostic_fingerprint = config.fingerprint(account)
-                    # Preserve GitHub's existing ordinary path; its legacy
-                    # owner diagnostics are separate from this closed schema.
-                    attention_callback = stopped if origin(spec.login_url) != "https://github.com" else None
+                    # Only the earlier GitHub connector has its own owner diagnostics.
+                    earlier = origin(spec.login_url) == "https://github.com" and not account.startswith("website-")
+                    attention_callback = None if earlier else stopped
                     data = self.browser.read(account, op, spec, secret_values=secrets_seen,
                                              on_attention=attention_callback)
                 else:

@@ -569,6 +569,40 @@ The next build adds other names that websites reserve for themselves, such as `c
 `myaccount`, `profile` and `manage`. Customer names, shared hosting and country endings keep the exact
 rule. Until then a sign-in to such a page ends with `login_code_not_received`.
 
+## GitHub asks for something else first
+
+The owner asked for one GitHub sign-in on build 142 (December 24, task `4c2947daf4d1318d0598c3dd408cd6d2`).
+The name and password step passed. GitHub then showed a second step that build 142 could not name, and the
+sign-in stopped with `website_code_method_unknown`. Nothing was repeated.
+
+The page itself was not saved, so its exact form is not known. The older GitHub connector in this
+repository already names the addresses of that step: a passkey or security key page first, with
+"Authenticator app" and "SMS" behind links and a "More options" button. On local copies, build 142 gives
+exactly this stop for a security key page with such links, and for an authenticator page whose links name
+other methods. A page that says "passkey" gives a different stop. All of them are handled now:
+
+| Page after the password | Build 142 | Now |
+| --- | --- | --- |
+| Passkey, security key or phone approval first, codes offered as another way | stops | uses the page's own control for the connected authenticator, phone or mailbox |
+| The same, with those ways behind "More options" | stops | opens them once |
+| The phone is connected, but not yet for this website | stops | connects it, then continues, before any text is requested |
+| A code page whose links name other methods | "without saying where it was sent" | links no longer count as the page's own words |
+| Two phones, another website's link, account recovery, security settings, a check for humans | stops | still stops, and nothing is pressed |
+
+The app presses only a control whose whole label names the way, such as "Authenticator app" or "Text me a
+code". Nothing is pressed on account settings, next to a message box, or when a check for humans is shown.
+One sign-in asks for at most one message, except that a plain link to the text message page may be
+followed by that page's one send button when the page does not say that a text was already sent.
+
+An independent reviewer went through four rounds and found 16 problems, all reproduced on local pages.
+Among them: the first version could press "Disable authenticator app", ask for several texts, or read the
+wrong kind of code from a link. Each is fixed and is now a case in the tests. The last round approved it.
+On the final code all 85 sign-in tests and 174 page rule and diagnostics tests passed.
+
+The page details that the app keeps for a stopped sign-in were also missing. The service skipped them for
+`github.com`, a rule meant only for the older connector. Websites now keep them, including which ways the
+page offered, and never its text.
+
 ## Not covered
 
 No real account has completed a sign-in with this engine. A real Gmail code, SMS code and

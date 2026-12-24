@@ -745,6 +745,101 @@ def test_forms_are_found_by_meaning():
         browser.close()
 
 
+def test_other_ways_to_confirm_a_sign_in_are_read_only_from_one_clear_control(store):
+    from playwright.sync_api import sync_playwright
+    from websites import WAYS
+    two = "<h1>Two-factor authentication</h1>"
+    field = '<form><label>Code <input name="otp" autocomplete="one-time-code"></label><button>Verify</button>{}</form>'
+    pages = {  # What the page is, the codes it names, the other ways it offers, and whether more are hidden.
+        two + "<p>Use your passkey to verify it is you.</p>" + WAYS.format(""): ("passkey", (), {"totp", "sms"}, False),
+        two + "<p>Use your passkey to verify it is you.</p><button>More options</button>" + WAYS.format(" hidden"): ("passkey", (), set(), True),
+        two + field.format("") + "<p>Open your two-factor authenticator (TOTP) app.</p>" + WAYS.format(""): ("code", ("totp",), {"totp", "sms"}, False),
+        "<h1>Device verification</h1><p>We just sent your authentication code via email to o***@example.test.</p>" + field.format("")
+        + '<a href="/mobile">Use Example Mobile</a>': ("code", ("email",), set(), False),
+        "<h1>Device verification</h1><p>We sent a request to your Example Mobile app.</p><button>Send a code by email instead</button>":
+            ("choice", (), {"email"}, False),
+        two + '<button>Email me a code</button><button>Text +972 ** *** **12</button>': ("choice", (), {"email", "sms"}, False),
+        two + "<button>Set up an authenticator app</button><button>Change text message number</button><button>Email support</button>":
+            ("choice", (), set(), False),
+        two + "<button>Approve a request on my Authenticator app</button><button>Lost your authenticator?</button>": ("choice", (), set(), False),
+        two + '<a href="https://elsewhere.example.org/sms">Text message</a>': ("choice", (), set(), False),
+        two + "<button>Text message to 12</button><button>Text message to 34</button>": ("choice", (), set(), False),
+        "<h1>אימות דו-שלבי</h1><button>שליחת קוד במסרון</button>"
+        "<button>אפליקציית אימות</button>": ("choice", (), {"sms", "totp"}, False),
+        # The page's own words come first. A button counts only when nothing else names the code.
+        two + field.format("<button type=button>Resend SMS</button>"): ("code", ("sms",), set(), False),
+        two + field.format("<p>Open your authenticator app.</p><a href='/x'>authenticator app</a>"): ("code", ("totp",), {"totp"}, False),
+        two + field.format("<p>The code we sent to your mobile appears within a minute.</p>"): ("code", ("sms",), set(), False),
+        two + "<p>We will send a text message to your phone.</p><button>Send code</button>": ("choice", (), {"sms"}, False),
+        two + "<p>We emailed you a link.</p><form><textarea></textarea><button>Send code</button></form>": ("choice", (), set(), False),
+        two + "<button disabled>Text me a code</button>": ("choice", (), set(), False),
+        two + "<button>Authenticator app<br><small>Get a code from the app on your phone</small></button>": ("choice", (), {"totp"}, False),
+        two + '<p>Settings</p><a href="/app">Authenticator app</a><a href="/logout">Sign out</a>': ("choice", (), set(), False),
+        two + "<button>\u05e9\u05dc\u05d7 \u05e7\u05d5\u05d3 \u05d1\u05de\u05d9\u05d9\u05dc</button><button>\u05d4\u05e9\u05d1\u05ea \u05de\u05e1\u05e8\u05d5\u05df</button>":
+            ("choice", (), {"email"}, False),
+        two + "<button>Sign in with email</button>": ("none", (), set(), False),
+        two + field.format('<span style="display:contents">Open your authenticator app.</span>') + "<p>Or we can send a text message.</p>":
+            ("code", ("totp",), set(), False),
+        two + field.format('<p>Enter the code from your <a href="/x">authenticator app</a></p>') + "<footer>SMS rates apply</footer>":
+            ("code", ("totp",), {"totp"}, False),
+        two + field.format('<p>Open your authenticator app. Or <a href="/sms">get a code by SMS</a></p>'): ("code", ("totp",), {"sms"}, False),
+        two + field.format('<p>Enter the code from your authenticator app. <a href="/sms">Use SMS</a></p>'): ("code", ("totp",), {"sms"}, False),
+        two + field.format('<p>We sent a text message to your phone. Alternatively, <a href="/app">use your authenticator app</a></p>'):
+            ("code", ("sms",), {"totp"}, False),
+        two + field.format('<p>Open your authenticator app. You can also <a href="/sms">get an SMS</a></p>'): ("code", ("totp",), {"sms"}, False),
+        '<h1>Home</h1><p>Verify your device to turn on sync</p><a href="/logout">Sign out</a>': ("none", (), set(), False),
+        '<h1>Home</h1><p>Device verification: on</p><a href="/logout">Sign out</a>': ("none", (), set(), False),
+        '<h1>Two-factor authentication is on</h1><button>Email</button><button>Text</button><a href="/logout">Sign out</a>': ("choice", (), set(), False),
+        two + "<div><textarea></textarea><button>Send email</button></div>": ("choice", (), set(), False),
+        two + "<p>We sent a text message to your phone.</p><button>Send code</button>": ("choice", (), set(), False),
+        two + "<p>Check your phone for the code we sent.</p><button>Send SMS</button>": ("device", (), set(), False),
+        **{two + f"<button>{label}</button>": ("choice", (), set(), False) for label in (
+            "Disable authenticator app", "Turn off SMS", "Make SMS my default", "Trust this device and text me", "Email preferences",
+            "Resend SMS", "Text me again", "Send a new code by email", "Send message", "Email us",
+            "Change authenticator app", "Get the authenticator app", "Text us", "Use a recovery code")},
+        **{two + f"<button>{label}</button>": ("choice", (), {kind}, False) for label, kind in (
+            ("Use an authenticator app", "totp"), ("Enter a code from your authenticator app", "totp"), ("Google Authenticator", "totp"),
+            ("Get a verification code from the Google Authenticator app", "totp"), ("Use SMS", "sms"), ("SMS/Text message", "sms"),
+            ("Text me a code", "sms"), ("Send code to my phone", "sms"), ("Get a code by text message", "sms"), ("Text +972 ** *** **12", "sms"),
+            ("Send a code by email instead", "email"), ("Email me a code", "email"), ("Email o***@example.test", "email"))},
+        **{two + f"<button>{label}</button>": ("choice", (), set(), True) for label in (
+            "More options", "Try another way", "Use a different verification method", "Other sign-in options")},
+    }
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True, chromium_sandbox=True)
+        page = browser.new_page()
+        page.route("**/*", lambda route: route.fulfill(content_type="text/html", body="<p>empty</p>"))
+        page.goto("https://www.fictional-store.com/second")
+        wrong = []
+        for content, expected in pages.items():
+            page.set_content(content)
+            form = find(page)
+            seen = form.kind, form.methods, set(form.offers), form.more is not None
+            if seen != expected:
+                wrong.append((content[-170:], seen, expected))
+        browser.close()
+    assert not wrong
+
+
+@pytest.mark.parametrize("earlier", [False, True])
+def test_every_stopped_website_keeps_its_page_details(store, monkeypatch, earlier):
+    account = added(store, "https://github.com/login")
+    broker, given = Broker(store), []
+
+    def read(*args, on_attention=None, **kwargs):
+        given.append(on_attention)
+        raise AccessError("NEEDS_USER", "website_code_method_unknown", "method")
+    monkeypatch.setattr(broker.browser, "read", read)
+    if earlier:  # The earlier GitHub connector has diagnostics of its own.
+        config = store.config()
+        config.accounts["github"] = config.accounts[account].model_copy(update={"login_challenge": "standard-v1"})
+        monkeypatch.setattr(store, "config", lambda: config)
+        account = "github"
+    monkeypatch.setattr(broker, "permit", lambda *args: store.config())
+    broker.run("test", account, "session")
+    assert [bool(item) for item in given] == [not earlier]
+
+
 def test_a_page_that_opens_a_live_connection_cannot_freeze_the_shared_browser(store):
     from websites import website as local
     with local("busy") as site, sync_playwright() as driver:

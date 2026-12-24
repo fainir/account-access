@@ -1472,7 +1472,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             lines.append(labels[index] + ": " + String(shown) + " visible / " + String(total) + " observed")
         }
         for marker in markers.sorted() where boolean(matches[marker]) == true {
-            lines.append("Configured sign-in marker: " + marker)
+            lines.append("Seen on the page: " + marker)
         }
         for (key, value) in progress {
             if key == "method" {

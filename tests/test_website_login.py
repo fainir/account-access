@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from account_access import authenticator_import, password_import, website as sites, website_login
+from account_access import authenticator_import, browser_diagnostics, password_import, phone, website as sites, website_login
 from account_access.broker import Broker
 from account_access.demo import DEMO_PASSWORD
 from account_access.models import Configuration
@@ -181,7 +181,7 @@ def test_a_separate_login_server_needs_the_owners_approval(broker):
     ("new-password", "browser_recovery_required", 1),
     ("locked", "website_sign_in_unconfirmed", 1),
     ("halfway", "website_sign_in_unconfirmed", 1),
-    ("choice", "website_code_method_unknown", 1),
+    ("choice", "browser_sms_required", 1),  # It offers "Text me", and no phone is connected.
     ("empty", "website_address_not_approved", 1),  # Its scripts come from an address the owner may review.
 ])
 def test_unsafe_or_unknown_pages_stop_without_sharing_the_password(broker, kind, reason, attempts):
@@ -330,3 +330,107 @@ def test_waiting_codes_belong_to_one_website(broker, monkeypatch):
             **broker.store.get("code-window:" + source), "incoming": [{"code": code}]})
         assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.codes == 1
         assert time.time() - broker.store.get("login-attempt:" + account) < 60
+
+
+def with_authenticator(broker, account):
+    saved = sites.connect_method(broker.store, {"account": account, "method": "totp", "consent": True})
+    review = authenticator_import.batch_preview(broker.store, [uri()])
+    authenticator_import.batch_apply(broker.store, review["id"], [{"source": saved["source"], "index": 0}])
+
+
+def with_phone(broker, account, site, monkeypatch):
+    """The owner's connected phone. Its pairing and its texts are covered by the phone tests."""
+    source = account + "-sms"
+
+    def connect(store, account):
+        sites.connect_method(store, {"account": account, "method": "sms", "consent": True, "sender": "Example",
+                                     "template": "Your Example verification code is {code}"})
+        with store.db() as db:
+            store.put("source:" + source, {"enabled": True}, db=db)
+            store.put("phone-pair:" + source, {"token": "fictional"}, db=db)
+        sites.methods_ready(store)
+        return not store.pending(account)
+    monkeypatch.setattr(broker.codes, "phone_ready", None)
+    monkeypatch.setattr(phone, "connected", lambda store: True)
+    monkeypatch.setattr(sites, "connect_phone", connect)
+    site.deliver = lambda code: broker.store.put("code-window:" + source, {
+        **broker.store.get("code-window:" + source), "incoming": [{"code": code}]})
+    return lambda: connect(broker.store, account)
+
+
+@pytest.mark.parametrize("kind", ["passkey-first", "key-first", "phone-first"])
+def test_a_connected_authenticator_is_used_when_the_page_first_asks_for_something_else(broker, kind):
+    with website(kind, method="totp") as site:
+        account = add(broker, site)
+        with_authenticator(broker, account)
+        assert sign_in(broker, account)["status"] == "COMPLETED"
+        assert (site.logins, site.codes, site.asked) == (1, 1, [])
+        visited = [path for _, path, _ in site.paths if path.startswith("/second")]
+        assert visited == ["/second", "/second/app", "/second/app"]
+
+
+@pytest.mark.parametrize("kind", ["passkey-first", "key-first", "phone-first", "app-first", "plain-send", "chooses"])
+def test_the_connected_phone_is_used_and_one_text_is_requested(broker, kind, monkeypatch):
+    with website(kind, method="sms") as site:
+        account = add(broker, site)
+        with_phone(broker, account, site, monkeypatch)()
+        result = sign_in(broker, account)
+        assert result["status"] == "COMPLETED", (result, site.paths)
+        assert (site.logins, site.codes, site.asked) == (1, 1, ["sms"])
+
+
+@pytest.mark.parametrize("kind", ["passkey-first", "app-first"])
+def test_the_phone_connects_itself_when_the_page_offers_a_text(broker, kind, monkeypatch):
+    with website(kind, method="sms") as site:
+        account = add(broker, site)
+        with_phone(broker, account, site, monkeypatch)
+        first = sign_in(broker, account)
+        assert (first["status"], first["reason"]) == ("RETRYABLE", "website_phone_connected"), first
+        assert not site.asked  # No text is requested before the phone can read it.
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED"
+        assert (site.logins, site.asked) == (2, ["sms"])
+
+
+@pytest.mark.parametrize("kind,reason", [
+    ("passkey-first", "browser_totp_required"), ("app-first", "browser_totp_required"), ("plain-send", "browser_sms_required"),
+    ("two-phones", "website_code_method_unknown"), ("other-host", "website_address_not_approved"),
+    ("passkey-only", "website_code_method_unknown"), ("robot", "browser_captcha_required")])
+def test_an_offered_way_that_is_not_connected_is_named_and_not_used(broker, kind, reason):
+    with website(kind, method="totp") as site:
+        account = add(broker, site)
+        stopped(broker, account, reason)
+        assert (site.logins, site.codes, site.asked) == (1, 0, []) and not carried(site)
+        assert [path for _, path, _ in site.paths if path.startswith("/second")] == ["/second"]
+        assert not any(path.startswith("/second") for _, path, _ in site.elsewhere)
+
+
+@pytest.mark.parametrize("kind", ["two-phones", "same-page", "robot"])
+def test_an_unclear_choice_is_left_to_the_owner(broker, kind, monkeypatch):
+    with website(kind, method="sms") as site:
+        account = add(broker, site)
+        with_phone(broker, account, site, monkeypatch)()
+        with_authenticator(broker, account)
+        assert sign_in(broker, account)["status"] == "NEEDS_USER"
+        assert (site.logins, site.codes, site.asked) == (1, 0, [])
+        assert len([path for _, path, _ in site.paths if path.startswith("/second")]) <= 3
+
+
+def test_the_owner_can_see_what_kind_of_page_stopped_the_sign_in(broker):
+    with website("key-first", method="totp") as site:
+        account = add(broker, site)
+        stopped(broker, account, "browser_totp_required")
+        seen = broker.store.get(browser_diagnostics.PREFIX + account)["diagnostics"]["markers"]
+        assert {name for name, value in seen.items() if value} == {"method", "passkey", "totp", "sms"}
+
+
+@pytest.mark.parametrize("kind,requested,visited", [("redraws", 1, 3), ("sent-already", 1, 2), ("code-sent", 1, 2), ("unsaid", 1, 2), ("app-sends", 0, 2), ("covered", 0, 1), ("settings", 0, 1)])
+def test_one_message_at_most_and_nothing_but_a_clear_choice_is_pressed(broker, kind, requested, visited, monkeypatch):
+    with website(kind, method="sms") as site:
+        account = add(broker, site)
+        with_phone(broker, account, site, monkeypatch)()
+        with_authenticator(broker, account)
+        result = sign_in(broker, account)
+        assert result["status"] == "NEEDS_USER" and (site.logins, site.codes) == (1, 0), result
+        assert len(site.asked) == requested, site.paths
+        assert len([path for method, path, _ in site.paths if method == "GET" and path.startswith("/second")]) == visited, site.paths
+        assert result["reason"] in {"website_code_method_unknown", "browser_sms_required", "website_sign_in_unconfirmed"}, result

@@ -27,6 +27,8 @@ SLOW = "website-unresponsive:"
 # Every connection must pass the gate, also from parts of the browser that page rules do not see.
 LAUNCH = ["--disable-shared-workers", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"]
 STOPS = frozenset({"captcha", "passkey", "device", "recovery"})
+OTHER_WAYS = frozenset({"passkey", "device", "choice"})  # Pages that can offer a code instead.
+METHODS = ("totp", "sms", "email")  # An authenticator code needs no message, so it comes first.
 SMS_KINDS = frozenset({"phone_relay"})
 MAIL_KINDS = frozenset({"gmail", "imap"})
 
@@ -59,6 +61,11 @@ class WebsiteLogin:
         self.next = None         # Where the website continues after sign-in, if not approved yet.
         self.submitted = False   # The last typed value was sent.
         self.typed = False       # A password or code was typed, so the outcome matters.
+        self.completed, self.errors = [], {}
+        self.picked = None       # The way to confirm this sign-in that was chosen on the page.
+        self.pressed = []        # What was chosen: a kind of code, "send", or "more" with its page.
+        self.linked = False      # That choice was a link. A button can already have sent a message.
+        self.places = {}         # One click per page. The time shows if it may still be answering.
 
     def open(self, state=None, *, files=None, sealed=False):
         network = WebsiteNetwork(self.chromium, self.approved, state=state, files=files, sealed=sealed,
@@ -284,6 +291,9 @@ class WebsiteLogin:
             if self.network.verification or form.captcha and not same:
                 stop("browser_captcha_required", "captcha")
             if form.kind in STOPS | {"choice"} and self.network.idle(1):
+                if self.choose(form):
+                    started = time.monotonic()
+                    continue
                 self.gate(self.network, form)
             if form.kind in expected and not same:
                 return form
@@ -346,9 +356,14 @@ class WebsiteLogin:
         """Use the one code this page names. Never guess between two."""
         configured = set(self.spec.login.factors)
         named = set(form.methods)
-        if len(named) == 1:
+        picked, self.picked = self.picked, None  # A choice counts only for the next code page.
+        if picked in configured and (not named or picked in named):
+            method = picked
+        elif len(named) == 1:
             method = next(iter(named))
             if method not in configured:
+                if not self.connectable(method) and self.choose(form):
+                    return None
                 stop("browser_" + method + "_required", method)
         elif len(named & configured) == 1:
             method = next(iter(named & configured))
@@ -361,6 +376,69 @@ class WebsiteLogin:
         if method in errors:
             raise errors[method]
         return method
+
+    def choose(self, form):
+        """Ask the website for a code its owner connected, when it first asks for something else. True after a click.
+
+        Only the page's own control is used. Nothing is typed, and a passkey is never answered.
+        """
+        if (not self.typed or form.kind not in OTHER_WAYS | {"code"} or form.captcha or self.network.verification
+                or origin(self.page.url) not in self.approved):
+            return False
+        ways = [kind for kind in METHODS if kind in form.offers and kind not in {*self.completed, *form.methods, *self.pressed}]
+        if {"sms", "email"} & {*self.pressed}:  # One message per sign-in. Only the chosen kind may still need its button.
+            ways = [kind for kind in ways if kind == "totp"]
+        ready = [kind for kind in ways if kind in self.spec.login.factors and kind not in self.errors]
+        more = "more " + urlsplit(self.page.url).path  # Pressing it again could hide the list.
+        if form.place in self.places:
+            if time.monotonic() - self.places[form.place] < 4:
+                return True  # The page can need a moment to answer.
+            self.connect(form, ways)
+            return False
+        if form.kind != "code" and self.picked in form.sends and "send" not in self.pressed and (self.linked or form.promises):
+            chosen, control, picked = "send", form.sends[self.picked], self.picked
+        elif ready:
+            chosen, control, picked = ready[0], form.offers[ready[0]], ready[0]
+        elif form.more is not None and more not in self.pressed and len(self.pressed) < 6:
+            chosen, control, picked = more, form.more, self.picked
+        else:
+            self.connect(form, ways)
+            return False
+        try:
+            control.click(trial=True, timeout=2000)
+        except PlaywrightError:
+            return False  # Covered or not ready. The page keeps its own reason to stop.
+        self.authorization.check()
+        self.sent_wrongly()
+        if origin(self.page.url) not in self.approved or control.owner_frame() != self.page.main_frame:
+            stop("website_form_changed")
+        self.pressed.append(chosen)
+        if chosen in METHODS:
+            self.linked = control.evaluate("element => element.tagName === 'A'")
+        if chosen in form.sends and control.evaluate("(one, other) => one === other", form.sends[chosen]):
+            self.pressed.append("send")  # Choosing this way already asks for the message.
+        self.places[form.place], self.picked = time.monotonic(), picked
+        with self.authorization.authorize():
+            control.click(timeout=5000, no_wait_after=True)
+        return True
+
+    def connectable(self, kind):
+        """Whether the owner's one connection for every website can serve this kind of code now."""
+        from .phone import connected
+        from .website import chosen_mailbox
+        return kind == "sms" and connected(self.store) or kind == "email" and bool(chosen_mailbox(self.store))
+
+    def connect(self, form, ways):
+        """Name the offered way that the owner can use, so the sign-in can continue with it."""
+        missing = [kind for kind in ways if kind not in self.spec.login.factors]
+        for kind in missing:
+            if self.connectable(kind):
+                stop("browser_" + kind + "_required", kind)
+        for kind in ways:
+            if kind in self.errors:
+                raise self.errors[kind]
+        if missing and form.kind != "code":
+            stop("browser_" + missing[0] + "_required", missing[0])
 
     def code(self, method, started, used):
         source_id = self.spec.login.factors[method].code_source
@@ -419,7 +497,7 @@ class WebsiteLogin:
         try:
             form = self.first_form()
             started = time.time()
-            errors = self.begin_sources(started)
+            errors = self.errors = self.begin_sources(started)
             named = form.kind == "identity"
             if named:
                 # A failed first step also counts, so a page cannot be hammered.
@@ -438,10 +516,15 @@ class WebsiteLogin:
                     if origin(self.page.url) not in self.approved:
                         self.review(origin(self.page.url))
                     self.rejected(form)
-            completed, used = [], {}
+            completed, used = self.completed, {}
             while form.kind == "code":
                 self.approved_page(form)
                 method = self.method(form, completed, errors)
+                if method is None:  # The page was asked for another way.
+                    form = self.after(form, {"code", "password", "identity"})
+                    if form.kind in SIGN_IN:
+                        self.unconfirmed()
+                    continue
                 source_id, value = self.code(method, started, used)
                 current = find(self.page)  # A page can change while a message is on its way.
                 if current.kind != "code" or current.signature != form.signature:
@@ -470,17 +553,25 @@ class WebsiteLogin:
             if self.typed and error.status == "RETRYABLE":
                 stop("website_sign_in_unconfirmed")
             if error.status == "NEEDS_USER" and not self.page.is_closed():
-                from .browser_diagnostics import capture
-                try:
-                    self.details = capture(self.page, self.spec)
-                except Exception:
-                    pass  # Diagnostics never replace the original stop.
+                self.details = self.look()
             raise
         finally:
             if started is not None:
                 for source_id in self.spec.login.sources():
                     self.codes.finish(source_id, started)
             self.network.close()
+
+    def look(self):
+        """What kind of page stopped the sign-in, without its text. It never replaces the original stop."""
+        from .browser_diagnostics import MARKERS, capture
+        try:
+            form, details = find(self.page), capture(self.page, self.spec)
+        except Exception:
+            return {}
+        for kind in {form.kind, *form.methods, *form.offers} & MARKERS:
+            details["markers"][kind] = True
+        details["markers"]["method"] = bool(form.offers or form.more) or form.kind == "choice"
+        return details
 
     def settled(self):
         """Never repeat a typed password unless its owner has seen how the last one ended."""
