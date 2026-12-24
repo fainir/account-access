@@ -24,9 +24,9 @@ final class SignInMessage {
    +"\u05e2\u05e1\u05e7\u05ea|\u05d4\u05e8\u05e9\u05de\u05ea|\u05dc\u05d4\u05d9\u05e8\u05e9\u05dd",FLAGS);
  // Advice such as "If this was not you, reset your password" does not change what the code is for.
  private static final Pattern ADVICE=Pattern.compile("(?:^|(?<=[.!?;\\n]))[\\s(]*(?:if|\u05d0\u05dd)(?![A-Za-z0-9_'\u2019\u05d0-\u05ea])(?=[^,.!?;\\n0-9]*(?:\\bnot|n['\u2019]?t|"
-   +"\u05dc\u05d0)(?![A-Za-z0-9_'\u2019\u05d0-\u05ea]))(?![^,.!?;\\n]*(?:reset|recover|transfer|pay|purchas|delet|chang|updat|remov|disabl|\u05d0\u05d9\u05e4\u05d5\u05e1|"
-   +"\u05e9\u05d9\u05e0\u05d5\u05d9|\u05dc\u05d0\u05e4\u05e1|\u05dc\u05e9\u05e0\u05d5\u05ea))[^,.!?;\\n0-9]*(?:,(?![^.!?;\\n]*(?:\\bcode|\\benter|"
-   +"\\buse)\\b)[^.!?;\\n0-9]*)?(?=[.!?;\\n]|$)",FLAGS);
+   +"\u05dc\u05d0)(?![A-Za-z0-9_'\u2019\u05d0-\u05ea]))(?![^,.!?;\\n]*(?:reset|recover|transfer|pay|purchas|delet|chang|updat|remov|disabl|cancel|clos|eras|"
+   +"\u05d0\u05d9\u05e4\u05d5\u05e1|\u05e9\u05d9\u05e0\u05d5\u05d9|\u05dc\u05d0\u05e4\u05e1|\u05dc\u05e9\u05e0\u05d5\u05ea|\u05dc\u05d1\u05d8\u05dc|"
+   +"\u05dc\u05e1\u05d2\u05d5\u05e8))[^,.!?;\\n0-9]*(?:,(?![^.!?;\\n]*(?:\\b(?:code|enter|use)\\b|cancel|clos|eras))[^.!?;\\n0-9]*)?(?=[.!?;\\n]|$)",FLAGS);
  private static final Pattern NUMBER=Pattern.compile("(?<![A-Za-z0-9_.,/$\u20ac\u00a3\u20aa+@-])(?<![0-9]:)(?<![0-9][ -])(?:[0-9]{3}[ -][0-9]{3}(?![ -][0-9])|[0-9]{4,8})(?![A-Za-z0-9_@/%$\u20ac\u00a3\u20aa]|[-.,:][0-9])");
  private static final Pattern PREFIX=Pattern.compile("\\b[A-Z]{1,3}-(?=[0-9]{4,8}\\b)");
 

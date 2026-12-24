@@ -250,8 +250,8 @@ _CHANGE_TEXT = re.compile(r"\b(?:chang(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|remov
 # Except in advice such as "If this was not you, reset your password". The condition must deny the request and say nothing
 # about its purpose, and a sentence with a number or with what to do with the code is never only advice.
 _ADVICE = re.compile(r"(?:^|(?<=[.!?;\n]))[\s(]*(?:if|אם)(?![\w'’])(?=[^,.!?;\n0-9]*(?:\bnot|n['’]?t|לא)(?![\w'’]))"
-                     r"(?![^,.!?;\n]*(?:reset|recover|transfer|pay|purchas|delet|chang|updat|remov|disabl|איפוס|שינוי|לאפס|לשנות))"
-                     r"[^,.!?;\n0-9]*(?:,(?![^.!?;\n]*(?:\bcode|\benter|\buse)\b)[^.!?;\n0-9]*)?(?=[.!?;\n]|$)", re.IGNORECASE)
+                     r"(?![^,.!?;\n]*(?:reset|recover|transfer|pay|purchas|delet|chang|updat|remov|disabl|cancel|clos|eras|איפוס|שינוי|לאפס|לשנות|לבטל|לסגור))"
+                     r"[^,.!?;\n0-9]*(?:,(?![^.!?;\n]*(?:\b(?:code|enter|use)\b|cancel|clos|eras))[^.!?;\n0-9]*)?(?=[.!?;\n]|$)", re.IGNORECASE)
 # The only words of a sign-in text message, apart from warnings. Any other word may be another purpose of the code.
 _STATEMENT = frozenset("""
     a access account accounts alert an and app application as asked at attempt auth authenticate authentication automatically below browser
@@ -393,15 +393,21 @@ def _reads_as(text, name, domain, origin, prefixed):
     return bool(found and not foreign and not greeted and _SIGN_IN.search(rest) and not (odd and odd[0].lower() not in _BESIDE))
 
 
+# Even a warning has no reason to say these beside a sign-in code.
+_NO_WARNING = frozenset("cancel choose correct end open".split())
+
+
 def _only_signs_in(text):
     """Whether a message, with the website's own name taken out, says nothing but how to sign in and what never to do."""
+    if re.search(r"\b(?:your|the|an|and)\s+application\b", text, re.IGNORECASE):
+        return False  # A form that somebody filled in, not an app.
     warned = False
     for part in re.split(r"([.!?;:,\n]|\s[-\u2013\u2014]\s)", _FORMS.sub(" ", _ADVICE.sub(" ", text))):
         words = _words(part)
         if words:
             # Only a warning can go on after a comma, such as "never share it, including with our staff".
             warned = bool(_WARNING.match(part)) and (warned or not re.match(r"\s*(?:if|including|even|or)\b", part, re.IGNORECASE))
-            if any(word not in (_ORDINARY if warned else _STATEMENT) for word in words):
+            if any(word not in (_ORDINARY - _NO_WARNING if warned else _STATEMENT) for word in words):
                 return False
         elif part != ",":
             warned = False

@@ -303,7 +303,7 @@ sys.exit(status)
                      env={'HOME': str(home), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
                           'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
     summary = result.stdout.splitlines()
-    expected = {139: 120, 140: 171, 141: 555}[build]
+    expected = {139: 120, 140: 171, 141: 575}[build]
     require(summary and re.fullmatch(rb'%d passed in [0-9.]+s(?: \([0-9:]+\))?' % expected, summary[-1]),
             'incomplete_website_checks')
     print(f'Passed {expected} packaged website sign-in, code and refusal checks with temporary accounts.', flush=True)

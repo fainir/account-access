@@ -198,6 +198,16 @@ PURPOSES = [
     "Never close your account without this Example code: 482913",
     "Example code 482913: person at the bank wants it",
     "קוד Example הוא 482913. מסור אותו לנציג",
+    "Never share this code and use it to cancel your account. Example code: 482913",
+    "Do not wait to cancel your account. Your Example code is 482913",
+    "Never share this code\u2014use it to cancel your account. Example code: 482913",
+    "Never share this code and use it to cancel your account:\n482913\n@example.com #482913",
+    "Your Example code is 482913. Don't share it and use it to end your account.",
+    "Don't wait to choose your password. Your Example code is 482913",
+    "Don't wait to correct your email and phone number. Your Example code is 482913",
+    "Your Example code to confirm and complete your application is 482913",
+    "Sign the request and application with code 482913\n@example.com #482913",
+    "If you do not want your account, cancel it. Your Example code is 482913",
 ]
 
 
