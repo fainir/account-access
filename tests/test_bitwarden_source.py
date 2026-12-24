@@ -422,16 +422,20 @@ def test_parallel_item_reads_serialize_shared_profile_rotation(cli):
     values, errors = [], []
 
     def read():
-        try:
-            values.append(source.fetch(store, link(connection), expected_origin))
-        except Exception as error:
-            errors.append(error)
+        # On a busy Mac the second reader is told to try again, as the service does.
+        until = time.monotonic() + 60
+        while True:
+            try:
+                return values.append(source.fetch(store, link(connection), expected_origin))
+            except Exception as error:
+                if getattr(error, "reason", "") != "account_busy" or time.monotonic() > until:
+                    return errors.append(error)
 
     workers = [threading.Thread(target=read) for _ in range(2)]
     for worker in workers:
         worker.start()
     for worker in workers:
-        worker.join(timeout=10)
+        worker.join(timeout=90)
     assert not errors and len(values) == 2
     assert store.get(source.PREFIX + connection["id"])["profile"]["nonce"] == 3
     seen = [

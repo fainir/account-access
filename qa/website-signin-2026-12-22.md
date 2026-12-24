@@ -629,3 +629,23 @@ connection, that a new task is not held up by 45 stopped ones, and that a due pa
 forty gets its turn. Removed links were first read wrongly. The existing password tests caught that before
 the change was used. An independent reviewer approved the final version. The installed worker is measured
 again after the next Mac update.
+
+## Build 143
+
+Build 143 brings the changes above to the Mac: a connected code when a website first asks for a passkey
+(D104), the page details of every stopped website (D105), a named check for humans (D102), codes for the
+whole website (D103) and a quiet background service (D106).
+
+| Check on program commit `0e46745` | Result |
+| --- | --- |
+| Packaged build with its own Python and browser | sign-in, restart and both launchers; 15 SMS recovery, 45 setup and 638 website checks passed |
+| Full local test run | 6,638 passed, 2 failed at a load of up to 198 with the disk almost full |
+| Native checks | app screens, 97 gateway checks, both processor types and the three installer update probes passed |
+
+Neither failed test found a wrong answer. One expected a second password read to succeed at once, where the
+app correctly answers "busy" and tries again. The test now does the same, and passes with a deliberately
+slow first read. In the other the browser could not start and the app answered "try again". It passed each
+time alone and in the packaged run.
+
+Installed build 142 was measured again on a calm Mac before the update: 5.8 seconds of processor time in
+40 seconds, about 14% of one processor. Build 143 is compared with that number.

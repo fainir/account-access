@@ -241,7 +241,7 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 The Mac runs [build 142](qa/website-signin-2026-12-22.md#installed-142). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-142`, next to `release-138` below. No reinstall or repeat approval.
 
-1. D102 to D106: put the fixes in the next Mac update (143).
+1. D102 to D106: [build 143](qa/website-signin-2026-12-22.md#build-143) is built and checked. The owner signs it, then the update from 142 is built, signed and installed.
 2. D91: after that update, one GitHub sign-in. The owner approved GitHub and its one try on build 142 is used, so the owner first presses **Check this sign-in now** for it. Do not repeat a submission or try other accounts one after another.
 3. F10: the [142 package for new Macs](qa/first-install-142.md) passed in an empty folder. Do not sign it. Build the package again with the next Mac update, so the owner signs once.
 

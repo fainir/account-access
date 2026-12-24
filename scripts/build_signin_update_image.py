@@ -76,6 +76,10 @@ def candidate(build):
         return Candidate('7a5188f754c5674ea901f490d3f787f42c57ec2f',
                          '85a6d0fe1a67d17a79dc4644cf9ad524676159eb0d8e33c6100ca190cc02386b',
                          'ef5a99897508bc8f7456cc77a4032837de7adebc4c68b9711942788d2bb92a6b')
+    if build == 143:
+        return Candidate('0e4674530ba4672df2f784e873be15e55cfebd28',
+                         '6736eed0c36f895fa2ffdfd27a64bf7e9d65ec603d1b101c14f4b0eba8a43cad',
+                         '22d68588797ee93713221eaad30defc459db40b6cbb4a9abc896b97b0b680ccf')
     raise ValueError('unknown_signin_build')
 
 # Load the test decorator separately. No development package directory is on
@@ -107,6 +111,9 @@ def service_programs(build):
                   '4ea27305272ff627284a476fb1a25c4c970cb7f198c8381f7ab5af6d37ea769b',
                   'd0ae59dae4b92b4f9ad74984273463cfdef830e3b35b546e9c1bf05a605587d9'),
             142: ('33a07e495ad02f410bef04b508b078d5d0b1dbb0be03421d925c85c1d1536a20',
+                  '4ea27305272ff627284a476fb1a25c4c970cb7f198c8381f7ab5af6d37ea769b',
+                  'd0ae59dae4b92b4f9ad74984273463cfdef830e3b35b546e9c1bf05a605587d9'),
+            143: ('33a07e495ad02f410bef04b508b078d5d0b1dbb0be03421d925c85c1d1536a20',
                   '4ea27305272ff627284a476fb1a25c4c970cb7f198c8381f7ab5af6d37ea769b',
                   'd0ae59dae4b92b4f9ad74984273463cfdef830e3b35b546e9c1bf05a605587d9')}.get(build, ())
 
