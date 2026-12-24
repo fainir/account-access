@@ -481,6 +481,35 @@ manager keeps current keeps its old buttons. Adding the address by hand never mo
 power cut in the middle of the move, the service finishes it by itself and the owner reviews the AI's
 access again. A second check by the same reviewer found nothing left that has to change.
 
+## Build 142
+
+Signed, accepted by Apple and ready to install on December 24. It replaces the app, the Python code and the three service programs. It answers in time on a busy Mac and signs in to [Namecheap](#namecheap) like any website.
+
+| File | Value |
+| --- | --- |
+| Update for a Mac on 141 | `Account-Access-0.8.0-build-142-update-from-141.pkg`, 6,573,242 bytes |
+| SHA-256 | `61e28802d0519410f0af9bd967410f5c129f2fa4d0c76e3ea4b110d97d9dc252` |
+| Apple submission | `1f9307a8-6ead-4bc3-bd62-4654731acc15`, Accepted |
+| Program image | `f2a512405a39a16f0e006c3438587a8a0d8fbd1ccd4c7904d68cc0672f1666e2` |
+| Update plan | `c2ecaf1335e885807a6d8e973b84f68f69613d54d1223525adba65b140d31d10`, 15 operations, 24 files |
+| Source | `5d87752`, program from `7a5188f` |
+
+| Check | Result |
+| --- | --- |
+| Whole test suite on `7a5188f` | 6,545 passed and 6 skipped. One helper test needed more than its 5 seconds to start Node on the overloaded Mac, passed when run again and now has a longer limit. Lint, package build, 77 Mac screen groups, gateway and launch stages passed |
+| Packaged app and service, before the signature | 642 checks: 15 phone recovery, 45 standard website, 582 website and code checks, next to the browser, restart and agent journeys. Repeated by the signing step |
+| Service programs | two separate builds were identical |
+| Update, rollback and recovery | the four native checks passed on the final sources, with the 15 operations and 24 files of this plan |
+| Installer and release tests | 1,512 passed, 2 skipped |
+| Independent review | two rounds on the Namecheap move. The second found nothing that should hold 142 |
+| New screens | the Namecheap card and its confirmation were drawn from the app source and looked at. The button and its request are in the Mac screen checks |
+
+- The delivered copy passed the signature, ticket and Gatekeeper checks, and its files match the plan.
+- The [pre-install check](../scripts/check_signin_upgrade.py) matched this Mac to 141, with the app closed.
+  After the restart, run it with `--target 142 --after 11dafd6e-2878-426d-b84c-60d798c20eea 928234084 556369026`.
+- Both agents have the 142 startup helper and reported `READY` on 141.
+- The files are in `release-142`, next to the earlier releases. This exact package has not run on a copy of the Mac.
+
 ## Not covered
 
 No real account has completed a sign-in with this engine. A real Gmail code, SMS code and
