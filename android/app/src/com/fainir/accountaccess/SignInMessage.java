@@ -16,9 +16,12 @@ final class SignInMessage {
    +"\u05e1\u05db\u05d5\u05dd|\u05e9\"\u05d7|\u05e2\u05e1\u05e7\u05d4|\u05e8\u05db\u05d9\u05e9\u05d4|\u05d7\u05d9\u05d5\u05d1|\u05d0\u05e9\u05e8\u05d0\u05d9",FLAGS);
  // So is a change to an account.
  private static final Pattern CHANGE=Pattern.compile("\\b(?:chang(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|remov(?:e|es|ed|ing|al)|disabl(?:e|es|ed|ing)|deactivat[a-z]*|unlink[a-z]*|allow(?:s|ed|ing)?|turn(?:ed|ing)? o(?:n|ff)|"
-   +"new (?:device|phone|mobile|number|e-?mail|password|computer)|send(?:ing)?(?! (?:stop|help|this|it)\\b)|stop(?! to (?:cancel|end|opt)\\b)(?=[ -]))\\b|"
-   +"\u05e9\u05d9\u05e0\u05d5\u05d9|\u05dc\u05e9\u05e0\u05d5\u05ea|\u05e2\u05d3\u05db\u05d5\u05df|\u05dc\u05e2\u05d3\u05db\u05df|\u05d4\u05e1\u05e8\u05d4|"
-   +"\u05dc\u05d4\u05e1\u05d9\u05e8|\u05d1\u05d9\u05d8\u05d5\u05dc|\u05dc\u05d1\u05d8\u05dc|\u05de\u05db\u05e9\u05d9\u05e8",FLAGS);
+   +"new (?:device|phone|mobile|number|e-?mail|password|computer)|clos(?:e|ing)|eras(?:e|ing)|send(?:ing)?(?! (?:stop|help|this|it)\\b)|stop(?! to (?:cancel|end|"
+   +"opt)\\b)(?=[ -]))\\b|\u05e9\u05d9\u05e0\u05d5\u05d9|\u05dc\u05e9\u05e0\u05d5\u05ea|\u05e2\u05d3\u05db\u05d5\u05df|\u05dc\u05e2\u05d3\u05db\u05df|"
+   +"\u05d4\u05e1\u05e8[\u05d4\u05ea]|\u05dc\u05d4\u05e1\u05d9\u05e8|\u05d1\u05d9\u05d8\u05d5\u05dc|\u05dc\u05d1\u05d8\u05dc|\u05de\u05db\u05e9\u05d9\u05e8|"
+   +"\u05d4\u05d7\u05dc\u05e4[\u05d4\u05ea]|\u05dc\u05d4\u05d7\u05dc\u05d9\u05e3|\u05e1\u05d2\u05d9\u05e8[\u05d4\u05ea]|\u05dc\u05e1\u05d2\u05d5\u05e8|"
+   +"\u05de\u05d7\u05d9\u05e7[\u05d4\u05ea]|\u05dc\u05de\u05d7\u05d5\u05e7|\u05d4\u05e2\u05d1\u05e8\u05ea|\u05e8\u05db\u05d9\u05e9\u05ea|\u05dc\u05e8\u05db\u05d5\u05e9|"
+   +"\u05e2\u05e1\u05e7\u05ea|\u05d4\u05e8\u05e9\u05de\u05ea|\u05dc\u05d4\u05d9\u05e8\u05e9\u05dd",FLAGS);
  // Advice such as "If this was not you, reset your password" does not change what the code is for.
  private static final Pattern ADVICE=Pattern.compile("(?:^|(?<=[.!?;\\n]))[\\s(]*(?:if|\u05d0\u05dd)(?![A-Za-z0-9_'\u2019\u05d0-\u05ea])(?=[^,.!?;\\n0-9]*(?:\\bnot|n['\u2019]?t|"
    +"\u05dc\u05d0)(?![A-Za-z0-9_'\u2019\u05d0-\u05ea]))(?![^,.!?;\\n]*(?:reset|recover|transfer|pay|purchas|delet|chang|updat|remov|disabl|\u05d0\u05d9\u05e4\u05d5\u05e1|"

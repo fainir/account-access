@@ -244,29 +244,35 @@ _OTHER_TEXT = re.compile(r"reset|recover|transfer|payment|purchase|receipt|invoi
 # So does a change to the account, or a password that is not a one-time one.
 _CHANGE_TEXT = re.compile(r"\b(?:chang(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|remov(?:e|es|ed|ing|al)|disabl(?:e|es|ed|ing)|deactivat[a-z]*|"
                           r"unlink[a-z]*|allow(?:s|ed|ing)?|turn(?:ed|ing)? o(?:n|ff)|new (?:device|phone|mobile|number|e-?mail|password|computer)|"
-                          r"send(?:ing)?(?! (?:stop|help|this|it)\b)|stop(?! to (?:cancel|end|opt)\b)(?=[ -]))\b|"
-                          r"שינוי|לשנות|עדכון|לעדכן|הסרה|להסיר|ביטול|לבטל|מכשיר", re.IGNORECASE)
+                          r"clos(?:e|ing)|eras(?:e|ing)|send(?:ing)?(?! (?:stop|help|this|it)\b)|stop(?! to (?:cancel|end|opt)\b)(?=[ -]))\b|"
+                          r"שינוי|לשנות|עדכון|לעדכן|הסר[הת]|להסיר|ביטול|לבטל|מכשיר|החלפ[הת]|להחליף|סגיר[הת]|לסגור|מחיק[הת]|למחוק|"
+                          r"העברת|רכישת|לרכוש|עסקת|הרשמת|להירשם", re.IGNORECASE)
 # Except in advice such as "If this was not you, reset your password". The condition must deny the request and say nothing
 # about its purpose, and a sentence with a number or with what to do with the code is never only advice.
 _ADVICE = re.compile(r"(?:^|(?<=[.!?;\n]))[\s(]*(?:if|אם)(?![\w'’])(?=[^,.!?;\n0-9]*(?:\bnot|n['’]?t|לא)(?![\w'’]))"
                      r"(?![^,.!?;\n]*(?:reset|recover|transfer|pay|purchas|delet|chang|updat|remov|disabl|איפוס|שינוי|לאפס|לשנות))"
                      r"[^,.!?;\n0-9]*(?:,(?![^.!?;\n]*(?:\bcode|\benter|\buse)\b)[^.!?;\n0-9]*)?(?=[.!?;\n]|$)", re.IGNORECASE)
-_ACTIONS = re.compile(r"add|approv|authori[sz]|cancel|clos|confirm|connect|enabl|join|link|pair|pay|regist|sell|transf|withdr")
-# The only words of a sentence that has the code or names the website. Whatever else such a code does, this one signs in.
+# The only words of a sign-in text message, apart from warnings. Any other word may be another purpose of the code.
 _STATEMENT = frozenset("""
-    a access account accounts alert an and app application as at auth authenticate authentication automatically below browser by code codes
-    complete confirm continue copy digit do does enter expire expired expires expiring fa few for from hello here hey hi hour hours
-    hr hrs i id immediately in into is it its just later log logged logging login logins logon mfa min mins minute minutes my need
-    never not of on once one online only or otp our page passcode pin please pls private proceed requested screen sec second seconds
-    secret secs secure security service session sign signed signin signing signins single site sms soon step team temporary text thank
-    thanks that the then this time times to today two type under until us use used user using valid verification verify verifying via
-    want was we web website welcome when will with within you your youre yours yourself apply frequency msgs
-""".split()) | {word for word in _ORDINARY if re.match("[א-ת]", word)}
-# These are harmless in such a sentence only in exactly this form.
-_FORMS = re.compile(r"\b(?:one[- ]?time|temporary|single[- ]use)\s+pass ?words?\b|\b(?:do not|don['’]?t|never|not)\s+(?:share|disclose|forward|give)\b"
-                    r"(?:\s+(?:it|this|this code|the code|your code))?(?:\s+(?:with|to)\s+(?:any(?:one|body)|others?|someone))?|"
-                    r"\bsent\s+to\s+your\s+(?:registered\s+)?(?:phone|mobile)(?:\s+number)?\b|"
-                    r"\b(?:for|to)\s+(?:the|your)\s+(?:phone|number|mobile)(?:\s+number)?\s+ending\s+(?:in|with)\b", re.IGNORECASE)
+    a access account accounts alert an and app application as asked at attempt auth authenticate authentication automatically below browser
+    by code codes complete confirm continue copy digit do does enter expire expired expires expiring fa few for from hello here hey hi
+    hour hours hr hrs i id identity immediately in into is it its just later log logged logging login logins logon mfa min mins minute
+    minutes my need never not of on once one online only or otp our page passcode pin please pls private proceed received request
+    requested screen sec second seconds secret secs secure security service session sign signed signin signing signins single site sms
+    soon step team temporary text thank thanks that the then this time times to today two type under until us use used user using valid
+    verification verify verifying via want was we web website welcome when will with within you your youre yours yourself apply
+""".split()) | {word for word in _ORDINARY if re.match("[א-ת]", word)} - set("""
+    למסור להעביר לשתף לגלות ביקשת ביקשתם ביקש התעלם התעלמו להתעלם מישהו גורם לאיש נבקש ממך מכם שמבקש
+""".split())
+# These are harmless only in exactly this form.
+_FORMS = re.compile(r"\b(?:one[- ]?time|temporary|single[- ]use)\s+pass ?words?\b|\bsent\s+to\s+your\s+(?:registered\s+)?(?:phone|mobile)(?:\s+number)?\b|"
+                    r"\b(?:for|to)\s+(?:the|your)\s+(?:phone|number|mobile)(?:\s+number)?\s+ending\s+(?:in|with)\b|"
+                    r"\b(?:msg|message)s?\s*(?:&|and)\s*data rates may apply\b|\breply (?:stop|help) (?:to (?:cancel|end|opt out)|for help)\b|\bhelp for help\b|"
+                    r"\bnew (?:sign|log)[- ]?in\b|\b(?:message|msg) frequency varies\b", re.IGNORECASE)
+# A warning tells people what not to do with the code, or what this company never does.
+_WARNING = re.compile(r"\s*(?:please\s+)?(?:do not|don['’]?t|never|not|no ?one|nobody|we(?:['’]ll)?(?: will)? (?:never|not)|we won['’]?t|"
+                      r"(?:(?:our|the) )?(?:\w+ )?(?:team|staff|employees|representatives?|agents?) (?:will |would )?(?:never|not|won['’]?t)|"
+                      r"if|including|even|or|אין|אל|לא|לעולם|אם|נא לא|אנא אל|אף)(?![\w'’])", re.IGNORECASE)
 _TEXT_NUMBER = re.compile(r"(?<![\w.,/#$€£₪+@-])(?<!\d:)(?<!\d[ -])"
                           r"(?:\d{3}[ -]\d{3}(?![ -]\d)|\d{4,8})(?![\w@/%$€£₪]|[-.,:]\d)", re.ASCII)
 _CODE_PREFIX = re.compile(r"\b([A-Z]{1,3})-(?=[0-9]{4,8}\b)")
@@ -371,8 +377,7 @@ def _reads_as(text, name, domain, origin, prefixed):
         rest = re.sub(r"(?<![\w-])(?:[לבמ]-?)?(?P<name>" + spelled + r")(?:['’]s)?(?![\w-])", named, rest, flags=re.IGNORECASE)
     if any(word not in _ORDINARY for word in _words(rest)):
         return False
-    if any(word not in _STATEMENT for part in re.split(r"[.!?;\n]", rest) if "|" in part or re.search(r"\d{4}|\d{3}[ -]\d{3}", part)
-           for word in _words(_FORMS.sub(" ", part))):
+    if not _only_signs_in(rest):
         return False
     label = re.match(r"([^:|\n]{1,40}):", rest)
     if label and not _CODE_TEXT.search(label[1]) and (re.search(r"\d", label[1]) or any(
@@ -388,19 +393,18 @@ def _reads_as(text, name, domain, origin, prefixed):
     return bool(found and not foreign and not greeted and _SIGN_IN.search(rest) and not (odd and odd[0].lower() not in _BESIDE))
 
 
-def _only_signs_in(text, name):
-    """Whether the sentences with the code, in a message bound to this website's address, say nothing but how to sign in.
-
-    The address proves the website, so a name may be anything. A name starts with a capital letter in a text that has small ones.
-    """
-    for part in re.split(r"[.!?;\n]", text):
-        if re.search(r"\d{4}|\d{3}[ -]\d{3}", part):
-            part = _FORMS.sub(" ", part)
-            for word in re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", part):
-                plain = re.sub(r"['’]", "", word).lower()
-                named = word[0].isupper() and re.search(r"[a-z]", part) or plain == name
-                if plain not in _STATEMENT and (not named or plain in _ORDINARY | _NOUNS or _ACTIONS.match(plain)):
-                    return False
+def _only_signs_in(text):
+    """Whether a message, with the website's own name taken out, says nothing but how to sign in and what never to do."""
+    warned = False
+    for part in re.split(r"([.!?;:,\n]|\s[-\u2013\u2014]\s)", _FORMS.sub(" ", _ADVICE.sub(" ", text))):
+        words = _words(part)
+        if words:
+            # Only a warning can go on after a comma, such as "never share it, including with our staff".
+            warned = bool(_WARNING.match(part)) and (warned or not re.match(r"\s*(?:if|including|even|or)\b", part, re.IGNORECASE))
+            if any(word not in (_ORDINARY if warned else _STATEMENT) for word in words):
+                return False
+        elif part != ",":
+            warned = False
     return True
 
 
@@ -429,7 +433,10 @@ def website_text_code(sender, body, domain):
         if len(bound) != 1 or bound[0][2] or not _same_site(bound[0][0], domain):
             return None
         text = _BOUND_CODE.sub(" ", text)
-        if not _only_signs_in(text, name):
+        # The address proves the website, so its name may stand anywhere. Another name may be another purpose.
+        own = r"[ -]?".join(map(re.escape, _site_label(domain)))
+        if not _only_signs_in(re.sub(r"(?<![\w-])(?:[לבמ]-?)?" + own + r"(?:['’]s)?(?![\w-])", " ", _ADDRESS.sub(
+                lambda match: " " if not match["mail"] and _same_site(match["host"], domain) else match[0], text), flags=re.IGNORECASE)):
             return None
     if not _CODE_TEXT.search(text) or _other_purpose(text):
         return None

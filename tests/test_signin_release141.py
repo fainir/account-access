@@ -47,7 +47,7 @@ def test_no_141_signature_by_typing_text(monkeypatch):
     assert error.value.code == 2
 
 
-@pytest.mark.parametrize("summary,complete", [(b"171 passed in 300.01s (0:05:00)\n", False), (b"380 passed in 300.01s (0:05:00)\n", True)])
+@pytest.mark.parametrize("summary,complete", [(b"171 passed in 300.01s (0:05:00)\n", False), (b"555 passed in 300.01s (0:05:00)\n", True)])
 def test_the_packaged_checks_include_one_phone_for_every_website(tmp_path, monkeypatch, summary, complete):
     def fixture(command, **kwargs):
         assert all(name in command[4] for name in ("test_website_login.py", "test_website_rules.py", "test_website_phone.py"))

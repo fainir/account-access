@@ -123,11 +123,16 @@ def checked_service(folder, build):
         result = command(['/usr/bin/lipo', '-archs', program])
         require(set(result.stdout.split()) == {b'x86_64', b'arm64'}, 'universal_service_required')
     check_service_actions(folder / 'AccountAccess-broker')
-    # Only macOS may start the service. Started here it has to load, and stop at that first check.
-    started = subprocess.run([str(folder / 'AccountAccess-broker')], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
-                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8'})
-    require(started.returncode == 78, 'service_program_cannot_start')
+    check_service_starts(folder)
     return folder
+
+
+def check_service_starts(folder):
+    """Only macOS may start these programs. Started here, each has to load and then stop at that first check."""
+    for role in ROLES:
+        started = subprocess.run([str(folder / ('AccountAccess-' + role))], stdin=subprocess.DEVNULL, capture_output=True,
+                                 timeout=60, env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8'})
+        require(started.returncode == 78, 'service_program_cannot_start')
 
 
 def checked_image(root, receipt, expected):
@@ -298,7 +303,7 @@ sys.exit(status)
                      env={'HOME': str(home), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
                           'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
     summary = result.stdout.splitlines()
-    expected = {139: 120, 140: 171, 141: 380}[build]
+    expected = {139: 120, 140: 171, 141: 555}[build]
     require(summary and re.fullmatch(rb'%d passed in [0-9.]+s(?: \([0-9:]+\))?' % expected, summary[-1]),
             'incomplete_website_checks')
     print(f'Passed {expected} packaged website sign-in, code and refusal checks with temporary accounts.', flush=True)
@@ -415,6 +420,7 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
             if role != 'installerverify':
                 identity['signatures'][role] = peer
         check_service_actions(payload / 'bin/AccountAccess-broker')
+        check_service_starts(payload / 'bin')
     identity_path.write_text(json.dumps(identity, sort_keys=True) + '\n')
     audit = audit_payload([app, payload / 'python', payload / 'runtime', payload / 'browsers', payload / 'bin'],
                           sorted((payload / 'wheels').glob('*.whl')), 'arm64', command, development=False)

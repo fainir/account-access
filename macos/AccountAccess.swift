@@ -2469,7 +2469,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             if selected == "totp" { return nil }
             if selected == "email" {
                 guard mailbox.selectedItem?.representedObject is String else { return "Connect and check an email mailbox first." }
-                guard domain.stringValue.range(of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"#, options: .regularExpression) != nil else {
+                guard domain.stringValue.range(of: #"^(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$"#, options: .regularExpression) != nil else {
                     return "Enter the part after @ in the website's sign-in emails, such as company.com."
                 }
                 return nil
