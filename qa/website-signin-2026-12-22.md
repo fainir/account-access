@@ -410,10 +410,35 @@ The owner installed the update on December 24. The package script finished at 12
 The app was opened before the worker was up and said that the protected app did not respond.
 **Try again** worked as soon as the agents were ready, about 8 minutes after the restart.
 
-Still to do on 141: one import of the whole export, the mailbox choice itself, the phone and
-the first sign-in to an ordinary website.
+### One import and the first real websites
+
+| Check on installed 141 | Result |
+| --- | --- |
+| One import of a real export, by the owner | 482 websites saved with one approval. Both agents list all of them |
+| Password file | moved out of its folder after the import |
+| One mailbox for all websites, by the owner | **On for all your websites** |
+| Accounts screen with 485 connections | opens, and lists a stopped website first |
+| First ordinary website | stopped with `website_sign_in_unconfirmed` after about 60 seconds, with the login form still on the page |
+| Second ordinary website | the website refused the saved login: `website_sign_in_rejected`. One try, and the login is kept |
+
+No ordinary website has been signed in to yet. The second result is the expected answer to an old
+password. The first is a gap. On a local copy of that public form, with invented logins, a saved
+username that is not an email address gave the same stop: the field wants an email address, so the
+browser never sent the form. A wrong password and a good login both ended correctly on the same
+copy. The real saved username was not read, so this cause is the likely one, not a proven one.
+
+Fixed in the source, for the next build:
+
+- When the browser refuses the form because of its username field, the sign-in now stops within
+  seconds with `website_username_not_accepted`. Importing the right login ends that stop. The first
+  version predicted the refusal. An independent review showed that pages which send their form with
+  their own code would then stop too, so the app now listens for the browser's own answer. The
+  second review found pages that ask for that answer and send the login anyway, so the username is
+  named only when no request at all left the page. Tests cover each of these pages.
+- Both agents only said `existing_challenge`. The sign-in command now adds the service's own
+  reason as `stopped_because`, also for a task that is read again later.
 
 ## Not covered
 
-No real account was used with this engine. A real Gmail code, SMS code and
+No real account has completed a sign-in with this engine. A real Gmail code, SMS code and
 authenticator sign-in, an expired real session and a clean second Mac remain open.

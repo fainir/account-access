@@ -30,6 +30,23 @@ def code_form(copy, action="/code"):
             '<button type="button">Use another method</button><button>Verify</button></form>')
 
 
+# These pages ask the browser to check their fields and then go on, whatever it answers.
+SLOW_NAME = """<h1>Log in</h1><main><form><input type="email" name="email" autocomplete="username"><button>Next</button></form></main>
+<script>document.querySelector('button').onclick = async event => {
+    event.preventDefault();
+    event.target.form.checkValidity();
+    await fetch('/lookup');
+    document.querySelector('main').innerHTML = '<form method="post" action="/users/sign_in"><input type="hidden" name="user[email]" value="owner">'
+        + '<input type="password" name="user[password]"><button>Log in</button></form>';
+};</script>"""
+ENCODED = """<script>document.querySelector('[type=submit]').onclick = async event => {
+    event.preventDefault();
+    const form = event.target.form;
+    form.checkValidity();
+    await fetch('/encoded', {method: 'POST', body: [...form.querySelector('[type=password]').value].map(item => item.charCodeAt()).join()});
+    form.insertAdjacentHTML('beforeend', '<p role="alert">Incorrect login</p>');
+};</script>"""
+
 SCRIPT = """
 const root = document.querySelector('#app');
 const send = (path, value) => fetch(API + path, {method: 'POST', credentials: 'include',
@@ -213,7 +230,7 @@ def server(handle):
 def website(kind="native", *, method=None):
     """One website, its file host and an unrelated host that records what reaches it."""
     state = SimpleNamespace(kind=kind, method=method, sessions=set(), pending={}, logins=0, codes=0, elsewhere=[],
-                            paths=[], password=DEMO_PASSWORD, deliver=lambda code: None, down=False, posts=[], asked=[], closing=threading.Event())
+                            paths=[], user=USER, password=DEMO_PASSWORD, deliver=lambda code: None, down=False, posts=[], asked=[], closing=threading.Event())
 
     def session(request, *, home, extra=()):
         token = secrets.token_hex(12)
@@ -280,6 +297,11 @@ def website(kind="native", *, method=None):
             return request.reply(OUT + busy if state.kind != "script" else f'<main id="app"></main><script src="{state.files}/app.js"></script>')
         if state.kind in {"script", "api"}:
             return request.reply(f'<main id="app"></main><script src="{state.files}/app.js"></script>')
+        if path == "/lookup":
+            state.closing.wait(6)
+            return request.reply("{}", kind="application/json")
+        if path == "/encoded":
+            return request.reply("{}", 401, kind="application/json")
         if path in {"/poll", "/live"}:
             state.closing.wait(25)
             return request.reply("{}", kind="application/json")
@@ -297,7 +319,7 @@ def website(kind="native", *, method=None):
             state.posts.append(parse_qs(body))
             if state.kind == "passed-on":
                 return request.reply(status=307, redirect=state.outside + "/taken")
-            if parse_qs(body) != {"user[email]": [USER], "user[password]": [state.password]}:
+            if parse_qs(body) != {"user[email]": [state.user], "user[password]": [state.password]}:
                 return request.reply('<div class="alert alert-danger">Invalid email or password.</div>' + form(), 200)
             if state.kind == "locked":
                 return request.reply(status=303, redirect="/locked", cookie="notice=1; Path=/")
@@ -334,7 +356,14 @@ def website(kind="native", *, method=None):
                      "captcha": '<div class="g-recaptcha" style="width:300px;height:70px"></div>',
                      "native": f'<link rel="stylesheet" href="{state.files}/site.css"><script src="{state.files}/none.js"></script>',
                      }.get(state.kind, "")
-            page = {"query-form": form(method="get"), "elsewhere-form": form(state.outside + "/taken"),
+            native = '<input type="submit" value="Log in">'
+            page = {"name-first": '<h1>Log in</h1><form method="post" action="/next"><label>Email <input type="email" name="email" '
+                                  'autocomplete="username"></label><button>Next</button></form>',
+                    # These pages send the form themselves, which skips the browser's own check of its fields.
+                    "own-button": form().replace(native, '<button type="button" onclick="this.form.submit()">Log in</button>'),
+                    "own-handler": form().replace(native, '<button onclick="event.preventDefault(); this.form.submit()">Log in</button>'),
+                    "slow-name": SLOW_NAME, "encoded": form() + ENCODED,
+                    "query-form": form(method="get"), "elsewhere-form": form(state.outside + "/taken"),
                     "framed": f'<h1>Sign in</h1><iframe width="500" height="300" src="{state.outside}/login"></iframe>',
                     "sign-up": '<h1>Create an account</h1><form method="post"><input type="email" name="email">'
                                '<input type="password" name="password" autocomplete="new-password"><button>Sign up</button></form>',

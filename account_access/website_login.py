@@ -53,6 +53,8 @@ class WebsiteLogin:
         self.details = {}
         self.form_url = None
         self.before = 0, 0
+        self.refusal = None      # Whether the browser kept the last form because of its username.
+        self.asked = 0           # Requests before the last form was sent.
         self.next = None         # Where the website continues after sign-in, if not approved yet.
         self.submitted = False   # The last typed value was sent.
         self.typed = False       # A password or code was typed, so the outcome matters.
@@ -199,6 +201,13 @@ class WebsiteLogin:
         self.submitted = True
         if origin(self.page.url) not in self.approved:
             stop("website_form_changed")
+        # Listen, never predict: a page that sends its form itself skips the browser's own check.
+        self.refusal = form.username and form.username.evaluate_handle("""field => {
+            const refusal = {seen: false};
+            field.addEventListener('invalid', () => { refusal.seen = !field.validity.valueMissing; });
+            return refusal;
+        }""")
+        self.asked = self.network.asked
         try:
             if form.submit is None:
                 raise PlaywrightError("no button")
@@ -208,6 +217,15 @@ class WebsiteLogin:
             return
         form.submit.click(timeout=5000, no_wait_after=True)
 
+    def refused(self):
+        """The browser kept the form, because its own field does not take the saved username."""
+        if self.refusal is None or self.network.asked > self.asked:
+            return False  # A page can ask for this check and still send the form its own way.
+        try:
+            return self.refusal.evaluate("refusal => refusal.seen")
+        except PlaywrightError:
+            return False  # The page moved on.
+
     def sent_wrongly(self):
         if self.network.unsafe:
             stop("website_form_unsafe")
@@ -216,6 +234,8 @@ class WebsiteLogin:
 
     def rejected(self, form):
         """Blame the password only when the website received it or said so."""
+        if self.refused():
+            stop("website_username_not_accepted", "login")
         if not self.network.sent:
             address = self.network.suggestion()
             if address:
@@ -246,7 +266,8 @@ class WebsiteLogin:
                 self.gate(self.network, form)
             if form.kind in expected and not same:
                 return form
-            if same and waited >= 1 and self.network.idle(1) and (form.error or self.network.sent > sent and waited >= 4):
+            if same and waited >= 1 and self.network.idle(1) and (
+                    form.error or self.network.sent > sent and waited >= 4 or self.refused()):
                 return form
             if form.kind == "none" and waited >= 1 and self.network.idle(1.5):
                 return form

@@ -54,6 +54,13 @@ def failure(reason, status="DENIED", **fields):
     return {"status": status, "reason": reason, **fields}
 
 
+def stopped(task, account):
+    """Say why this one task stopped, using only the service's own short reason."""
+    blocked = task.get("blocked") if task.get("status") == "NEEDS_USER" else None
+    reason = blocked.get("reason") if isinstance(blocked, dict) and blocked.get("account") == account else None
+    return {"stopped_because": reason} if isinstance(reason, str) and HANDLE.fullmatch(reason) else {}
+
+
 def routes(discovery):
     """Project only operation-backed routes. A discovery lookup never logs in."""
     for row in discovery["accounts"]:
@@ -186,7 +193,14 @@ def check(site, resume=None, *, wait=True):
     context = {"account": account, "environment": environment}
     state = row["connection_state"]
     if state == "needs_attention":
-        return failure("existing_challenge", "NEEDS_USER", **context)
+        why = {}
+        if resume is not None:
+            try:
+                task = call("task", "get", resume)
+                why = stopped(task, account) if task.get("task_id") == resume else {}
+            except CALL_ERRORS:
+                pass  # The stop itself is already known.
+        return failure("existing_challenge", "NEEDS_USER", **why, **context)
     if state not in {"saved_access", "login_recovery_ready"}:
         return failure("connection_unavailable", **context)
     if state == "login_recovery_ready" and row.get("automatic_recovery_available") is not True:
@@ -259,7 +273,7 @@ def result_for(task, context, row, site, previous):
         return {"status": status, **context}
     blocked = task.get("blocked")
     if status == "NEEDS_USER" and isinstance(blocked, dict) and blocked.get("account") == account:
-        return failure("existing_challenge", "NEEDS_USER", **context)
+        return failure("existing_challenge", "NEEDS_USER", **stopped(task, account), **context)
     results = task.get("results")
     if (status != "COMPLETED" or type(task.get("progress")) is not int or task["progress"] != 1
             or not isinstance(results, list) or len(results) != 1 or not isinstance(results[0], dict)):

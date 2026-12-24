@@ -479,9 +479,9 @@ def count_removal(store, account, db):
 
 
 def password_changed(account, db, now):
-    """A different saved password repairs only a refused password."""
+    """A different saved login repairs only a refused username or password."""
     db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL "
-               "AND kind='login' AND reason='website_sign_in_rejected'", (now, account))
+               "AND kind='login' AND reason IN ('website_sign_in_rejected','website_username_not_accepted')", (now, account))
 
 
 def methods_ready(store, *, phone=False, only=None):

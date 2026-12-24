@@ -749,6 +749,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         sent = channel.websiteRequests[start + 3]
         precondition(sent.count == 3 && sent["method"] as? String == "totp" && channel.websiteRequests.count == start + 4)
         for reason in ["website_form_not_recognized", "website_refused_automatic_login", "website_form_unsafe", "website_sign_in_rejected",
+                       "website_username_not_accepted",
                        "website_sign_in_unconfirmed", "website_page_unresponsive", "website_code_method_unknown", "browser_passkey_required", "verification_code_rejected"] {
             let text = owner.websiteStopMessage(["reason": reason])
             precondition(text.count > 60 && !text.contains("_"), reason)

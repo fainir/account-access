@@ -2589,6 +2589,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             return "The page tried to put your password in a web address. Account Access blocked it." + saved
         case "website_sign_in_rejected":
             return "The website did not accept the saved login. Import its current password to continue." + saved
+        case "website_username_not_accepted":
+            return "The sign-in page does not accept the saved username. It may want an email address. Your password was not sent. Import the login you use there now to continue." + saved
         case "website_page_unresponsive":
             return "This website's page did not finish loading twice in a row." + saved
         case "website_sign_in_unconfirmed":

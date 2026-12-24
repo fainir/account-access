@@ -22,9 +22,9 @@ def broker(tmp_path):
     return Broker(store)
 
 
-def add(broker, site, path="/users/sign_in", *, password=DEMO_PASSWORD):
+def add(broker, site, path="/users/sign_in", *, password=DEMO_PASSWORD, username=USER):
     """The owner selects one row of a password export. There is no connector code."""
-    export = f"name,url,username,password\nExample,{site.origin}{path}?next=private-value,{USER},{password}\n"
+    export = f"name,url,username,password\nExample,{site.origin}{path}?next=private-value,{username},{password}\n"
     preview = password_import.preview(broker.store, export)
     row, = preview["rows"]
     match, = row["matches"]
@@ -213,6 +213,39 @@ def test_a_wrong_password_is_tried_once_until_the_owner_changes_it(broker):
         password_import.apply(broker, preview["id"], [{"row": row["id"], "account": account, "operations": ["session"]}], ["test"])
         assert not broker.store.pending(account)
         assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 2
+
+
+@pytest.mark.parametrize("kind", ["native", "name-first"])
+def test_a_username_the_browser_refuses_is_named_and_nothing_is_sent(broker, monkeypatch, kind):
+    monkeypatch.setattr(website_login, "RESULT_SECONDS", 60)  # The answer comes from the browser, not from waiting.
+    with website(kind) as site:
+        account = add(broker, site, username="owner")
+        started = time.monotonic()
+        result = stopped(broker, account, "website_username_not_accepted")
+        assert time.monotonic() - started < 45 and result["challenge"]["kind"] == "login"
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER"
+        assert not any(method == "POST" for method, *_ in site.paths)
+        # The login the owner uses there now ends this stop, even with the same password.
+        site.kind = "native"
+        export = f"url,username,password\n{site.origin}/users/sign_in,{USER},{DEMO_PASSWORD}\n"
+        preview = password_import.preview(broker.store, export)
+        row, = preview["rows"]
+        password_import.apply(broker, preview["id"], [{"row": row["id"], "account": account, "operations": ["session"]}], ["test"])
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 1
+
+
+@pytest.mark.parametrize("kind", ["own-button", "own-handler", "slow-name"])
+def test_a_page_that_sends_its_own_form_still_takes_a_plain_username(broker, kind):
+    with website(kind) as site:
+        site.user = "owner"
+        account = add(broker, site, username="owner")
+        assert sign_in(broker, account)["status"] == "COMPLETED" and site.logins == 1
+
+
+def test_a_page_that_sent_the_login_its_own_way_is_not_blamed_on_the_username(broker):
+    with website("encoded") as site:
+        stopped(broker, add(broker, site, username="owner"), "website_sign_in_rejected")
+        assert ("POST", "/encoded", "") in site.paths
 
 
 def test_a_maintenance_page_is_never_reported_as_signed_in(broker):

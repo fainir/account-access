@@ -120,6 +120,7 @@ class WebsiteNetwork:
         self.unsafe = False         # A password or code was about to enter a URL.
         self.unapproved = None      # The address a blocked password or code was meant for.
         self.blocked = {}           # Other addresses the page tried to send to.
+        self.asked = 0              # Every request that left.
         self.started = 0            # Requests that left with a password or code.
         self.sent = 0               # Those that the website answered.
         self.status = None          # HTTP status of the current top-level page.
@@ -244,6 +245,7 @@ class WebsiteNetwork:
             if not allowed or self.refuse(request.url, request.method, request.resource_type, body):
                 route.abort("blockedbyclient")
                 return
+            self.asked += 1
             self.started += self.carries(body)
             self.changed = time.monotonic()
             self.pending[request] = (self.changed, request.method in READS and request.resource_type in {"xhr", "fetch"})

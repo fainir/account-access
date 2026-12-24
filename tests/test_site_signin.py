@@ -54,7 +54,7 @@ def service(monkeypatch, rows, response=None):
             return discovery(*rows)
         if args[:2] == ("task", "submit"):
             return {"status": "QUEUED", "task_id": TASK}
-        assert args == ("task", "wait", TASK, "--timeout", "60")
+        assert args in [("task", "wait", TASK, "--timeout", "60"), ("task", "get", TASK)]
         return response if response is not None else completed()
 
     monkeypatch.setattr(signin, "call", invoke)
@@ -81,6 +81,35 @@ def test_available_lists_only_usable_live_routes_without_starting_a_task(monkeyp
     assert len(signin.main(["--sites"])["sites"]) == 5
     assert signin.main(["paused.example"])["reason"] == "existing_challenge"
     assert calls == [("accounts",)] * 3
+
+
+def test_a_stopped_task_names_the_services_reason_and_nothing_else(monkeypatch):
+    def blocked(reason, account="personal-betterloop", task=TASK):
+        return {"status": "NEEDS_USER", "progress": 0, "total": 1, "task_id": task,
+                "blocked": {"status": "NEEDS_USER", "reason": reason, "account": account, "challenge": {"reason": "private"}}}
+
+    expected = {"status": "NEEDS_USER", "reason": "existing_challenge", "account": "personal-betterloop", "environment": "live"}
+    reason = {"stopped_because": "website_sign_in_rejected"}
+    for state in ("saved_access", "needs_attention"):  # The account is paused by the time a later call reads the task.
+        for task, extra in [(blocked("website_sign_in_rejected"), reason), (blocked("Call <b>this number</b>"), {}),
+                            (blocked(None), {}), (blocked("website_sign_in_rejected", account="other"), {}),
+                            (blocked("website_sign_in_rejected", task="f" * 32), {}),
+                            ({**blocked("website_unavailable"), "status": "RETRYABLE"}, {})]:
+            def invoke(*args, state=state, task=task):
+                assert args in [("accounts",), ("task", "get", TASK)]
+                return discovery(row(connection_state=state)) if args == ("accounts",) else task
+
+            monkeypatch.setattr(signin, "call", invoke)
+            answer = signin.main(["betterloopai.com", "--poll", TASK])
+            if state == "saved_access" and (task["task_id"] != TASK or task["blocked"]["account"] == "other"
+                                            or task["status"] == "RETRYABLE"):
+                assert answer.get("reason") != "existing_challenge" and "stopped_because" not in answer
+            else:
+                followed = {"task_id": TASK} if state == "saved_access" else {}
+                assert answer == {**expected, **extra, **followed}
+    # A new request still never starts while its account is paused.
+    service(monkeypatch, [row(connection_state="needs_attention")])
+    assert signin.main(["betterloopai.com"]) == expected
 
 
 def test_known_name_and_resume_share_one_task_and_never_forward_provider_data(monkeypatch):
@@ -185,8 +214,10 @@ def test_resume_is_scoped_and_an_interruption_keeps_the_task(monkeypatch):
 @pytest.mark.parametrize("state", ["revoked", "needs_attention", "needs_review", "needs_setup"])
 def test_past_success_cannot_override_current_state(monkeypatch, state):
     calls = service(monkeypatch, [row(connection_state=state)])
-    assert signin.main(["betterloop", "--resume", TASK])["status"] in {"NEEDS_USER", "DENIED"}
-    assert calls == [("accounts",)]
+    answer = signin.main(["betterloop", "--resume", TASK])
+    assert answer["status"] in {"NEEDS_USER", "DENIED"} and not {"authenticated", "authenticated_during_task"} & set(answer)
+    # Only a paused account reads its own task once more, to say why it stopped.
+    assert calls == [("accounts",)] + [("task", "get", TASK)] * (state == "needs_attention")
 
 
 @pytest.mark.parametrize("status", ["DENIED", "NEEDS_USER", "RETRYABLE"])
