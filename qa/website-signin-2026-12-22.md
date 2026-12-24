@@ -351,6 +351,46 @@ the first start gave up at 20:13:18 in the phase `broker_domain`: it gives macOS
 seconds to answer one question. macOS then started the service again by itself. This code
 is the same in 139, so the update did not cause it.
 
+## Build 141
+
+Signed and accepted by Apple on December 24. Not installed yet. It replaces the three service
+programs together with the app, so the installed service will know the website actions that
+140 refuses.
+
+| File | Value |
+| --- | --- |
+| Update for a Mac on 140 | `Account-Access-0.8.0-build-141-update-from-140.pkg`, 6,557,345 bytes |
+| SHA-256 | `91263cfe92b4cbd79c95fdec54b1dc116fca7c0c1fd7dacdeda67a69878aa1ee` |
+| Apple submission | `475d8d24-bc57-40ca-9522-5cf91bb459f1`, Accepted |
+| Program image | `ef3b212f75709b74622fa9c69002063574bc4666c0c207a40a16fe6212442288` |
+| Update plan | `1fab36d3291fd30e33a92c0ace10c7f578f2eee022ef170a6f2271df0d380ab2`, 15 operations, 26 files |
+| Source | `7dc0672`, program from `2593bc7` |
+
+| Check | Result |
+| --- | --- |
+| Whole test suite on `2593bc7` | 6,510 tests, in parts because the Mac ran out of disk space twice. Three failed while other programs kept the load above 100, and passed when their files ran again: `test_processes.py`, `test_setup_late_reply_ui.py` and `test_supervisor.py`. All three wait a fixed time for a process or a page |
+| Lint, package build, Mac screens, gateway and launch stages | passed |
+| Packaged app and service, before the signature | 635 checks: 15 phone recovery, 45 standard website, 575 website and code checks, next to the browser, restart and agent journeys. Repeated by the signing step |
+| Service programs | two separate builds were identical, and each starts and refuses an ordinary user |
+| Update, rollback and recovery | the four native checks passed on the final sources, with the 15 operations and 26 files of this plan |
+| Installer and release tests | 1,286 passed, 2 skipped |
+| Independent reviews | three rounds on the text message rules and one on the clean-up fix. The last ones found nothing that should hold 141 |
+
+- The delivered copy passed the signature, ticket and Gatekeeper checks, and its files match the plan.
+- The [pre-install check](../scripts/check_signin_upgrade.py) matched this Mac to 140, with the app closed.
+  After the restart, run it with `--target 141 --after 2f1d187b-d3e1-4f6b-af95-038804163a18 928234084 556369026`.
+- Both agents have the 141 startup helper and reported `READY` on 140.
+- This exact package has not run on a copy of the Mac.
+
+- **Text messages.** A code is used only when every sentence around it is about signing in, or
+  is an ordinary warning. A payment, a reset or an account change in any sentence refuses it.
+- **Slow first start.** The one question to macOS that gave up after 15 seconds on a very busy
+  Mac now waits longer, counted without the time the Mac sleeps.
+- **Password manager import.** The first full run failed two Bitwarden tests. macOS answers
+  "not permitted" for a helper that is just shutting down, and the app took that for a failed
+  clean-up. With real processes 72 of 135 good commands were refused before the fix and none of
+  144 after it.
+
 ## Not covered
 
 No real account was used with this engine. A real Gmail code, SMS code and

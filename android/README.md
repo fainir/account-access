@@ -114,6 +114,16 @@ Add `--review` in a local terminal only when preparing these two signatures. Can
 
 Keep `reconstructed-reference` private. It is a new build from the same source. Only `update/Account-Access-Phone.apk` is the new candidate. No upload, public distribution or installation is part of this action. For a previously distributed release use its actual signed APK with the ordinary update procedure.
 
+## Sign phone app version 4
+
+Version 0.8.2 (4) updates exactly the signed 0.8.1 file. Run this from the project's virtual environment, in a clean and pushed checkout. Both paths must be absolute.
+
+```bash
+python -m scripts.android_update_publisher "$release/android-phone-4" --previous "$signed_3/update/Account-Access-Phone.apk"
+```
+
+This checks the source revision, the signed 0.8.1 file and the public certificate, and signs nothing. Add `--review` in a local terminal to open the approval window. Cancel is the default. **Sign Phone Update** signs one local file with the existing Keychain entry. Nothing is uploaded or installed. Only `VERIFIED_LOCAL_PHONE_UPDATE` means the file is finished. Keep any partial result for review.
+
 ## Publisher signing candidate
 
 For a first Android production identity, the agent can prepare

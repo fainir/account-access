@@ -1,6 +1,6 @@
 # One phone pairing for the text message codes of every website (D96)
 
-Source only. Not in build 140. It needs a new Mac build and version 4 of the phone app.
+Not in build 140. It is part of [Mac build 141](website-signin-2026-12-22.md#build-141). It needs version 4 of the phone app, [signed on December 24](#phone-app-version-4) and not installed yet.
 
 ## What it does
 
@@ -23,6 +23,19 @@ Source only. Not in build 140. It needs a new Mac build and version 4 of the pho
 | Mac app screens | 77 passed. The phone card was viewed in its normal and "another network" states |
 | Native owner gateway, final code | 97 checks passed |
 | Independent review | four rounds. The last one found nothing critical or high. Its three medium and five low findings were then fixed, and its own probes were run again. Nobody else has reviewed those last fixes |
+
+## Phone app version 4
+
+The owner approved the signature on December 24. Version 0.8.2 (4) updates the signed 0.8.1 file and is built from `2593bc7`.
+
+| Check | Result |
+|---|---|
+| Android's `apksigner` and `aapt2` | same publisher certificate as 0.8.1, version code 4, no debug or test flag |
+| File | 307,697 bytes, SHA-256 `eae1f7319301f2dfc4530cb33aebd1f302fa81de74483ba542b2ac41768f55d6` |
+| Signing step with a throwaway key | versions 2, 3 and 4 in a row, 19 tests passed |
+| Independent review of the signing step | three low points, all fixed before the signature |
+
+It is not published and not on any phone yet.
 
 ## Known limits
 
