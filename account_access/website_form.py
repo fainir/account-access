@@ -142,11 +142,11 @@ FIND = r"""() => {
     // Any of these words anywhere in the control means that it does something else.
     const unsafe = /set ?up|\bget (the|an?|our) (google |microsoft )?auth|\badd\b|enable|disable|turn o|activate|default|prefer|trust|remember|replac|resend|again|new code|another code|install|download|learn|help|lost|can.?t|cannot|don.?t|unable|chang|updat|edit|manage|remov|delet|recover|reset|support|contact|\bcall|approve|notification|push|\blink|sign ?(up|out)|log ?out|newsletter|הוספ|הסר|הגדר|שכח|שינוי|ביטול|איפוס|השבת|שוב|קישור/;
     const leave = /(^|[^a-z])(log|sign)[-_ ]?(out|off)([^a-z]|$)|^(התנתק(ות)?|יציאה)$/;
-    const member = () => elements.some(element => ['A', 'BUTTON', 'FORM'].includes(element.tagName) && (
+    const member = items => elements.some(element => (['A', 'BUTTON', 'FORM'].includes(element.tagName) || items && attribute(element, 'role') === 'menuitem') && (
         leave.test(attribute(element, 'href').split('?')[0]) || leave.test(attribute(element, 'action').split('?')[0])
         || (element.tagName !== 'FORM' && words(element.textContent).length < 40 && leave.test(words(element.textContent)))));
     const offered = () => {
-        const signed = member();
+        const signed = member(false);
         if (signed && /settings|preferences|manage|enabled|disable|turn off|הגדרות/.test(page)) return;  // Account settings, not a sign-in.
         if (elements.some(element => element.tagName === 'TEXTAREA' && shown(element))) return;  // A message to someone, not a sign-in.
         const says = near(document.body);
@@ -195,7 +195,7 @@ FIND = r"""() => {
         && /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|try again|locked|too many|expired|שגוי|לא נכונ|נסה שוב/.test(words(element.innerText || ''))));
 
     const result = {kind: 'none', username: null, password: null, code: [], submit: null, link: null,
-                    methods: [], error: alerts, captcha, signature: '', asks: false, member: false, size: page.length,
+                    methods: [], error: alerts, captcha, signature: '', asks: false, member: false, menu: null, size: page.length,
                     offers: {}, sends: {}, more: null, place: '', promises: false};
     // Generated ids can change whenever a page redraws, so they are left out.
     const signature = field => [result.kind, field.type, field.name || attribute(field, 'autocomplete'), ...result.methods].join(':');
@@ -263,12 +263,21 @@ FIND = r"""() => {
         const email = match(/^((sign|log)[ -]?in|login|continue|use) (with |using |your )?(an? )?(e-?mail|password)( address| and password)?$|^(כניסה|התחברות|המשך) (עם|באמצעות) (מייל|אימייל|דוא.?ל|סיסמה)$/);
         result.link = email || match(/^(sign|log)[ -]?in$|^login$|^(sign|log)[ -]?in or (sign|log|create)[a-z -]*$|already have an account|^ל?(כניסה|התחבר(ות)?)( לחשבון| לאתר)?$/);
         result.asks = Boolean(email);
-        result.member = member();
+        result.member = member(true);
+        const signed = member(false);  // A menu that nobody opened is no reason to skip a page that still asks for proof.
+        // Some pages add their way out only when the account menu opens. Two such menus are not a clear choice.
+        const menus = elements.filter(element => {
+            const label = words([element.innerText, element.getAttribute('aria-label'), element.title].join(' '));
+            return button(element) && !element.disabled && !element.closest('form') && ['menu', 'true'].includes(attribute(element, 'aria-haspopup'))
+                && attribute(element, 'aria-expanded') !== 'true' && label.length < 80 && !unsafe.test(label)
+                && /\b(account|profile|user|avatar)\b|חשבון|פרופיל/.test(label);
+        });
+        result.menu = menus.length === 1 ? menus[0] : null;
         // A short page that is still asking for proof, with nothing to fill in yet.
         // Such a page can already offer to sign out, so that does not settle it.
         const factor = /(two|2|multi)[- ]?(factor|step)|אימות דו/.test(page)
-            && !(result.member && /(enable|set ?up|turn on|add|manage|protect|הפעל)/.test(page));
-        if (!result.link && page.length < 2500 && (factor || !result.member && /verify (your|this) device|device verification/.test(page)
+            && !(signed && /(enable|set ?up|turn on|add|manage|protect|הפעל)/.test(page));
+        if (!result.link && page.length < 2500 && (factor || !signed && /verify (your|this) device|device verification/.test(page)
             || /verify (it.?s you|that it.?s you|your identity|your account)|verification (code|method)|(choose|select|pick|how).{0,40}(code|verif)|לאמת את/.test(page))) result.kind = 'choice';
     }
     if (['passkey', 'device', 'choice'].includes(result.kind)) offered();
@@ -291,6 +300,7 @@ class Form(NamedTuple):
     signature: str = ""
     asks: bool = False    # A visitor would have to sign in here.
     member: bool = False  # The page offers to sign out.
+    menu: object = None   # The closed account menu, which can hold the way out.
     size: int = 0         # Characters of visible text.
     offers: dict = {}     # Controls for other ways to confirm this sign-in, by kind.
     sends: dict = {}      # Buttons that ask the website to send a code, by kind.
@@ -323,7 +333,7 @@ def find(page):
             return Form(facts["kind"], element("username"), element("password"),
                         tuple(codes.get_property(str(index)).as_element() for index in range(facts["codes"])),
                         element("submit"), element("link"), tuple(facts["methods"]),
-                        facts["error"], facts["captcha"], facts["signature"], facts["asks"], facts["member"], facts["size"],
+                        facts["error"], facts["captcha"], facts["signature"], facts["asks"], facts["member"], element("menu"), facts["size"],
                         elements("offers"), elements("sends"), element("more"), facts["place"], facts["promises"])
         finally:
             found.dispose()

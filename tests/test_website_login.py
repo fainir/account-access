@@ -69,6 +69,35 @@ def test_an_export_row_signs_in_reuses_its_session_and_recovers(broker, kind, pa
         assert DEMO_PASSWORD not in json.dumps(first) and not any("private" in query for *_, query in site.paths)
 
 
+def menus(site):
+    return {path for _, path, _ in site.paths if path.startswith("/menu/")}
+
+
+def test_a_way_out_inside_the_closed_account_menu_proves_the_sign_in(broker):
+    with website("one-address") as site:
+        account = add(broker, site, "/")
+        first = sign_in(broker, account)
+        assert first["status"] == "COMPLETED" and first["data"] == {"authenticated": True}, first
+        assert sign_in(broker, account)["status"] == "COMPLETED" and site.logins == 1
+        site.sessions.clear()  # The page now says that the session expired, in its own words.
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 2
+        assert menus(site) == {"/menu/Account"}
+
+
+@pytest.mark.parametrize("kind", ["items", "slow"])  # A menu without buttons, and a page that needs seconds to load.
+def test_the_account_menu_is_read_on_other_pages_too(broker, kind):
+    with website("one-address-" + kind) as site:
+        assert sign_in(broker, add(broker, site, "/"))["status"] == "COMPLETED" and site.logins == 1
+
+
+@pytest.mark.parametrize("kind,opened", [("locked", set()), ("failed", set()), ("mailed", set()),
+                                         ("twice", set()), ("other", {"/menu/Account"}), ("guest", {"/menu/Account"})])
+def test_a_page_that_only_stops_asking_for_a_login_is_not_a_sign_in(broker, kind, opened):
+    with website("one-address-" + kind) as site:
+        stopped(broker, add(broker, site, "/"), "website_sign_in_unconfirmed")
+        assert site.logins == 1 and menus(site) == opened
+
+
 @pytest.mark.parametrize("kind,path", [("native", "/users/sign_in"), ("script", "/login")])
 def test_authenticator_code_completes_the_sign_in(broker, kind, path):
     with website(kind, method="totp") as site:

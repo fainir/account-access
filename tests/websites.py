@@ -93,6 +93,44 @@ ENCODED = """<script>document.querySelector('[type=submit]').onclick = async eve
     await fetch('/encoded', {method: 'POST', body: [...form.querySelector('[type=password]').value].map(item => item.charCodeAt()).join()});
     form.insertAdjacentHTML('beforeend', '<p role="alert">Incorrect login</p>');
 };</script>"""
+# The whole app has one address, and its way out exists only while the account menu is open.
+ONE_ADDRESS = """<main></main><script>(async () => {
+    const main = document.querySelector('main'), kind = KIND.slice(12);
+    const about = '<p>' + 'Everything your team needs is in one place. '.repeat(8) + '</p>';
+    const menu = (name, inside) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.innerText = '...';
+        button.ariaLabel = name;
+        button.ariaHasPopup = 'menu';
+        button.onclick = () => { fetch('/menu/' + name); button.insertAdjacentHTML('afterend', inside); };
+        main.append(button);
+    };
+    const member = () => {
+        const instead = {locked: 'Your account has been locked after unusual activity. Contact our support team.', failed: 'Something went wrong. Too many requests.',
+                         mailed: 'Confirm your email address to finish signing in. We sent you a link.'}[kind];
+        main.innerHTML = '<h1>' + (instead || 'Your workspace') + '</h1>' + about;
+        menu('Help', '<button>Contact us</button>');
+        const inside = {other: '<button>Switch account</button>', guest: '<button>Log in</button>', items: '<div role="menuitem">Sign out</div>'};
+        if (!instead) menu('Account', inside[kind] || '<button>Settings</button><button>Sign out</button>');
+        if (kind === 'twice') menu('Your profile', '<button>Sign out</button>');
+    };
+    const ask = () => {
+        main.innerHTML = '<form><h2>Log in</h2><label>Email <input type="email"></label><label>Password <input type="password"></label><button>Log in</button></form>';
+        main.querySelector('form').onsubmit = async event => {
+            event.preventDefault();
+            const [email, password] = [...main.querySelectorAll('input')].map(item => item.value);
+            const answer = await fetch('/api/login', {method: 'POST', body: JSON.stringify({email, password})});
+            if (answer.ok) { localStorage.known = 1; member(); }
+            else main.insertAdjacentHTML('beforeend', '<p role="alert">Wrong email or password</p>');
+        };
+    };
+    if (kind === 'slow') for (const step of [1, 2]) await fetch('/slow/' + step);
+    if ((await fetch('/api/me')).ok) return member();
+    main.innerHTML = '<h1>' + (localStorage.known ? 'Your session has expired' : 'Example app') + '</h1>' + about
+        + '<button>' + (localStorage.known ? 'Log in again' : 'Log in') + '</button>';
+    main.querySelector('button').onclick = ask;
+})();</script>"""
 # A protection service answers some background requests of an automated browser with a check for humans.
 # What the page needed that answer for decides what the owner should be told.
 CHECKED = """<script>(async () => {
@@ -369,6 +407,11 @@ def website(kind="native", *, method=None):
             return request.reply("<h1>Scheduled maintenance</h1><p>We will be back soon.</p>")
         if path.startswith("/api/"):
             return api(request, url, body)
+        if path.startswith("/slow/"):
+            state.closing.wait(3.2)
+            return request.reply("{}", kind="application/json")
+        if state.kind.startswith("one-address"):
+            return request.reply(ONE_ADDRESS.replace("KIND", json.dumps(state.kind)))
         if path in {"/", "/app", "/account"} and token in state.sessions:
             busy = f'<script src="{state.files}/{state.kind}.js"></script>' if state.kind in {"busy", "keeps"} else ""
             return request.reply(OUT + busy if state.kind != "script" else f'<main id="app"></main><script src="{state.files}/app.js"></script>')

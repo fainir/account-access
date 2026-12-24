@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 
 from .errors import AccessError
 from .models import origin
-from .website_form import SIGN_IN, Form, find
+from .website_form import LOADING, SIGN_IN, Form, find
 from .website_network import WebsiteNetwork, public
 
 LOAD_SECONDS = 15
@@ -115,7 +115,7 @@ class WebsiteLogin:
         """The same address must ask a stranger to sign in, and must not ask this session."""
         network, page = self.open()
         try:
-            anonymous, waited, _ = self.visit(network, page, address)
+            anonymous, waited, settled = self.visit(network, page, address)
             self.gate(network, anonymous)
             if not anonymous.asks and (anonymous.link is None or anonymous.member) or (network.status or 0) >= 500:
                 return None
@@ -125,15 +125,19 @@ class WebsiteLogin:
         # Website storage can hold a copy of a typed password, so this browser starts sealed.
         network, page = self.open(state, files=files, sealed=True)
         try:
-            # Give a script-drawn form more time than it needed for a stranger.
-            form, _, finished = self.visit(network, page, address, settle=max(1.5, min(12, 2 * waited)))
+            # Give a script-drawn form more time than it needed for a stranger, on top of the time to load.
+            settle = max(1.5, min(12, 2 * waited))
+            form, _, finished = self.visit(network, page, address, settle=settle,
+                                           seconds=LOAD_SECONDS + (settle if settled else 0))
             self.gate(network, form)
             if (not finished or form.kind != "none" or form.asks or form.link is not None or network.checking
                     or (network.status or 0) >= 400 or origin(page.url) not in self.approved):
                 return None
             # No form is not enough. The website must also answer in its own way.
             if not form.member and (not anonymous.asks or plain(page.url) == asked_at):
-                return None
+                form = self.opened(page, form)
+                if not form.member:
+                    return None
             # A page without its scripts can be empty at any address.
             if not form.member and form.size < (200 if network.missing else 10):
                 return None
@@ -146,6 +150,25 @@ class WebsiteLogin:
             # One more address of this website may be all that is missing. Its owner decides.
             self.next = network.left or network.suggestion() or self.next
             network.close()
+
+    def opened(self, page, form):
+        """Open the page's own account menu, as its member would, to see whether it offers to sign out."""
+        if form.error or form.menu is None:
+            return form
+        address = plain(page.url)
+        try:
+            form.menu.click(trial=True, timeout=2000)
+            with self.authorization.authorize():
+                form.menu.click(timeout=3000, no_wait_after=True)
+        except PlaywrightError:
+            return form  # Covered or already gone, so it proves nothing.
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline and not form.member:
+            page.wait_for_timeout(150)
+            form = find(page)
+            if plain(page.url) != address or form.kind not in {"none", "loading"} or form.asks or form.link is not None:
+                return LOADING  # That was not a menu, or this visitor is asked to sign in after all.
+        return form
 
     # Saved sessions
 

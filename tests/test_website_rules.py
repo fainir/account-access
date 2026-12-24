@@ -788,6 +788,7 @@ def test_other_ways_to_confirm_a_sign_in_are_read_only_from_one_clear_control(st
             ("code", ("sms",), {"totp"}, False),
         two + field.format('<p>Open your authenticator app. You can also <a href="/sms">get an SMS</a></p>'): ("code", ("totp",), {"sms"}, False),
         '<h1>Home</h1><p>Verify your device to turn on sync</p><a href="/logout">Sign out</a>': ("none", (), set(), False),
+        '<h1>Verify your device</h1><p>Open the link we sent.</p><div hidden><div role="menuitem">Sign out</div></div>': ("choice", (), set(), False),
         '<h1>Home</h1><p>Device verification: on</p><a href="/logout">Sign out</a>': ("none", (), set(), False),
         '<h1>Two-factor authentication is on</h1><button>Email</button><button>Text</button><a href="/logout">Sign out</a>': ("choice", (), set(), False),
         two + "<div><textarea></textarea><button>Send email</button></div>": ("choice", (), set(), False),

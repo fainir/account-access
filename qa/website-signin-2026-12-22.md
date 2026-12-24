@@ -721,3 +721,33 @@ The saved details do not say which sign of a check was seen, so a wrong detectio
 **Real result so far:** five ordinary websites were tried once each and none completed. One had an old password, one did
 not take the saved username, one refuses automated browsers, one asked for an unrecognised second step and one asked
 for a human. The controlled websites pass. A login page without a check does not show that the next page has none.
+
+## A login that worked was not recognised
+
+On December 24 the owner approved one sign-in to a website of their own on installed 143. It stopped after 95 seconds
+on a busy Mac with `website_sign_in_unconfirmed`. The public script of that website explains it:
+
+| After a login there | What build 143 needs as proof |
+|---|---|
+| The address stays the same | another address than a visitor gets, or |
+| **Sign out** is added to the page only while the account menu is open | a way to sign out somewhere in the page |
+
+A wrong password would have been named as such, so the login very likely worked. This is not proven for the real
+account: nobody looked inside it. A controlled website built the same way stops with the same reason in build 143.
+
+The fix (D110) opens that menu, as a member would, and looks for a way to sign out. It opens a menu only when the page
+marks it as one, names it after the account and has no second one like it. Without a way to sign out inside, the
+answer stays unconfirmed.
+
+The same look showed a second weakness. The signed-in page had to stay quiet for up to 12 seconds, within the same 15
+seconds that it needs to load. A page that a visitor sees after more than about 5.5 seconds could therefore never
+pass, and a check of a working session would have caused a needless new login. The quiet time now comes on top of the
+time to load. On a calm Mac the public page of that website was quiet after 1.8 seconds, so the closed menu is the
+main cause.
+
+The first version of the fix was wrong. It accepted a full page that stopped asking for a login. The independent
+review showed that a locked account, an error page, a "confirm your email" step and an expired session then counted
+as signed in. Each of these is now a test.
+
+One narrow limit stays, as before: a page that draws its account menu from saved data, while its server needs more
+than four seconds to refuse an old session, can still read as signed in until the next check.
