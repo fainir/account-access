@@ -61,5 +61,17 @@ import Darwin
             fatalError("late health reply accepted")
         } catch RootWorkerProcessFailure.startupTimedOut {}
         print("PASS health_reply_cannot_outlive_deadline")
+
+        // A very busy Mac answered launchctl after the former 15s limit.
+        time = 0
+        guard DomainCommandWait.finished(running: { time < 45 }, clock: { time }, pause: { time += $0 }),
+              time >= 45 && time < 46 else { fatalError("late domain answer not accepted") }
+        print("PASS late_domain_answer_is_accepted")
+        time = 0
+        guard !DomainCommandWait.finished(running: { true }, clock: { time }, pause: { time += $0 }),
+              time >= DomainCommandWait.timeout && time < DomainCommandWait.timeout + 1 else {
+            fatalError("unbounded domain command accepted")
+        }
+        print("PASS unanswered_domain_command_stops_at_its_limit")
     }
 }

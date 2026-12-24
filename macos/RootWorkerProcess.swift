@@ -37,6 +37,20 @@ enum WorkerStartupReadiness {
     }
 }
 
+// launchctl can need most of a minute while a Mac is very busy after a restart.
+enum DomainCommandWait {
+    static let timeout: TimeInterval = 90
+
+    static func finished(running: () -> Bool, clock: () -> TimeInterval, pause: (TimeInterval) -> Void) -> Bool {
+        let deadline = clock() + timeout
+        while running() {
+            guard clock() < deadline else { return false }
+            pause(0.02)
+        }
+        return true
+    }
+}
+
 final class RootWorkerProcess {
     private let plan: MacWorkerPlan
     private let policy: String

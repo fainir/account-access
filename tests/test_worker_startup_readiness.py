@@ -29,4 +29,6 @@ def test_cold_start_deadline_child_ownership_and_bounded_health(tmp_path):
         "PASS ownership_failure_is_preserved",
         "PASS temporary_health_transport_failure_can_recover",
         "PASS health_reply_cannot_outlive_deadline",
+        "PASS late_domain_answer_is_accepted",
+        "PASS unanswered_domain_command_stops_at_its_limit",
     ]

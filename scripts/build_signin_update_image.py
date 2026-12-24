@@ -37,6 +37,9 @@ OWNER = '76ae98bc6e0ce8f95b021a6fce184aaf610cfab16973101298f54b9f2794d8ff'
 IDENTIFIER = 'com.fainir.accountaccess'
 
 
+ROLES = ('broker', 'bootstrap', 'installerverify')
+
+
 class Candidate(NamedTuple):
     program: str
     wheel: str
@@ -89,6 +92,39 @@ for mode in ('direct', 'restart', 'launchers'):
 """
 
 
+def service_programs(build):
+    """Digests of the service programs. From build 141 they come from the same commit as the app."""
+    return {}.get(build, ())
+
+
+def check_service_actions(program):
+    """The background service refuses every action missing from its own list.
+
+    Builds 136 to 140 kept an older service, so the installed Mac refused the new website actions.
+    Swift stores names up to 15 bytes inside instructions, so only longer names can be read back.
+    """
+    listed = re.search(r'static let writes: Set<String> = \[(.*?)\n    \]', (ROOT / 'macos/OwnerGateway.swift').read_text(), re.S)
+    actions = {name for name in re.findall(r'"(owner/[a-z/-]+)"', listed[1]) if len(name) > 15} if listed else set()
+    require(len(actions) >= 40, 'service_action_list_unreadable')
+    raw = program.read_bytes()
+    missing = sorted(name for name in actions if name.encode() + b'\0' not in raw)
+    require(not missing, 'service_older_than_app:' + ','.join(missing))
+
+
+def checked_service(folder, build):
+    """The three service programs built by macos/build-broker.sh from the reviewed commit."""
+    expected = service_programs(build)
+    require(len(expected) == len(ROLES), 'service_programs_required')
+    for role, digest in zip(ROLES, expected, strict=True):
+        program = folder / ('AccountAccess-' + role)
+        require(program.resolve(strict=True) == program and program.is_file() and sha(program) == digest,
+                'unreviewed_service_program')
+        result = command(['/usr/bin/lipo', '-archs', program])
+        require(set(result.stdout.split()) == {b'x86_64', b'arm64'}, 'universal_service_required')
+    check_service_actions(folder / 'AccountAccess-broker')
+    return folder
+
+
 def checked_image(root, receipt, expected):
     require(root.resolve(strict=True) == root and root.is_relative_to(ROOT / 'dist'),
             'public_build_copy_required')
@@ -116,7 +152,7 @@ def checked_app(app, build=132):
             and info.get('AccountAccessSystemInstallationRequired') is True
             and info.get('AccountAccessWheelSHA256') == expected.wheel == sha(wheel),
             'unbound_signin_app')
-    if build in {136, 137, 138, 139, 140}:
+    if build in {136, 137, 138, 139, 140, 141}:
         require(verify_program(ROOT, wheel) == expected.wheel, 'unexpected_program_changes')
     command(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', app])
     for name in ('AccountAccess', 'AccountAccessBackground'):
@@ -263,6 +299,9 @@ sys.exit(status)
 
 
 def dependency_image(build, reuse_baseline):
+    if build == 141:
+        require(not reuse_baseline, 'unexpected_runtime_baseline')
+        return ROOT / 'dist/agent-signin-release140/publisher/target-image', RELEASE140
     if build == 140:
         require(not reuse_baseline, 'unexpected_runtime_baseline')
         return ROOT / 'dist/agent-signin-release139/publisher/target-image', RELEASE139
@@ -278,8 +317,9 @@ def dependency_image(build, reuse_baseline):
     return ROOT / 'dist/harel-sms-release131/target-image', RELEASE131
 
 
-def prepare(scratch, donor, source_app, build=132):
+def prepare(scratch, donor, source_app, build=132, service=None):
     expected = candidate(build)
+    require((service is not None) == bool(service_programs(build)), 'service_programs_required')
     source, release = dependency_image(build, False)
     if donor != source:
         source, release = dependency_image(build, True)
@@ -299,13 +339,17 @@ def prepare(scratch, donor, source_app, build=132):
     require(sha(wheel) == expected.wheel, 'candidate_wheel_changed')
     replace_project_wheel(payload / 'runtime', wheel, payload / 'wheels')
     update_derived_metadata(payload, expected.wheel)
+    if service is not None:
+        for role in ROLES:
+            shutil.copyfile(service / ('AccountAccess-' + role), payload / 'bin' / ('AccountAccess-' + role))
+        checked_service(payload / 'bin', build)
     return image
 
 
 def review_window(*, installer=False, build=132, installer_plan=None):
     """Accept only the explicit build-specific button from this checkout."""
     candidate(build)
-    if installer and build in {136, 137, 138, 139, 140}:
+    if installer and build in {136, 137, 138, 139, 140, 141}:
         release = {136: RELEASE136, 137: RELEASE137, 138: RELEASE138, 139: RELEASE139, 140: RELEASE140}[build]
         require(installer_plan is not None and installer_plan.resolve(strict=True) == installer_plan
                 and installer_plan.is_file() and sha(installer_plan) == release.plan,
@@ -318,7 +362,7 @@ def review_window(*, installer=False, build=132, installer_plan=None):
         predecessor = {132: 130, 136: 130, 137: 136, 138: 137, 139: 138, 140: 139}[build]
         options.append(f'--installer-{predecessor}-to-{build}')
         expected = f'APPROVED_INSTALLER_{predecessor}_TO_{build}\n'.encode('ascii')
-    elif build in {136, 137, 138, 139, 140}:
+    elif build in {136, 137, 138, 139, 140, 141}:
         options.append(f'--app-{build}')
     return native_decision(options, expected)
 
@@ -354,17 +398,28 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
     owner = signature(app, IDENTIFIER)
     require(owner['team'] == 'WBULD6N4NQ', 'unexpected_owner_publisher')
     identity['signatures']['owner'] = owner
+    if service_programs(build):
+        checked_service(payload / 'bin', build)
+        for role in ROLES:
+            program = payload / 'bin' / ('AccountAccess-' + role)
+            command([*sign, '--identifier', IDENTIFIER + '.' + role, program])
+            command(['/usr/bin/codesign', '--verify', '--strict', '--all-architectures', program])
+            peer = signature(program, IDENTIFIER + '.' + role)
+            require(peer['team'] == 'WBULD6N4NQ', 'unexpected_service_publisher')
+            if role != 'installerverify':
+                identity['signatures'][role] = peer
+        check_service_actions(payload / 'bin/AccountAccess-broker')
     identity_path.write_text(json.dumps(identity, sort_keys=True) + '\n')
     audit = audit_payload([app, payload / 'python', payload / 'runtime', payload / 'browsers', payload / 'bin'],
                           sorted((payload / 'wheels').glob('*.whl')), 'arm64', command, development=False)
     require(audit['publisher_signatures_verified'] is True, 'publisher_audit_failed')
     raw = manifest(image, '0.8.0', 'arm64')
-    baseline = RELEASE139 if build == 140 else RELEASE138 if build == 139 else RELEASE137 if build == 138 else RELEASE136 if build == 137 else RELEASE130
+    baseline = RELEASE140 if build == 141 else RELEASE139 if build == 140 else RELEASE138 if build == 139 else RELEASE137 if build == 138 else RELEASE136 if build == 137 else RELEASE130
     report = dict(status='TARGET_IMAGE_QUALIFIED', owner_app_build=build, source_image_build=int(baseline.number),
                   base_manifest_sha256=baseline.after, dependency_manifest_sha256=dependency.after,
                   manifest_sha256=hashlib.sha256(raw).hexdigest(), builder_commit=revision,
                   target_source_commit=expected.program, owner_source_commit=expected.program,
-                  native_source_commit=RELEASE131.target_source, project_wheel_sha256=expected.wheel,
+                  native_source_commit=expected.program if service_programs(build) else RELEASE131.target_source, project_wheel_sha256=expected.wheel,
                   filelock_version=FILELOCK_AFTER, filelock_wheel_sha256=FILELOCK_PATCHED,
                   native_audit=audit, native_dependency_bytes_unchanged=True, jit_roles=sorted(JIT_ROLES),
                   publisher_sandboxed_browser_execution=True, installed_paths_changed=False,
@@ -374,7 +429,7 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--build', type=int, choices=(132, 136, 137, 138, 139, 140), default=132)
+    parser.add_argument('--build', type=int, choices=(132, 136, 137, 138, 139, 140, 141), default=132)
     parser.add_argument('--sign', action='store_true', help='publisher only, requires local confirmation')
     parser.add_argument('--review-window', action='store_true', help='show the publisher a native approval dialog')
     parser.add_argument('--reuse-baseline', action='store_true',
@@ -384,7 +439,7 @@ def main():
         parser.error('--reuse-baseline requires build 137')
     if args.review_window and not args.sign:
         parser.error('--review-window requires --sign')
-    if args.build in {136, 137, 138, 139, 140} and args.sign and not args.review_window:
+    if args.build in {136, 137, 138, 139, 140, 141} and args.sign and not args.review_window:
         parser.error(f'build {args.build} signing requires --review-window')
     require(sys.platform == 'darwin' and os.getuid() == os.geteuid() != 0, 'ordinary_mac_required')
     expected = candidate(args.build)
@@ -398,7 +453,10 @@ def main():
         checked_app(source_app)
     else:
         checked_app(source_app, args.build)
-    if args.build == 140:
+    if args.build == 141:
+        installed = ROOT / 'dist/agent-signin-release140/publisher'
+        checked_image(installed / 'target-image', installed / 'target-manifest.json', RELEASE140.after)
+    elif args.build == 140:
         installed = ROOT / 'dist/agent-signin-release139/publisher'
         checked_image(installed / 'target-image', installed / 'target-manifest.json', RELEASE139.after)
     elif args.build == 139:
@@ -413,33 +471,34 @@ def main():
     else:
         checked_image(previous / 'base-image', previous / 'base-manifest.json', RELEASE130.after)
     donor, dependency = dependency_image(args.build, args.reuse_baseline)
-    if not args.reuse_baseline and args.build not in {138, 139, 140}:
+    if not args.reuse_baseline and args.build not in {138, 139, 140, 141}:
         checked_image(donor, donor.parent / 'target-manifest.json', dependency.after)
     print(f'Verified the predecessor and build {dependency.number} dependency image.', flush=True)
     sources = ['account_access', 'macos', 'tests/test_verification_journey.py']
-    if args.build in {137, 138, 139, 140}:
+    if args.build in {137, 138, 139, 140, 141}:
         sources.extend(['tests/conftest.py', 'tests/test_phone_recovery.py', 'tests/test_harel_sms_setup.py',
                         'tests/test_harel_setup.py', 'tests/test_harel_protocol.py',
                         'tests/test_direct_sms_transport.py', 'tests/test_identity_contact_login.py'])
-    if args.build in {139, 140}:
+    if args.build in {139, 140, 141}:
         sources.extend(['tests/test_website_rules.py', 'tests/test_website_login.py', 'tests/websites.py'])
-    if args.build in {138, 139, 140}:
+    if args.build in {138, 139, 140, 141}:
         sources.extend(['tests/test_standard_site.py', 'tests/test_standard_site_journey.py',
                         'tests/test_authenticator_import.py', 'tests/test_signin_restart.py',
                         'scripts/install_site_signin.py'])
     require(subprocess.run(['git', 'diff', '--quiet', expected.program, '--', *sources], cwd=ROOT).returncode == 0,
             'unexpected_program_changes')
+    service = [checked_service(output / 'service', args.build)] if args.build >= 141 else []
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         scratch = Path(temporary)
-        image = prepare(scratch, donor, source_app, args.build)
+        image = prepare(scratch, donor, source_app, args.build, *service)
         tested = manifest(image, '0.8.0', 'arm64') if args.sign else None
         print('Checking the packaged browser and sign-in methods.', flush=True)
         check_runtime(image / SUPPORT, scratch)
-        if args.build in {137, 138, 139, 140}:
+        if args.build in {137, 138, 139, 140, 141}:
             check_recovery(image / SUPPORT, scratch)
-        if args.build in {138, 139, 140}:
+        if args.build in {138, 139, 140, 141}:
             check_standard_sites(image / SUPPORT, scratch)
-        if args.build in {139, 140}:
+        if args.build in {139, 140, 141}:
             check_websites(image / SUPPORT, scratch, args.build)
         if not args.sign:
             return
@@ -448,7 +507,7 @@ def main():
         # Test subprocesses may have written bytecode. Never sign the exercised copy.
         stage = scratch / 'release'
         stage.mkdir(mode=0o700)
-        target = prepare(stage, donor, source_app, args.build)
+        target = prepare(stage, donor, source_app, args.build, *service)
         if args.review_window:
             preassembled_inventory(target, tested)
             require(publisher_revision() == revision, 'publisher_revision_changed')

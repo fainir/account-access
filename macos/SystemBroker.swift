@@ -226,9 +226,11 @@ struct SystemBrokerMain {
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             try process.run()
-            let deadline = Date().addingTimeInterval(15)
-            while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
-            guard !process.isRunning else { process.terminate(); throw SystemBrokerFailure.unavailable }
+            guard DomainCommandWait.finished(running: { process.isRunning },
+                                             clock: { ProcessInfo.processInfo.systemUptime },
+                                             pause: { Thread.sleep(forTimeInterval: $0) }) else {
+                process.terminate(); throw SystemBrokerFailure.unavailable
+            }
             return process.terminationStatus
         }
         guard uid != 0 else { throw SystemBrokerFailure.policy }
