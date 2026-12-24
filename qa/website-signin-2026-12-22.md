@@ -525,6 +525,50 @@ The owner installed the update on December 24. The package script finished at 14
 | Account list for an agent | 0.9 to 2.0 seconds at a load of 364, 486 entries. Build 141 took 11 to 33 seconds |
 | Accounts screen | the Namecheap card offers **Use website sign-in**, and its confirmation reads as designed |
 
+## Namecheap refuses automated browsers
+
+On December 24 the owner confirmed **Use website sign-in** in the installed app. The saved login moved,
+the earlier entry was gone and both agents saw Namecheap as an ordinary website. One agent then signed
+in once. It stopped after 22 seconds with `website_sign_in_unconfirmed`. There was no second try.
+
+The public login page, opened without an account and cut off from the network before invented text was
+typed, gave the same stop:
+
+1. The page keeps its **Sign in** button off until a background request brings a session key.
+2. Cloudflare answers that request with a check for humans (`cf-mitigated: challenge`) in this browser.
+3. The button stays off, so nothing is sent. The password did not leave the Mac and Namecheap saw no
+   failed login.
+
+Account Access does not work around a check for humans. The owner signs in to Namecheap in a browser.
+
+Two defects came out of this. The fixes are in the source for the next build:
+
+| Case | Build 142 | Now |
+| --- | --- | --- |
+| The check answers something the page waits for, such as a key or the whole form | "The website answered, but ...", or no form found | the website refuses automatic sign-in |
+| The check answers the login, the name or the code itself | blames the password or the code | the website refuses automatic sign-in |
+| A check and an answer both follow, and neither shows it is about the login | blames the password | not confirmed, without blame |
+| The username is longer than its field | the form changed | the page does not accept the saved username |
+
+The website's own answer always counts more than a check. A good login still completes, also when the
+page first runs into the check and then sends its form normally, and an old password is still named.
+
+An independent review of the first two versions found six shapes they judged wrongly, among them a login
+that succeeded on the page's own second attempt. One rule now covers the name, the password and the
+code, and each shape is a test. On the final code all 56 sign-in tests and 581 rule, phone and code
+tests passed. The real Namecheap page, offline again, now gives `website_refused_automatic_login`.
+
+## Codes for a login page with its own name
+
+Checked before choosing the next website, without signing in. When a login page is on
+`cloud.example.com`, build 142 accepts an emailed or texted code only for that exact name, although such
+a code normally comes from `example.com`. The narrow rule protects services where each customer has a
+name of their own. `www`, `login`, `account` and similar names already counted as the website's own.
+
+The next build adds other names that websites reserve for themselves, such as `cloud`, `users`,
+`myaccount`, `profile` and `manage`. Customer names, shared hosting and country endings keep the exact
+rule. Until then a sign-in to such a page ends with `login_code_not_received`.
+
 ## Not covered
 
 No real account has completed a sign-in with this engine. A real Gmail code, SMS code and

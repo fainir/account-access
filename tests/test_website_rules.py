@@ -948,6 +948,9 @@ def test_the_choice_never_moves_to_another_address(store, mailbox):
     ("shop.fictional-store.com", "shop.fictional-store.com"), ("evil.gitbook.io", "evil.gitbook.io"),
     ("login.uk.com", "login.uk.com"), ("evil.uk.com", "evil.uk.com"), ("shop.tokyo.jp", "shop.tokyo.jp"),
     ("www.evil.github.io", "evil.github.io"), ("login.co.uk", "login.co.uk"), ("login.vercel.app", "login.vercel.app"),
+    ("cloud.fictional-store.com", "fictional-store.com"), ("users.fictional-store.co.uk", "fictional-store.co.uk"),
+    ("myaccount.fictional-store.com", "fictional-store.com"), ("cloud.github.io", "cloud.github.io"),
+    ("users.co.uk", "users.co.uk"), ("cloud.evil.github.io", "evil.github.io"), ("store.fictional-store.com", "store.fictional-store.com"),
 ])
 def test_a_shared_choice_reads_only_mail_from_a_domain_the_website_owns(host, expected):
     assert mail_domain(f"https://{host}/login") == expected

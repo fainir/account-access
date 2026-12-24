@@ -46,6 +46,35 @@ ENCODED = """<script>document.querySelector('[type=submit]').onclick = async eve
     await fetch('/encoded', {method: 'POST', body: [...form.querySelector('[type=password]').value].map(item => item.charCodeAt()).join()});
     form.insertAdjacentHTML('beforeend', '<p role="alert">Incorrect login</p>');
 };</script>"""
+# A protection service answers some background requests of an automated browser with a check for humans.
+# What the page needed that answer for decides what the owner should be told.
+CHECKED = """<script>(async () => {
+    const is = name => KIND === 'checked-' + name;
+    const button = document.querySelector('[type=submit], form button:not([type])'), form = button.form, home = form.parentNode;
+    const turned = body => fetch('/checked', {method: 'POST', body});
+    const say = words => form.insertAdjacentHTML('beforeend', '<p role="alert">' + words + '</p>');
+    const mixed = () => [...form.querySelector('[type=password]').value].reverse().join('');
+    const all = {
+        login: async () => { await turned(new URLSearchParams(new FormData(form))); say('Something failed, try again'); },
+        retry: async () => { await turned(new URLSearchParams(new FormData(form))); form.submit(); },
+        code: async () => { await turned(new URLSearchParams(new FormData(form))); say('Something failed, try again'); },
+        changedcode: async () => { await turned([...form.querySelector('input').value].reverse().join('')); say('Incorrect code'); },
+        autocode: () => {},
+        next: async () => { form.remove(); await fetch('/checked'); },
+        mixed: async () => { await turned(mixed()); say('Incorrect login'); },
+        name: async () => { await turned(form.querySelector('[type=email]').value); say('Something failed, try again'); },
+        silent: async () => { await fetch('/encoded', {method: 'POST', body: mixed()}); },
+        both: async () => { await fetch('/encoded', {method: 'POST', body: mixed()}); await turned('page seen'); say('Incorrect login'); },
+        spoken: async () => { await fetch('/encoded', {method: 'POST', body: mixed()}); say('Incorrect login'); },
+    }, send = all[KIND.split('-')[1]];
+    if (is('autocode')) form.querySelector('input').oninput = all.changedcode;
+    if (send) button.onclick = event => { event.preventDefault(); send(); };
+    if (is('name') || is('next')) form.querySelector('[type=password]').closest('label').remove();
+    if (is('button')) button.disabled = true;
+    if (is('form')) form.remove();
+    const reply = await fetch('/checked');
+    if (reply.ok) { button.disabled = false; home.append(form); }
+})();</script>"""
 
 SCRIPT = """
 const root = document.querySelector('#app');
@@ -300,6 +329,8 @@ def website(kind="native", *, method=None):
         if path == "/lookup":
             state.closing.wait(6)
             return request.reply("{}", kind="application/json")
+        if path == "/checked":
+            return request.reply("Just a moment...", 403, headers=[("cf-mitigated", "challenge")])
         if path == "/encoded":
             return request.reply("{}", 401, kind="application/json")
         if path in {"/poll", "/live"}:
@@ -310,7 +341,7 @@ def website(kind="native", *, method=None):
         if path == "/code" and request.command == "GET":
             copy = {"totp": "Enter the code from your authenticator app.", "sms": "We sent a text message to your phone.",
                     "email": "We emailed a code to o***@example.test.", None: ""}[state.method]
-            return request.reply(code_form(copy))
+            return request.reply(code_form(copy) + (CHECKED.replace("KIND", json.dumps(state.kind)) if state.kind.endswith("code") else ""))
         if path == "/code":
             good = accepts(token, parse_qs(body).get("otp_attempt", [""])[0])
             return request.reply(status=303, redirect="/" if good else "/code?error=1")
@@ -363,6 +394,8 @@ def website(kind="native", *, method=None):
                     "own-button": form().replace(native, '<button type="button" onclick="this.form.submit()">Log in</button>'),
                     "own-handler": form().replace(native, '<button onclick="event.preventDefault(); this.form.submit()">Log in</button>'),
                     "slow-name": SLOW_NAME, "encoded": form() + ENCODED,
+                    "short-name": form().replace('type="email"', 'type="text" maxlength="12"'),
+                    **({state.kind: form() + CHECKED.replace("KIND", json.dumps(state.kind))} if state.kind.startswith("checked-") and not state.kind.endswith("code") else {}),
                     "query-form": form(method="get"), "elsewhere-form": form(state.outside + "/taken"),
                     "framed": f'<h1>Sign in</h1><iframe width="500" height="300" src="{state.outside}/login"></iframe>',
                     "sign-up": '<h1>Create an account</h1><form method="post"><input type="email" name="email">'

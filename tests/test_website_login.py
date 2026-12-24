@@ -248,6 +248,63 @@ def test_a_page_that_sent_the_login_its_own_way_is_not_blamed_on_the_username(br
         assert ("POST", "/encoded", "") in site.paths
 
 
+CHECK, REJECTED, UNSURE = "website_refused_automatic_login", "website_sign_in_rejected", "website_sign_in_unconfirmed"
+
+
+@pytest.mark.parametrize("kind,reason,turned", [
+    ("checked-button", CHECK, 0),  # The button waits for it.
+    ("checked-form", CHECK, 0),    # The whole form waits for it.
+    ("checked-login", CHECK, 1),   # It answered the login itself.
+    ("checked-mixed", CHECK, 1),   # The same, with a password the page changed first.
+    ("checked-name", CHECK, 1),    # It answered the name. No password was typed.
+    ("checked-next", CHECK, 0),    # The password form after the name waits for it.
+    ("checked-silent", UNSURE, 0),   # The website answered the login without a word.
+    ("checked-both", UNSURE, 1),     # Nobody can tell which answer was for the login.
+    ("checked-spoken", REJECTED, 0),  # The website said so, and the check was about something else.
+])
+def test_a_check_for_humans_is_named_and_the_password_is_not_blamed(broker, monkeypatch, kind, reason, turned):
+    monkeypatch.setattr(website_login, "RESULT_SECONDS", 8)
+    with website(kind) as site:
+        account = add(broker, site)
+        stopped(broker, account, reason)
+        posts = [path for method, path, _ in site.paths if method == "POST"]
+        assert posts.count("/checked") == turned and not site.logins
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER"
+        assert [path for method, path, _ in site.paths if method == "POST"] == posts  # Never sent again.
+
+
+@pytest.mark.parametrize("kind,password,status,reason", [
+    ("checked-extra", DEMO_PASSWORD, "COMPLETED", None), ("checked-extra", "fictional-old-password", "NEEDS_USER", REJECTED),
+    ("checked-retry", DEMO_PASSWORD, "COMPLETED", None), ("checked-retry", "fictional-old-password", "NEEDS_USER", REJECTED)])
+def test_the_websites_own_answer_counts_more_than_a_check(broker, kind, password, status, reason):
+    with website(kind) as site:
+        result = sign_in(broker, add(broker, site, password=password))
+        assert (result["status"], result.get("reason")) == (status, reason) and site.logins == 1
+        assert any(path == "/checked" for _, path, _ in site.paths)
+
+
+@pytest.mark.parametrize("kind", ["checked-code", "checked-changedcode", "checked-autocode"])
+def test_a_check_that_answers_a_code_does_not_blame_the_code(broker, monkeypatch, kind):
+    monkeypatch.setattr(website_login, "RESULT_SECONDS", 8)
+    with website(kind, method="totp") as site:
+        account = add(broker, site)
+        stopped(broker, account, "browser_totp_required")
+        saved = sites.connect_method(broker.store, {"account": account, "method": "totp", "consent": True})
+        review = authenticator_import.batch_preview(broker.store, [uri()])
+        authenticator_import.batch_apply(broker.store, review["id"], [{"source": saved["source"], "index": 0}])
+        broker.tick()
+        result = sign_in(broker, account, again=True)
+        assert (result["status"], result["reason"]) == ("NEEDS_USER", CHECK)
+        assert ("POST", "/checked", "") in site.paths and not site.codes
+
+
+def test_a_username_too_long_for_its_field_is_named_and_nothing_is_sent(broker):
+    with website("short-name") as site:
+        account = add(broker, site)
+        assert stopped(broker, account, "website_username_not_accepted")["challenge"]["kind"] == "login"
+        assert not any(method == "POST" for method, *_ in site.paths)
+
+
 def test_a_maintenance_page_is_never_reported_as_signed_in(broker):
     with website() as site:
         account = add(broker, site)

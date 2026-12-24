@@ -55,6 +55,7 @@ class WebsiteLogin:
         self.before = 0, 0
         self.refusal = None      # Whether the browser kept the last form because of its username.
         self.asked = 0           # Requests before the last form was sent.
+        self.checks = self.answered = 0  # Checks for humans and the website's own answers before the last value.
         self.next = None         # Where the website continues after sign-in, if not approved yet.
         self.submitted = False   # The last typed value was sent.
         self.typed = False       # A password or code was typed, so the outcome matters.
@@ -176,11 +177,15 @@ class WebsiteLogin:
             self.seal(value)
         with self.authorization.authorize():
             field.fill(value, timeout=3000)
-        if field.input_value(timeout=2000) != value:
+        kept = field.input_value(timeout=2000)
+        if kept and kept != value and value.startswith(kept) and not secret:
+            stop("website_username_not_accepted", "login")  # The field is shorter than the saved username.
+        if kept != value:
             stop("website_form_changed")
 
     def seal(self, *values):
         self.before = self.network.started, self.network.sent
+        self.checks, self.answered = self.network.checks, self.network.answered
         self.submitted, self.typed, self.network.left = False, True, None
         self.network.seal(*values)
 
@@ -208,6 +213,8 @@ class WebsiteLogin:
             return refusal;
         }""")
         self.asked = self.network.asked
+        if field is form.username:  # A page can send a password or code while it is typed, so those counted earlier.
+            self.checks, self.answered = self.network.checks, self.network.answered
         try:
             if form.submit is None:
                 raise PlaywrightError("no button")
@@ -232,6 +239,18 @@ class WebsiteLogin:
         if self.network.unapproved or self.network.left and not self.submitted:
             self.review(self.network.unapproved or self.network.left)
 
+    def unconfirmed(self):
+        checked = self.network.checks > self.checks  # Since the last value was sent.
+        stop("website_refused_automatic_login" if checked else "website_sign_in_unconfirmed")
+
+    def blame(self, reason, kind):
+        """Name a saved value only when the website itself, and not a check for humans, can have answered it."""
+        if self.network.sent == self.before[1] and self.network.checks > self.checks:
+            if self.network.answered > self.answered:
+                stop("website_sign_in_unconfirmed")  # Nobody can tell which answer was for this value.
+            stop("website_refused_automatic_login")
+        stop(reason, kind)
+
     def rejected(self, form):
         """Blame the password only when the website received it or said so."""
         if self.refused():
@@ -241,8 +260,10 @@ class WebsiteLogin:
             if address:
                 self.review(address)
             if not form.error:
-                stop("website_sign_in_unconfirmed")
-        stop("website_sign_in_rejected", "login")
+                # A page can wait for an answer that only a person's browser receives.
+                waits = self.network.checks and self.network.answered == self.answered
+                stop("website_refused_automatic_login" if waits else "website_sign_in_unconfirmed")
+        self.blame("website_sign_in_rejected", "login")
 
     def after(self, previous, expected):
         """Follow one submission until the page asks for something else or finishes."""
@@ -300,7 +321,7 @@ class WebsiteLogin:
         status = self.network.status or 0
         if status >= 500:
             raise AccessError("RETRYABLE", "website_unavailable")
-        if form.kind not in SIGN_IN and (status in {401, 403, 429} or self.network.checking):
+        if form.kind not in SIGN_IN and (status in {401, 403, 429} or self.network.checking or self.network.checks):
             stop("website_refused_automatic_login")
         if form.kind not in SIGN_IN:
             stop("website_form_not_recognized")
@@ -336,7 +357,7 @@ class WebsiteLogin:
         else:
             stop("website_code_method_unknown", "method")
         if method in completed:
-            stop("verification_code_rejected", method)
+            self.blame("verification_code_rejected", method)
         if method in errors:
             raise errors[method]
         return method
@@ -432,11 +453,11 @@ class WebsiteLogin:
                 completed.append(method)
                 form = self.after(current, {"code", "password", "identity"})
                 if form.kind in SIGN_IN or form.kind == "code" and form.signature == current.signature:
-                    stop("verification_code_rejected", method)
+                    self.blame("verification_code_rejected", method)
             self.sent_wrongly()
             self.gate(self.network, form)
             if form.kind != "none":
-                stop("website_sign_in_unconfirmed")
+                self.unconfirmed()
             self.finish(completed)
             self.store.put(IN_DOUBT + self.account, None)
         except PlaywrightError:
@@ -498,7 +519,7 @@ class WebsiteLogin:
             if public(address, self.test_mode) and address not in addresses:
                 addresses.append(address)
         if not (state.get("cookies") or state.get("origins")):
-            stop("website_sign_in_unconfirmed")
+            self.unconfirmed()
         for address in addresses:
             confirmed = self.confirm(state, address)
             if confirmed:
@@ -510,7 +531,7 @@ class WebsiteLogin:
                 return
         if self.next:
             self.review(self.next)
-        stop("website_sign_in_unconfirmed")
+        self.unconfirmed()
 
 
 def remembered(state):

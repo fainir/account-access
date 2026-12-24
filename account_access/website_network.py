@@ -54,7 +54,10 @@ SHARED = frozenset({"amazonaws.com", "appspot.com", "azurewebsites.net", "blogsp
                     "ru.com", "sa.com", "se.net", "uk.com", "uk.net", "us.com", "us.org", "za.com"})
 # Names a website gives its own pages. Any other first name may belong to someone else's customer.
 OWN_PAGES = frozenset({"www", "m", "web", "app", "apps", "my", "login", "signin", "sign-in", "account", "accounts", "auth",
-                       "id", "identity", "sso", "secure", "portal", "member", "members", "dashboard", "console", "admin"})
+                       "id", "identity", "sso", "secure", "portal", "member", "members", "dashboard", "console", "admin",
+                       "cloud", "dash", "panel", "manage", "platform", "profile", "myaccount", "my-account", "user", "users",
+                       "client", "clients", "customer", "customers", "passport", "signup", "register", "checkout",
+                       "developer", "developers", "idp", "iam"})
 
 
 def public(url, test_mode=False):
@@ -126,6 +129,8 @@ class WebsiteNetwork:
         self.status = None          # HTTP status of the current top-level page.
         self.verification = False   # The website's documented bot-check response.
         self.checking = False       # A documented automatic check that replaces its own page.
+        self.checks = 0             # Times the same check answered a background request instead of the website.
+        self.answered = 0           # Data the page sent that the website itself answered.
         self.gate = Gate(self.allows, test_mode=test_mode)
         try:
             context = self.context = chromium.new_context(
@@ -293,14 +298,21 @@ class WebsiteNetwork:
             if request.resource_type in {"xhr", "fetch"}:
                 # A page that ignores a reply's body never reports it finished.
                 self.finished(request)
-            if self.secrets and request.method not in READS and self.carries(self.body(request)):
-                self.sent += 1
-            if request.is_navigation_request() and response.frame == self.page.main_frame:
-                if response.status not in {301, 302, 303, 307, 308}:
-                    self.status = response.status
-                    check = response.headers.get("x-amzn-waf-action")
-                    self.verification = response.headers.get("cf-mitigated") == "challenge" or check == "captcha"
-                    self.checking = check == "challenge"
+            check = response.headers.get("x-amzn-waf-action")
+            human = response.headers.get("cf-mitigated") == "challenge" or check == "captcha"
+            main = request.is_navigation_request() and response.frame == self.page.main_frame
+            carries = bool(self.secrets) and request.method not in READS and self.carries(self.body(request))
+            if not main and (human or check == "challenge") and origin(request.url) in self.approved:
+                self.checks += 1
+            else:
+                self.sent += carries
+                # The protection service's own reports go to the same address, under this reserved path.
+                self.answered += (request.method not in READS and origin(request.url) in self.approved
+                                  and not urlsplit(request.url).path.startswith("/cdn-cgi/"))
+            if main and response.status not in {301, 302, 303, 307, 308}:
+                self.status = response.status
+                self.verification = human
+                self.checking = check == "challenge"
         except PlaywrightError:
             pass
 
