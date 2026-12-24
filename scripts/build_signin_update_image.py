@@ -25,7 +25,7 @@ from account_access.system_provision import signature
 from macos.payload_audit import audit_payload
 from macos.system_package import preassembled_inventory
 from scripts.build_direct_runtime_target_image import replace_project_wheel, update_derived_metadata
-from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131, RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140
+from scripts.build_direct_runtime_upgrade_candidate import RELEASE130, RELEASE131, RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140, RELEASE141
 from scripts.build_jit_update_image import IDENTITY, JIT_ROLES, SUPPORT, require, sha
 from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED, OFFLINE_BROWSER_PROBE
 from scripts.check_program_wheel import verify as verify_program
@@ -367,7 +367,7 @@ def review_window(*, installer=False, build=132, installer_plan=None):
     """Accept only the explicit build-specific button from this checkout."""
     candidate(build)
     if installer and build in {136, 137, 138, 139, 140, 141}:
-        release = {136: RELEASE136, 137: RELEASE137, 138: RELEASE138, 139: RELEASE139, 140: RELEASE140}[build]
+        release = {136: RELEASE136, 137: RELEASE137, 138: RELEASE138, 139: RELEASE139, 140: RELEASE140, 141: RELEASE141}[build]
         require(installer_plan is not None and installer_plan.resolve(strict=True) == installer_plan
                 and installer_plan.is_file() and sha(installer_plan) == release.plan,
                 'unqualified_signin_installer')
@@ -376,7 +376,7 @@ def review_window(*, installer=False, build=132, installer_plan=None):
     options = []
     expected = f'APPROVED_ACCOUNT_ACCESS_{build}\n'.encode('ascii')
     if installer:
-        predecessor = {132: 130, 136: 130, 137: 136, 138: 137, 139: 138, 140: 139}[build]
+        predecessor = {132: 130, 136: 130, 137: 136, 138: 137, 139: 138, 140: 139, 141: 140}[build]
         options.append(f'--installer-{predecessor}-to-{build}')
         expected = f'APPROVED_INSTALLER_{predecessor}_TO_{build}\n'.encode('ascii')
     elif build in {136, 137, 138, 139, 140, 141}:

@@ -302,11 +302,12 @@ import Darwin
             let verificationSetup = source.planSHA256 == FullImageFileOperation.verificationSetupPlanSHA256
             let websiteSignIn = source.planSHA256 == FullImageFileOperation.websiteSignInPlanSHA256
             let websiteImport = source.planSHA256 == FullImageFileOperation.websiteImportPlanSHA256
+            let serviceUpdate = source.planSHA256 == FullImageFileOperation.serviceUpdatePlanSHA256
             if case .verificationSetup = selected.namespace { try verificationRecoveryChecks(source) }
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if smsRecovery || verificationSetup || websiteSignIn || websiteImport {
-                let namespace = websiteImport ? "Account Access Website Import" : websiteSignIn ? "Account Access Website Sign-In" : verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
+            if smsRecovery || verificationSetup || websiteSignIn || websiteImport || serviceUpdate {
+                let namespace = serviceUpdate ? "Account Access Service Update" : websiteImport ? "Account Access Website Import" : websiteSignIn ? "Account Access Website Sign-In" : verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
                 try require(selected.namespace.name == namespace)
                 try require(treeCount == 2 && fixedCount == 4)
                 try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
@@ -338,6 +339,10 @@ import Darwin
             if verificationSetup { try require(count == 12 && source.changed.count == 20 && directCount == 6) }
             if websiteSignIn { try require(count == 12 && source.changed.count == 28 && directCount == 6) }
             if websiteImport { try require(count == 12 && source.changed.count == 24 && directCount == 6) }
+            if serviceUpdate {
+                try require(count == 15 && source.changed.count == 26 && directCount == 9)
+                for role in ["broker", "bootstrap", "installerverify"] { try require(source.changed.contains("bin/AccountAccess-" + role)) }
+            }
             if opentelemetrySecurity || brokerStartupSecurity {
                 try require(count == 20 && source.changed.count == 35 && directCount == 11)
             }

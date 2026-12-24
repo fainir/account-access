@@ -48,6 +48,12 @@ def test_website_signin_uses_only_the_138_predecessor():
     assert release.plan not in (check.RELEASE136.plan, check.RELEASE137.plan, check.RELEASE138.plan)
 
 
+def test_service_update_uses_only_the_140_predecessor():
+    release = check.builder.RELEASES['141']
+    assert release is check.RELEASE141 and release.predecessor_build == 140
+    assert release.before == check.RELEASE140.after != release.after
+
+
 def test_website_import_uses_only_the_139_predecessor():
     release = check.builder.RELEASES['140']
     assert release is check.RELEASE140 and release.predecessor_build == 139

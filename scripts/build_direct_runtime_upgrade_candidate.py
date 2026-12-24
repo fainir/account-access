@@ -147,12 +147,18 @@ RELEASE140 = Release('140', '14717d4150d1fe7f1012fbd0903ec8c198bba32ea67bb2f27ef
     '209003165de427f7b184517b12623280fb0b4aaa', '9b021c222272d51951d0064183de0bb333802093', RELEASE139.after,
     '572958ef30f4b377ff896548902924183099b0326d64df725cd119c198b585b4',
     'com.fainir.accountaccess.websiteimport140', 'Account-Access-Website-Import-140', predecessor_build=139)
-LOCAL_SIGNIN_RELEASES = {'136', '137', '138', '139', '140'}
+RELEASE141 = Release('141', '1fab36d3291fd30e33a92c0ace10c7f578f2eee022ef170a6f2271df0d380ab2',
+    RELEASE140.after, 'ef3b212f75709b74622fa9c69002063574bc4666c0c207a40a16fe6212442288',
+    '2593bc7d955cc67bad82e2b514f3cf74c3b002b5', '660a5c860c9b42140d97daa6f7279781bbff15ae', RELEASE140.after,
+    '509e909dd988f1e7219b03fbb9656181ed83d9360205da56e8c68433a0bb8458',
+    'com.fainir.accountaccess.serviceupdate141', 'Account-Access-Service-Update-141', predecessor_build=140)
+LOCAL_SIGNIN_RELEASES = {'136', '137', '138', '139', '140', '141'}
 SIGNIN_RELEASES = {'132'} | LOCAL_SIGNIN_RELEASES
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
             '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132,
-            '136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139, '140': RELEASE140}
+            '136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139, '140': RELEASE140,
+            '141': RELEASE141}
 
 
 def require(value: bool, reason: str) -> None:
@@ -569,7 +575,9 @@ def verify_target_qualification(report, release, plan):
             and report.get('jit_roles') == sorted(JIT_ROLES) and report.get('entitlements') == JIT)
     elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131'} | SIGNIN_RELEASES:
         from scripts.build_jit_update_image import JIT_ROLES
-        native_source = RELEASE131.target_source if release.number in SIGNIN_RELEASES else release.target_source
+        # From 141 the background service comes from the same commit as the app.
+        carried = release.number in SIGNIN_RELEASES - {'141'}
+        native_source = RELEASE131.target_source if carried else release.target_source
         qualified = (report.get('base_manifest_sha256') == release.image_base
             and report.get('manifest_sha256') == release.after
             and report.get('owner_source_commit') == release.target_source
@@ -585,8 +593,10 @@ def verify_target_qualification(report, release, plan):
                 and report.get('opentelemetry_wheel_sha256') == OTEL_PATCHED)
         if release.number in SIGNIN_RELEASES:
             # The recovered 136 runtime still carries the native binaries from 131.
-            dependency = {'137': RELEASE136, '138': RELEASE137, '139': RELEASE138, '140': RELEASE139}.get(release.number, RELEASE131)
+            dependency = {'137': RELEASE136, '138': RELEASE137, '139': RELEASE138, '140': RELEASE139,
+                          '141': RELEASE140}.get(release.number, RELEASE131)
             qualified = qualified and report.get('dependency_manifest_sha256') == dependency.after
+            qualified = qualified and (report.get('service_programs_replaced') is True) == (release.number == '141')
         if release.number == '131' or release.number in SIGNIN_RELEASES:
             from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
             qualified = (qualified and report.get('filelock_version') == FILELOCK_AFTER
@@ -642,7 +652,7 @@ def review_signin_installer(scripts, revision, *, release=RELEASE132):
 
     require(publisher_revision() == revision, 'publisher_revision_changed')
     tested = public_payload_inventory(scripts)
-    if release in (RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140):
+    if release in (RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140, RELEASE141):
         approved = review_window(installer=True, build=int(release.number),
                                  installer_plan=scripts / 'RuntimeUpgradePlan.json')
     else:
