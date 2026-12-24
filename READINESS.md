@@ -245,7 +245,7 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 The Mac runs [build 143](qa/website-signin-2026-12-22.md#installed-143). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-143`, next to `release-138` below. No reinstall or repeat approval.
 
-1. D107, D108 and D110 are in [build 144](qa/website-signin-2026-12-22.md#build-144), which the owner signed. The native update and rollback probes passed on the signed files. Next: the owner signs the installer and sends it to Apple, then installs it. Do not sign the app again.
+1. D107, D108 and D110 are in [build 144](qa/website-signin-2026-12-22.md#build-144), which the owner signed. The native update and rollback probes passed on the signed files. Apple accepted the installer. Next: the owner installs it and restarts. Then run the after-restart command in `release-144/baseline-143.txt`, replace the agent helper and check D107, D108 and D110 on the installed app. Do not sign or submit 144 again.
 2. D91 and D104: the GitHub check on build 143 did not start (D108), so no try was used. After build 144 the owner presses **Check this sign-in now** once more. Until then a website without a stop, named by the owner, can be tried on build 143. Do not repeat a submission or try other accounts one after another.
 3. F10: the [142 package for new Macs](qa/first-install-142.md) passed in an empty folder. Do not sign it. Build the package again with the next Mac update, so the owner signs once.
 
@@ -261,6 +261,7 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
+- 2026-12-24 - Apple accepted the [build 144 update](qa/website-signin-2026-12-22.md#build-144) at 22:59. Its contents and the installed build 143 were checked. It is ready to install.
 - 2026-12-24 - The owner signed build 144 at 22:50. The signed copy matches the tested one, and the installer tests and four native update probes for the update from 143 passed.
 - 2026-12-24 - Build 144 is ready for its signature: the full local run passed (6,669 tests and the native source checks), and all 649 packaged website checks passed on the exact unsigned app.
 - 2026-12-24 - A sixth real website very likely signed in, but build 143 [did not recognise it](qa/website-signin-2026-12-22.md#a-login-that-worked-was-not-recognised). Reproduced and fixed in the source (D110). The full run for build 144 was stopped to include it.

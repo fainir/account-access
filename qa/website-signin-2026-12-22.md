@@ -768,3 +768,9 @@ The owner signed the app and the three service programs on December 24 at 22:50.
 tested one: its signature is valid, and the program, app and service hashes are the pinned ones. The update from
 143 changes 19 files in 15 steps. Its installer tests and the four native update and rollback probes passed on the
 signed files.
+
+Apple accepted the update at 22:59. `Account-Access-0.8.0-build-144-update-from-143.pkg`, 6,596,239 bytes,
+SHA-256 `bd001b498fd35302813e870be0f2ed5a394a6b92ea834f59e74146a7089f670b`, is stapled, trusted by
+Gatekeeper and its expanded files passed the native update probe. Two builds of the agent helper were
+identical. The installed build 143 matched its signed release right before the update. The after-restart
+command with its values is in `release-144/baseline-143.txt`, next to the package.
