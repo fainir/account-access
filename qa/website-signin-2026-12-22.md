@@ -703,3 +703,21 @@ second step is still unproven on a real sign-in.
 An independent review of the first version found three problems, all fixed: a press on an old screen also approved
 a newer stop, a check that failed without a stop looked like a success, and a press during another sign-in to the
 same website was lost. Each case is a test now.
+
+## The fifth real website asks for a human
+
+On December 24 the owner approved one sign-in to a hosting website on installed 143. Its public login page had shown
+no check for humans, and offline it sent the login only to its own address.
+
+| Step | Result |
+|---|---|
+| Name and password | typed once. The website moved on to another page |
+| Next page | no password, email or code field. The service saw a check for humans and stopped with `browser_captcha_required` |
+| Time | 11 seconds from the request to the stop |
+| Second try | none. The saved login is kept, and the app says to sign in in a browser |
+
+The saved details do not say which sign of a check was seen, so a wrong detection cannot be ruled out here (D109).
+
+**Real result so far:** five ordinary websites were tried once each and none completed. One had an old password, one did
+not take the saved username, one refuses automated browsers, one asked for an unrecognised second step and one asked
+for a human. The controlled websites pass. A login page without a check does not show that the next page has none.
