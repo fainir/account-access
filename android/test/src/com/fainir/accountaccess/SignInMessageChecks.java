@@ -17,6 +17,9 @@ final class SignInMessageChecks {
   "\u05e7\u05d5\u05d3 \u05d4\u05db\u05e0\u05d9\u05e1\u05d4 \u05e9\u05dc\u05da \u05d4\u05d5\u05d0 482913"};
  static final String[] KEPT={
   null,"","Dinner at 1930?","Call me on +972501234567","Your order 482913 has shipped","See you 12.12.2026",
+  "Your Example code to change your password is 482913","482913 is your code to remove a device\n@example.com #482913",
+  "If you asked to reset your password, use your Example code. 482913 is the code.","Never share your Example password reset code!\n482913",
+  "If you did not request a password reset, ignore this. Your Example code is 482913","Your Example code to send 500 from your account is 482913",
   "Password reset code: 482913","Use code 482913 to approve the payment of 90 USD","Promo code 482913 gives you 20% off",
   "Your code will arrive soon","Your code window closes at 12:3045","Log in to see order #482913","We got a request to reset your password. Your code is 482913","If you approve the payment, use code 482913",
   "\u05e7\u05d5\u05d3 \u05d4\u05d0\u05d9\u05de\u05d5\u05ea \u05dc\u05e2\u05e1\u05e7\u05d4 \u05d4\u05d5\u05d0 482913","Your code expires, call 972-5012-3456","code 482,913","The decoder is 482913","Meeting code of conduct","\u05e7\u05d5\u05d3 \u05dc\u05d0\u05d9\u05e9\u05d5\u05e8 \u05ea\u05e9\u05dc\u05d5\u05dd 482913"};

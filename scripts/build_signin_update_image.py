@@ -1,8 +1,9 @@
 """Check a pinned sign-in release using a sealed dependency image.
 
 By default run only offline acceptance on a private disposable copy. A publisher
-can opt in at a local terminal to sign just the changed owner app. This step
-neither authorizes an installer nor submits anything for notarization.
+can opt in at a local terminal to sign the changed owner app and, from build
+141, the three service programs beside it. This step neither authorizes an
+installer nor submits anything for notarization.
 """
 
 import argparse
@@ -122,6 +123,10 @@ def checked_service(folder, build):
         result = command(['/usr/bin/lipo', '-archs', program])
         require(set(result.stdout.split()) == {b'x86_64', b'arm64'}, 'universal_service_required')
     check_service_actions(folder / 'AccountAccess-broker')
+    # Only macOS may start the service. Started here it has to load, and stop at that first check.
+    started = subprocess.run([str(folder / 'AccountAccess-broker')], stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                             env={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8'})
+    require(started.returncode == 78, 'service_program_cannot_start')
     return folder
 
 
@@ -425,6 +430,8 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
                   native_audit=audit, native_dependency_bytes_unchanged=True, jit_roles=sorted(JIT_ROLES),
                   publisher_sandboxed_browser_execution=True, installed_paths_changed=False,
                   account_data_used=False)
+    if service_programs(build):
+        report.update(service_programs_replaced=True, reviewed_service_programs=dict(zip(ROLES, service_programs(build), strict=True)))
     return raw, report
 
 

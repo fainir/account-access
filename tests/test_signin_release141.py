@@ -67,6 +67,7 @@ def service(folder, monkeypatch, content=b"program"):
     pins = tuple(publisher.sha(folder / ("AccountAccess-" + role)) for role in publisher.ROLES)
     monkeypatch.setattr(publisher, "service_programs", lambda build: pins)
     monkeypatch.setattr(publisher, "command", lambda *a, **k: SimpleNamespace(stdout=b"x86_64 arm64"))
+    monkeypatch.setattr(publisher.subprocess, "run", lambda argv, **k: SimpleNamespace(returncode=78))
     return folder.resolve()
 
 
@@ -77,6 +78,14 @@ def test_one_changed_service_program_is_refused(tmp_path, monkeypatch, role):
     assert publisher.checked_service(folder, 141) == folder
     (folder / ("AccountAccess-" + role)).write_bytes(b"another program")
     with pytest.raises(ValueError, match="unreviewed_service_program"):
+        publisher.checked_service(folder, 141)
+
+
+def test_a_service_that_cannot_start_is_refused(tmp_path, monkeypatch):
+    folder = service(tmp_path / "service", monkeypatch)
+    monkeypatch.setattr(publisher, "check_service_actions", lambda program: None)
+    monkeypatch.setattr(publisher.subprocess, "run", lambda argv, **k: SimpleNamespace(returncode=-9))
+    with pytest.raises(ValueError, match="service_program_cannot_start"):
         publisher.checked_service(folder, 141)
 
 

@@ -125,6 +125,72 @@ def test_ordinary_words_and_other_companies_never_name_the_waiting_website(domai
     assert website_text_code("55512", f"Your {own} sign-in code is 482913", domain) == "482913"
 
 
+PURPOSES = [
+    "If you asked to reset your password, use your Example code. 482913 is the code.",
+    "If you requested a password reset, your Example code is below.\n482913",
+    "Never share your Example password reset code!\n482913",
+    "If you are trying to delete your account, enter this Example code!\n482913",
+    "Your Example code to change your password is 482913",
+    "Example: use code 482913 to change the phone number on your account",
+    "482913 is your Example code to stop two factor authentication on your account",
+    "Your Example code is 482913 to allow a new device to access your account",
+    "Your Example code to send 500 from your account is 482913",
+    "482913 is your code to change your password\n@example.com #482913",
+    "482913 is your Open code to access your Example account",
+    "You asked to change your password. 482913 is your Example code",
+    "Your password is about to change. Your Example code is 482913",
+    "You asked to stop two factor authentication. Your Example code is 482913",
+    "Your Example code is 482913. Enter it to change your email.",
+    "Your Example code is 482913. It lets a new device sign in.",
+    "Your Example code is 482913. Use it to send money.",
+    "Your Example code is 482913. Use it to pay.",
+    "If you did not ask to change your password, ignore this. Your Example code is 482913",
+    "If you did not request a password reset, ignore this. Your Example code is 482913",
+    "If this was not you, use the Example code to reset your password. 482913",
+    "482913 is your Example password",
+    "Your Example code to give a person access to your account is 482913",
+    "Your Example code to end your account is 482913",
+    "Your Example code to share your account is 482913",
+    "Tell our staff your Example code 482913",
+    "Your Example support code is 482913",
+    "Your Example code to open a new account is 482913",
+    "482913 is your Example code. Never share it unless you want to change your email",
+    "482913 is your code to remove a device\n@example.com #482913",
+    "482913 is your code to turn off two factor\n@example.com #482913",
+    "482913 is your code for the new phone number\n@example.com #482913",
+    "482913 is your password\n@example.com #482913",
+    "482913 is your code to send 500\n@example.com #482913",
+    "482913 is your code to add a card\n@example.com #482913",
+    "482913 is your code to close your account\n@example.com #482913",
+    "Add Card: 482913\n@example.com #482913",
+    "ADD A CARD WITH CODE 482913\n@example.com #482913",
+    "Close Account: 482913\n@example.com #482913",
+    "482913 Approve Login From New Device\n@example.com #482913",
+    "Your Example code 482913 lets support into your account\n@example.com #482913",
+    "קוד לשינוי הסיסמה שלך ב-Example הוא 482913",
+    "482913 הוא הקוד להסרת מכשיר\n@example.com #482913",
+]
+
+
+@pytest.mark.parametrize("sender", ["55512", "Example"])
+@pytest.mark.parametrize("body", PURPOSES)
+def test_a_code_for_anything_but_signing_in_supplies_nothing(sender, body):
+    assert website_text_code(sender, body, "example.com") is None
+
+
+@pytest.mark.parametrize("body", [
+    "Your code is 482913.\n@example.com #482913", "482913 is your Brightmart Plus code.\n\n@example.com #482913",
+    "Your Brightmart verification code is: 482913. Don't share it.\n@example.com #482913",
+    "482913 is your one-time password. If this was not you, change your password.\n@example.com #482913",
+    "קוד הכניסה שלך הוא 482913\n@example.com #482913",
+    "Security alert: your Example code is 482913", "Your Example code is 482913. If you didn't request this, change your password.",
+    "Your Example code is 482913. If this wasn't you, please reset your password.",
+    "Use 482913 to log in to your Example account. Valid for 10 minutes. Do not share it with anyone.",
+])
+def test_advice_beside_a_sign_in_code_does_not_hold_it_back(body):
+    assert phone_sends(body) and website_text_code("55512", body, "example.com") == "482913"
+
+
 def certificate(store, *, lasts=86400):  # noqa: F811
     """What a real start leaves behind: its certificate file, and a record of it."""
     (store.root / "phone").mkdir(mode=0o700, exist_ok=True)
@@ -465,8 +531,9 @@ def phone_sends(body):
     rules = {}
     for name, value in re.findall(r"Pattern ([A-Z]+)=Pattern\.compile\((.*?)(?:,FLAGS)?\);", source, re.DOTALL):
         text = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', value))
-        rules[name] = re.compile(text.encode("latin-1", "backslashreplace").decode("unicode_escape"), re.IGNORECASE if name in ("WORDS", "OTHER", "ADVICE") else 0)
-    return bool(len(body) <= 1000 and rules["WORDS"].search(body) and not rules["OTHER"].search(rules["ADVICE"].sub(" ", body))
+        rules[name] = re.compile(text.encode("latin-1", "backslashreplace").decode("unicode_escape"), re.IGNORECASE if name in ("WORDS", "OTHER", "CHANGE", "ADVICE") else 0)
+    rest = rules["ADVICE"].sub(" ", body)
+    return bool(len(body) <= 1000 and rules["WORDS"].search(body) and not rules["OTHER"].search(rest) and not rules["CHANGE"].search(rest)
                 and rules["NUMBER"].search(rules["PREFIX"].sub("", body)))
 
 
@@ -576,7 +643,7 @@ def test_an_interrupted_first_answer_is_finished_by_the_next_one(store, monkeypa
 
 def test_both_copies_of_the_phone_rule_agree():
     import inspect
-    bodies = [body for _, body in ORDINARY] + ["Dinner at 1930?", "Your order 482913 has shipped", "Password reset code: 482913", "Promo code 482913",
+    bodies = [body for _, body in ORDINARY] + PURPOSES + ["Dinner at 1930?", "Your order 482913 has shipped", "Password reset code: 482913", "Promo code 482913",
               "Log in to see order #482913", "Your code will arrive soon", "code 482,913", "Your code window closes at 12:3045", "x" * 1001 + " code 482913"]
     bodies += [mark.args[1][n][1] for mark in test_any_other_message_supplies_nothing.pytestmark for n in range(len(mark.args[1]))
                if isinstance(mark.args[1][n][1], str)]

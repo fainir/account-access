@@ -1065,7 +1065,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "owner_setup_authorization_required": "Approve this setup action on your Mac to continue.",
             "owner_channel_unavailable": "The protected app reconnected. Check setup progress before trying this action again.",
             "owner_backend_unavailable": "The protected app is temporarily unavailable. Check progress before retrying this action.",
-            "trusted_owner_route_required": "The background service on this Mac is older than this app and does not know this action. Nothing was changed. Install the current Account Access update, then try again.",
+            "trusted_owner_route_required": "The background service did not accept this step. Nothing was changed. Check what you entered. If it is right, install the current Account Access update, then try again.",
             "owner_session_closed": "The protected app reconnected. Check setup progress before trying this action again.",
             "owner_request_in_progress": "Another step is still running. Nothing was changed. Wait a moment, then try again.",
             "account_busy": "Another step is still using this account. Wait a moment, then try again.",
