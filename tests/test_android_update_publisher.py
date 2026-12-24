@@ -147,3 +147,58 @@ def test_reconstruct_reference_and_sign_update_from_exact_sources(tmp_path, monk
     assert not report["uploaded"] and not report["installed"] and not report["production_ready"]
     assert not list(output.rglob("*.p12")) and not list(output.rglob("*.keystore"))
     assert all(password.encode() not in p.read_bytes() for p in output.rglob("release-review.json"))
+
+    third, fourth = output / "update" / publisher.APK, output.with_name("android-phone-4")
+    monkeypatch.setattr(publisher, "SIGNED_3", publisher.digest(third))
+    monkeypatch.setattr(publisher, "native_decision", lambda options, reply:
+                        options == ["--phone-4"] and reply == b"APPROVED_PHONE_UPDATE_4\n")
+    monkeypatch.setattr(publisher, "MacKeychain", lambda: SimpleNamespace(read=lambda name: password))
+    assert publisher.publisher_update(fourth, third) == "VERIFIED_LOCAL_PHONE_UPDATE"
+    report = json.loads((fourth / "release-review.json").read_bytes())
+    assert (report["version_code"], report["version_name"], report["source_commit"]) == (4, "0.8.2", publisher.NEXT)
+    assert report["previous"] == {"version_code": 3, "apk_sha256": publisher.digest(third)}
+    assert password.encode() not in (fourth / "release-review.json").read_bytes()
+    with pytest.raises(ValueError):
+        publisher.publisher_update(fourth, third)
+
+
+@pytest.mark.parametrize("problem", ["name", "relative", "other_file", "missing", "existing", "wrong_public_cert", None])
+def test_version_4_updates_only_the_signed_version_3(monkeypatch, tmp_path, problem):
+    identity, output = fixture_identity(monkeypatch, tmp_path)
+    output = output.with_name("android-phone-9" if problem == "name" else "android-phone-4")
+    public, previous = identity / "phone-certificate.der", tmp_path.resolve() / "signed-3.apk"
+    public.write_bytes(b"fictional public certificate")
+    previous.write_bytes(b"fictional signed file")
+    monkeypatch.setattr(publisher, "SIGNED_3", publisher.digest(previous))
+    if problem != "wrong_public_cert":
+        monkeypatch.setattr(publisher, "PUBLISHER", publisher.digest(public))
+    if problem == "other_file":
+        previous.write_bytes(b"another file")
+    if problem == "missing":
+        previous.unlink()
+    if problem == "relative":
+        monkeypatch.chdir(tmp_path)
+        previous = previous.relative_to(tmp_path.resolve())
+    if problem == "existing":
+        output.mkdir()
+    monkeypatch.setattr(publisher.os, "access", lambda *args: True)
+    checked = []
+    monkeypatch.setattr(publisher.subprocess, "run", lambda argv, **kwargs: checked.append(argv))
+    if problem:
+        with pytest.raises(ValueError):
+            publisher.check_next(output, previous)
+        assert not checked
+    elif all(path.is_file() for path in (publisher.SDK / "build-tools/36.0.0/apksigner", publisher.JAVA / "bin/java")):
+        publisher.check_next(output, previous)
+        assert checked == [["git", "cat-file", "-e", publisher.NEXT + "^{commit}"]]
+
+
+def test_version_4_needs_its_own_approval(monkeypatch, tmp_path):
+    _, output = fixture_identity(monkeypatch, tmp_path)
+    monkeypatch.setattr(publisher, "sys", SimpleNamespace(platform="darwin", stdin=SimpleNamespace(isatty=lambda: True)))
+    monkeypatch.setattr(publisher, "check_next", lambda *args: None)
+    monkeypatch.setattr(publisher, "private_keystore", lambda *args: pytest.fail("opened a keystore"))
+    asked = []
+    monkeypatch.setattr(publisher, "native_decision", lambda *args: asked.append(args) or False)
+    assert publisher.publisher_update(output, tmp_path / "signed-3.apk") == "CANCELLED"
+    assert asked == [(["--phone-4"], b"APPROVED_PHONE_UPDATE_4\n")]

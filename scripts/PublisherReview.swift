@@ -10,6 +10,15 @@ let review = NSAlert()
 let action: String
 let response: String
 switch Array(CommandLine.arguments.dropFirst()) {
+case ["--phone-4"]:
+    review.messageText = "Sign phone app version 0.8.2?"
+    review.informativeText = """
+    Use your existing Android publisher identity on this Mac to sign one local file. It updates the phone app 0.8.1 that you signed before.
+
+    This version connects SMS codes once for all your websites. With that connection the phone sends your Mac every text that looks like a sign-in code, from any sender. Your Mac uses only a code for a website that is waiting. This costs $0. Nothing will be uploaded, published or installed.
+    """
+    action = "Sign Phone Update"
+    response = "APPROVED_PHONE_UPDATE_4"
 case ["--phone-3"]:
     review.messageText = "Sign the Account Access phone update?"
     review.informativeText = """
