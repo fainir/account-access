@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import json
 import os
+import pickle
 import secrets
 import sqlite3
 import stat
@@ -96,6 +97,7 @@ class Store:
         check_private(self.root)
         self._key = bytes(key)
         self._view = threading.local()
+        self._checked = None
         self.key_file = Path(key_file) if key_file else None
         (self.root / "locks").mkdir(mode=0o700, exist_ok=True)
         check_private(self.root / "locks")
@@ -254,15 +256,25 @@ class Store:
         check_private(path)
         try:
             if getattr(self._view, "db", None) is None:
-                return Configuration.model_validate_json(path.read_bytes())
+                return self._parse(path.read_bytes())
             found = path.stat()
             version = (found.st_ino, found.st_mtime_ns, found.st_size)
             if self._view.config is None or self._view.config[0] != version:
-                self._view.config = version, Configuration.model_validate_json(path.read_bytes())
+                self._view.config = version, self._parse(path.read_bytes())
             saved = self._view.config[1]
             return saved.model_copy(update={"accounts": dict(saved.accounts), "code_sources": dict(saved.code_sources)})
         except Exception:
             raise AccessError("DENIED", "invalid_owner_configuration") from None
+
+    def _parse(self, raw):
+        """Check the same bytes only once. Hundreds of websites take most of a tenth of a second.
+
+        Every caller gets its own copy, so nothing it changes can reach another caller.
+        """
+        checked = self._checked
+        if checked is None or checked[0] != raw:
+            checked = self._checked = raw, pickle.dumps(Configuration.model_validate_json(raw), pickle.HIGHEST_PROTOCOL)
+        return pickle.loads(checked[1])  # This process made these bytes and keeps them only in memory.
 
     def configure(self, config: Configuration):
         with self.lock("configuration"):

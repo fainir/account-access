@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
-from account_access import catalog, factors, harel_login, integration, password_import
+from account_access import catalog, factors, harel_login, integration, password_import, website
 from account_access.demo import DEMO_PASSWORD
 from account_access.install import install_skill, sync_skill
 from account_access.models import BrowserOperation, Configuration
@@ -174,7 +174,8 @@ def test_available_never_suggests_a_host_that_selects_a_paused_or_ambiguous_rout
 def test_legacy_websites_still_match_reviewed_connectors():
     specs = catalog.entries()
     specs.update({harel_login.ACCOUNT: harel_login.configuration(),
-                  harel_login.SMS_ACCOUNT: harel_login.configuration("sms")})
+                  harel_login.SMS_ACCOUNT: harel_login.configuration("sms"),
+                  "personal-namecheap": catalog.namecheap()})  # Only an earlier Mac still has it.
     from account_access.models import origin
     for account, hosts in signin.LEGACY.items():
         spec = specs[account]
@@ -245,6 +246,20 @@ def test_legacy_username_proof_is_strict_and_never_returned(monkeypatch):
         response = signin.main(["namecheap"])
         assert (response.get("authenticated") is True) == expected
         assert "private" not in json.dumps(response)
+
+
+def test_the_name_namecheap_finds_the_website_sign_in_that_took_over(env):
+    _, broker, _ = env
+    config = broker.store.config()
+    config.accounts["personal-namecheap"] = catalog.namecheap()
+    broker.store.configure(config)
+    broker.store.put("credential:personal-namecheap", {"username": "fictional-user", "password": "fictional-password"})
+    broker.grant("test", "personal-namecheap", ["status"])
+    before = signin.match(signin.NAMES["namecheap"], broker.accounts("test"))
+    added = website.register(broker.store, {"login_url": catalog.NAMECHEAP_LOGIN, "earlier": "personal-namecheap", "consent": True})["account"]
+    after = [signin.match(name, broker.accounts("test")) for name in (signin.NAMES["namecheap"], added)]
+    assert "personal-namecheap" in json.dumps(before) and "personal-namecheap" not in json.dumps(after)
+    assert all(added in json.dumps(found) for found in after)
 
 
 def test_non_session_status_is_not_a_legacy_route(env):

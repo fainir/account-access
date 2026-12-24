@@ -12,6 +12,29 @@ enum SystemBrokerFailure: String, Error {
     case unavailable = "system_broker_unavailable"
 }
 
+// launchd starts this service as a background job. On a busy Mac macOS then gives it and its worker almost no
+// processor time, so the app, an agent or a phone stopped waiting before an answer came. The installed job file is a
+// fixed input of every update. So this process replaces itself once, under the same process ID, as an interactive
+// service, and its worker inherits that. If macOS refuses, the service continues as before.
+enum BrokerPriority {
+    private static let raised = "ACCOUNT_ACCESS_INTERACTIVE_SERVICE"
+    private static let interactive: Int32 = 0x400  // POSIX_SPAWN_PROC_TYPE_DAEMON_INTERACTIVE
+
+    static func raise() {
+        guard getenv(raised) == nil, let path = Bundle.main.executablePath,
+              let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "posix_spawnattr_setprocesstype_np") else { return }
+        typealias SetType = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+        var attributes: posix_spawnattr_t?
+        guard posix_spawnattr_init(&attributes) == 0 else { return }
+        defer { posix_spawnattr_destroy(&attributes) }
+        guard unsafeBitCast(symbol, to: SetType.self)(&attributes, interactive) == 0,
+              posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC)) == 0,
+              setenv(raised, "1", 1) == 0 else { return }
+        posix_spawn(nil, path, nil, &attributes, CommandLine.unsafeArgv, environ)
+        unsetenv(raised)  // Only reached when this process was not replaced.
+    }
+}
+
 enum BrokerSocketParents {
     private static let support = "/Library/Application Support/Account Access"
 
@@ -245,6 +268,7 @@ struct SystemBrokerMain {
         var phase = SystemBrokerStartupPhase.daemonContext
         do {
             try RootVaultKeyStore.requireDaemon()
+            BrokerPriority.raise()
             phase = .arguments
             #if ACCOUNT_ACCESS_GATEWAY_CHECKS && ACCOUNT_ACCESS_ROOT_KEY_CHECKS
             if CommandLine.arguments.count >= 2, CommandLine.arguments[1] == "--fixture-policy" {

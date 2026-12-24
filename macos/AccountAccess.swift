@@ -1572,7 +1572,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             savedSignInAction = action("Use saved sign-in", #selector(retrySaved))
         }
         if !connected.isEmpty { action("Start using my connected accounts", #selector(showReady)) }
-        label("Namecheap has a limited sign-in check. Email, authenticator or security-key steps still need provider validation. SauceDemo and The Internet are public testing examples. Other websites require reviewed connectors.", 13, .secondaryLabelColor)
+        label("SauceDemo and The Internet are public testing examples. For any other website, import its password.", 13, .secondaryLabelColor)
         connectionInputChanged()
     }
 
@@ -2650,6 +2650,28 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         action("Import a changed password", #selector(importPasswords))
         action("Remove this website", #selector(reviewWebsiteRemoval)).identifier = NSUserInterfaceItemIdentifier(account)
         action("Back to my accounts", #selector(showReady))
+    }
+
+    private func earlierConnection(_ sender: NSButton) -> (id: String, name: String, address: String, allowed: Bool)? {
+        guard let id = sender.identifier?.rawValue, let account = accounts.first(where: { $0["account"] as? String == id }),
+              let address = account["website_login"] as? String else { return nil }
+        return (id, account["label"] as? String ?? "this website", address, account["portable_ready"] as? Bool == true)
+    }
+
+    @objc func reviewWebsiteSignIn(_ sender: NSButton) {
+        guard !busy, let earlier = earlierConnection(sender) else { return }
+        section = "accounts"
+        page("Sign in to " + earlier.name + " like your other websites?", "The earlier " + earlier.name + " connection cannot enter the code this website sends for a new device. The website sign-in can.")
+        label("Your saved login moves over, so you do not import it again. " + (earlier.allowed
+            ? "Your AI can sign in and confirm it, and nothing else." : "Your AI cannot use it until you review its access."), 15)
+        label("Anything your AI scheduled for the earlier connection stops.", 13, .secondaryLabelColor)
+        action("Cancel", #selector(showReady))
+        primary("Use website sign-in", #selector(useWebsiteSignIn)).identifier = NSUserInterfaceItemIdentifier(earlier.id)
+    }
+
+    @objc func useWebsiteSignIn(_ sender: NSButton) {
+        guard !busy, sender.isDescendant(of: stack), let earlier = earlierConnection(sender) else { return }
+        changeWebsite("owner/website", ["login_url": earlier.address, "earlier": earlier.id, "consent": true], confirmed: "ADDED") { self.showReady() }
     }
 
     @objc func reviewWebsiteRemoval(_ sender: NSButton) {
@@ -5294,6 +5316,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                     let update = NSButton(title: "Update sign-in connection", target: self, action: #selector(updateBrowserConnection))
                     update.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
                     body.addArrangedSubview(update)
+                }
+                if account["website_login"] is String {  // An earlier fixed connection. The website sign-in replaces it.
+                    let move = NSButton(title: "Use website sign-in", target: self, action: #selector(reviewWebsiteSignIn))
+                    move.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")
+                    body.addArrangedSubview(move)
+                    continue
                 }
                 let repair = NSButton(title: added && allowed ? "Review this website" : allowed ? "Reconnect" : "Review access", target: self, action: #selector(reviewAccount))
                 repair.identifier = NSUserInterfaceItemIdentifier(account["account"] as? String ?? "")

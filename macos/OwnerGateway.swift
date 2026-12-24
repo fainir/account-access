@@ -223,7 +223,9 @@ struct OwnerGatewayRoute {
         let host = #"(?:(?!xn--)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}"#
         guard approved(value) else { return false }
         if route == "owner/website" {
-            return Set(value.keys) == ["login_url", "consent"]
+            // Only an earlier fixed connection named here may bring its saved login.
+            let earlier = value["earlier"] == nil || value["earlier"] as? String == "personal-namecheap"
+            return earlier && Set(value.keys).subtracting(["earlier"]) == ["login_url", "consent"]
                 && matches("login_url", "https://" + host + "/[A-Za-z0-9/._~%:+-]{0,300}")
         }
         if route == "owner/website/mailbox" {

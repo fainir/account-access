@@ -324,7 +324,10 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         "stage": failure["reason"],
                     })
                     seen_execution_failures.add(failure["account"])
+            from .website import movable
             for item in accounts:
+                if login_page := movable(broker.store, config, item["account"]):
+                    item["website_login"] = login_page  # The app offers to move this login to the website sign-in.
                 approved = {g["operation"] for g in grants if g["principal"] == "generic" and g["account"] == item["account"]
                     and g["fingerprint"] == config.fingerprint(item["account"])
                     and (g["expires"] is None or g["expires"] > time.time())}

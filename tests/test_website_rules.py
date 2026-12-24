@@ -292,6 +292,29 @@ def test_screen_reads_share_one_connection_refuse_writes_and_see_a_changed_confi
     assert store.get("credential:" + account) == {"username": "owner"}
 
 
+def test_an_unchanged_configuration_is_checked_once_and_every_caller_gets_its_own(store, monkeypatch):
+    account, checked, check = added(store), [], storage.Configuration.model_validate_json
+    store = storage.Store(store.root, key=store._key)
+    monkeypatch.setattr(storage.Configuration, "model_validate_json", lambda raw: checked.append(1) or check(raw))
+    first = store.config()
+    fingerprint = first.fingerprint(account)
+    first.accounts[account].label = "Changed by one caller"
+    first.accounts[account].operations.clear()
+    for config in (store.config(), store.config()):
+        assert config.fingerprint(account) == fingerprint and config.accounts[account].operations
+    assert len(checked) == 1
+    added(store, "https://second-store.com/login")
+    assert len(store.config().accounts) == 2 and len(checked) == 2
+    path = store.root / "config.json"
+    good = path.read_bytes()
+    path.write_bytes(good.replace(b"https://second-store.com/login", b"http://second-store.com/login"))
+    for _ in range(2):  # A refused file is refused every time, also after a good one.
+        with pytest.raises(AccessError, match="invalid_owner_configuration"):
+            store.config()
+    path.write_bytes(good)
+    assert len(store.config().accounts) == 2
+
+
 def test_an_import_offers_a_website_once_and_saves_only_selected_rows(store):
     preview = staged(store, (LOGIN, "one@example.test"), ("https://unwanted.com/login", "two@example.test"),
                      ("https://10.0.0.4/login", "three@example.test"), ("https://pypi.org/account/login/", "four"))

@@ -101,6 +101,17 @@ case ["--app-141"]:
     """
     action = "Sign Build 141"
     response = "APPROVED_ACCOUNT_ACCESS_141"
+case ["--app-142"]:
+    review.messageText = "Sign Account Access build 142?"
+    review.informativeText = """
+    Sign the Mac app, its background helper and the background service with your existing Developer ID for team WBULD6N4NQ.
+
+    Build 141 answered too slowly while the Mac was busy, so your phone could not finish connecting. This build answers in time. It also signs in to Namecheap like any other website, with the login you already saved, and says clearly why a sign-in stopped. The checks used test websites and temporary accounts.
+
+    Signing costs $0. This step leaves your installed app and accounts unchanged. It does not submit an installer to Apple or publish anything.
+    """
+    action = "Sign Build 142"
+    response = "APPROVED_ACCOUNT_ACCESS_142"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """
@@ -164,6 +175,15 @@ case ["--installer-140-to-141"]:
     """
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_140_TO_141"
+case ["--installer-141-to-142"]:
+    review.messageText = "Sign and notarize the update from build 141 to 142?"
+    review.informativeText = """
+    Sign the Account Access updater and installer with your Developer ID for team WBULD6N4NQ and submit the package to Apple for notarization.
+
+    Only program files go to Apple. This costs $0. Your installed app and accounts stay unchanged. This does not publish the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_141_TO_142"
 case ["--fresh-136"]:
     review.messageText = "Sign the installer for new Macs?"
     review.informativeText = """

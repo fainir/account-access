@@ -23,6 +23,7 @@ METHODS = ("email", "sms", "totp")
 MAILBOX = "website-mailbox"
 MOVED = "website-mailbox-moved"  # The choice that every earlier website already follows.
 PHONE = "website-phone"  # One pairing that serves every website.
+EARLIER = ("personal-namecheap",)  # Fixed connections from before. The website sign-in also handles their codes.
 HANDLE = re.compile(r"website-[a-f0-9]{24}")
 # Harel and Phoenix keep their own reviewed decisions.
 EXCLUDED = ("harel-group.co.il", "fnx.co.il", "phoenix.co.il")
@@ -149,17 +150,21 @@ def offer(url, config, used):
 
 
 def register(store, data):
-    """Save one address. This visits nothing, stores no login and grants nothing."""
+    """Save one address. This visits nothing. Only an earlier connection the owner names brings its login."""
     from .standard_site import _occupied
-    if not isinstance(data, dict) or set(data) != {"login_url", "consent"} or data["consent"] is not True:
+    if (not isinstance(data, dict) or set(data) - {"earlier"} != {"login_url", "consent"} or data["consent"] is not True
+            or "earlier" in data and data["earlier"] not in EARLIER):
         refuse("unsupported_website")
+    config = store.config()
+    try:
+        login_url = login_address(data["login_url"], config.test_mode)
+        handle, spec = profile(login_url, test_mode=config.test_mode)
+    except ValueError:
+        refuse("unsupported_website")
+    if "earlier" in data:
+        return _take_over(store, data["earlier"], login_url)
     with store.lock("catalog"):
         config = store.config()
-        try:
-            login_url = login_address(data["login_url"], config.test_mode)
-            handle, spec = profile(login_url, test_mode=config.test_mode)
-        except ValueError:
-            refuse("unsupported_website")
         if origin(login_url) in used_origins(config):
             refuse("standard_site_in_use")
         with store.db() as db:
@@ -168,6 +173,74 @@ def register(store, data):
         config.accounts[handle] = spec
         store.configure(Configuration.model_validate(config.model_dump()))
     return {"status": "ADDED", "account": handle, "login_url": login_url}
+
+
+def movable(store, config, account):
+    """The login page of an earlier fixed connection whose saved login can move to the website sign-in."""
+    spec = config.accounts.get(account) if account in EARLIER else None
+    if (isinstance(spec, BrowserAccount) and spec.login and not spec.login.sources()
+            and spec.login.credential_ready(store.get("credential:" + account) or {})
+            and not store.get("password-link:" + account)):  # A password manager that keeps it current needs a new link.
+        return spec.login_url
+    return None
+
+
+def _take_over(store, account, login_url):
+    """Move the login of an earlier fixed connection to the website sign-in the owner just approved.
+
+    An AI that could use the earlier connection may ask this website for one thing: whether it is signed in.
+    The website sees nothing now, and no older request can continue on the new entry.
+    """
+    from .standard_site import _occupied
+    with ExitStack() as held:
+        for key in ["account:" + account, "browser-session:" + account, "catalog", "schedules"]:
+            held.enter_context(store.lock(key))
+        config = store.config()
+        current = movable(store, config, account)
+        if current is None or origin(login_url) != origin(current):
+            refuse("standard_site_in_use")
+        fingerprint, saved = config.fingerprint(account), store.get("credential:" + account)
+        del config.accounts[account]
+        handle, spec = profile(login_url, test_mode=config.test_mode)
+        with store.db() as db:
+            if origin(login_url) in used_origins(config) or _occupied(db, handle, [handle + "-" + method for method in METHODS]):
+                refuse("standard_site_in_use")
+        config.accounts[handle] = spec
+        updated = Configuration.model_validate(config.model_dump())
+        with store.configuring(updated) as db:
+            db.execute("BEGIN IMMEDIATE")  # A permission the owner removes at this moment never comes back.
+            allowed = db.execute("SELECT principal, MIN(expires) FROM grants "
+                                 "WHERE account=? AND fingerprint=? AND (expires IS NULL OR expires>?) GROUP BY principal",
+                                 (account, fingerprint, time.time())).fetchall()
+            _erase(store, account, [], db)
+            store.put("credential:" + handle, {key: saved[key] for key in ("username", "password")}, db=db)
+            db.executemany("INSERT INTO grants VALUES (?,?,?,?,?)",
+                           [(principal, handle, "session", updated.fingerprint(handle), expires) for principal, expires in allowed])
+    store.audit("owner", handle, "", "website_took_over")
+    return {"status": "ADDED", "account": handle, "login_url": login_url}
+
+
+def finish_move(store):
+    """A power cut in the middle of a move leaves the login behind, without its entry. Give it to the website the owner chose.
+
+    Its permission does not follow, so the owner reviews that again.
+    """
+    from .catalog import NAMECHEAP_LOGIN
+    account, handle = EARLIER[0], handle_for(NAMECHEAP_LOGIN)
+
+    def interrupted():
+        accounts = store.config().accounts
+        return store.get("credential:" + account) if account not in accounts and handle in accounts else None
+
+    if interrupted():
+        with ExitStack() as held:
+            for key in ["account:" + account, "catalog", "schedules"]:  # The order a move uses.
+                held.enter_context(store.lock(key))
+            if saved := interrupted():
+                with store.db() as db:
+                    _erase(store, account, [], db)
+                    if not store.get("credential:" + handle):
+                        store.put("credential:" + handle, {key: saved[key] for key in ("username", "password")}, db=db)
 
 
 def _account(config, data, fields):
@@ -448,28 +521,33 @@ def remove(store, data):
             del updated.code_sources[source]
         del updated.accounts[account]
         updated = Configuration.model_validate(updated.model_dump())
-        records = [prefix + account for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:",
-                                                   "browser-session-request:", "browser-diagnostics:", "website-review:",
-                                                   "website-attempt:", "website-unresponsive:", "website-carried:")]
-        records += [prefix + source for source in sources for prefix in (
-            "source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:")]
         # Secrets and permission go first. The entry remains if this stops, so the owner can repeat it.
         with store.db() as db:
-            db.execute("PRAGMA secure_delete=ON")
-            db.executemany("DELETE FROM records WHERE id=?", ((key,) for key in records))
-            db.execute("DELETE FROM records WHERE id IN (SELECT 'source-recovery:' || id FROM challenges WHERE account=?)", (account,))
-            # An export the owner opened but has not imported can hold this login too.
-            db.execute("DELETE FROM records WHERE id LIKE 'password-import:%' OR id LIKE 'authenticator-import:%'")
-            db.execute("DELETE FROM grants WHERE account=?", (account,))
-            for (ident,) in db.execute("SELECT id FROM schedules WHERE enabled=1").fetchall():
-                steps = (store.get("schedule:" + ident) or {}).get("steps", [])
-                if any(step["account"] == account for step in steps):
-                    db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (ident,))
-            count_removal(store, account, db)
-            db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL", (time.time(), account))
+            _erase(store, account, sources, db)
         store.configure(updated)
     store.audit("owner", account, "", "website_removed")
     return {"status": "REMOVED", "account": account}
+
+
+def _erase(store, account, sources, db):
+    """Delete what is saved for one account. Its entry, last sign-in time and number of removals stay."""
+    records = [prefix + account for prefix in ("credential:", "connection:", "password-link:", "password-sync-hint:",
+                                               "browser-session-request:", "browser-diagnostics:", "website-review:",
+                                               "website-attempt:", "website-unresponsive:", "website-carried:")]
+    records += [prefix + source for source in sources for prefix in (
+        "source:", "source-generation:", "code-window:", "mailbox-health:", "phone-pair:", "phone-delivery:")]
+    db.execute("PRAGMA secure_delete=ON")
+    db.executemany("DELETE FROM records WHERE id=?", ((key,) for key in records))
+    db.execute("DELETE FROM records WHERE id IN (SELECT 'source-recovery:' || id FROM challenges WHERE account=?)", (account,))
+    # An export the owner opened but has not imported can hold this login too.
+    db.execute("DELETE FROM records WHERE id LIKE 'password-import:%' OR id LIKE 'authenticator-import:%'")
+    db.execute("DELETE FROM grants WHERE account=?", (account,))
+    for (ident,) in db.execute("SELECT id FROM schedules WHERE enabled=1").fetchall():
+        steps = (store.get("schedule:" + ident) or {}).get("steps", [])
+        if any(step["account"] == account for step in steps):
+            db.execute("UPDATE schedules SET enabled=0 WHERE id=?", (ident,))
+    count_removal(store, account, db)
+    db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL", (time.time(), account))
 
 
 def count_removal(store, account, db):

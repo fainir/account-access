@@ -30,7 +30,7 @@ def test_reviewed_examples_are_derived_without_changing_configuration_or_grants(
     assert rows["personal-store"]["environment"] == "public-example"
     assert "Public example" in rows["personal-store"]["label"]
     assert rows["demo-api"]["environment"] == "controlled-demo"
-    assert "personal-namecheap" not in rows  # No operation grant: no discovery leak.
+    assert PYPI_ACCOUNT not in rows  # No operation grant: no discovery leak.
     monkeypatch.setattr(broker.browser, "read", lambda *args, **kwargs: {
         "environment": "live", "message": "Fictional public result; metadata test only"})
     before_calls = provider.api_count
@@ -95,7 +95,7 @@ def test_import_review_and_catalog_label_examples_without_altering_permission_fi
     catalog = view()
     assert {item["id"] for item in catalog if item["environment"] == "public-example"} == EXAMPLE_ACCOUNTS
     assert {item["id"] for item in catalog if item["environment"] == "live"} == {
-        "personal-namecheap", PYPI_ACCOUNT, RTD_ACCOUNT, BETTERLOOP_ACCOUNT, LEMON_ACCOUNT}
+        PYPI_ACCOUNT, RTD_ACCOUNT, BETTERLOOP_ACCOUNT, LEMON_ACCOUNT}
     apply(broker, staged["id"], [{"row": "0", "account": "personal-store", "operations": ["inventory"]}], ["test"])
     spec = broker.store.config().accounts["personal-store"]
     assert spec.label == "Personal shopping account"  # Saved authority is unchanged.
@@ -157,12 +157,12 @@ def test_owner_browser_counts_examples_separately_and_uses_explicit_example_prom
                 page = browser.new_page()
                 page.goto(f"http://127.0.0.1:{owner.server_port}/#" + token)
                 page.locator("#connected").get_by_text("Personal shopping account · Public example", exact=True).wait_for()
-                assert page.locator("#account-count").inner_text() == "0 ready · 5 service connections · 3 ready / 3 examples"
+                assert page.locator("#account-count").inner_text() == "0 ready · 4 service connections · 3 ready / 3 examples"
                 assert page.get_by_text("Example connected", exact=True).count() == 3
                 assert "example accounts" in page.locator("#prompts").inner_text()
-                broker.store.put("connection:personal-namecheap", {"fingerprint": config.fingerprint("personal-namecheap")})
+                broker.store.put("connection:" + PYPI_ACCOUNT, {"fingerprint": config.fingerprint(PYPI_ACCOUNT)})
                 page.evaluate("refresh()")
-                assert page.locator("#account-count").inner_text() == "1 ready · 5 service connections · 3 ready / 3 examples"
+                assert page.locator("#account-count").inner_text() == "1 ready · 4 service connections · 3 ready / 3 examples"
                 assert "connected services" in page.locator("#prompts").inner_text()
                 assert "example accounts" not in page.locator("#prompts").inner_text()
                 assert provider.api_count == before

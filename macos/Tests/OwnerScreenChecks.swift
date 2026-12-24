@@ -680,6 +680,46 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(channel.websiteRequests.count == phoneRequests + 1 && channel.websiteRequests[phoneRequests].count == 2
             && channel.websiteRequests[phoneRequests]["stop"] as? Bool == true && channel.websiteRequests[phoneRequests]["consent"] as? Bool == true)
         precondition(!owner.websitePhoneConnected && labels().contains("One-time setup"))
+        // An earlier fixed connection offers one way forward. Its login moves only after the owner confirms.
+        let earlierLogin = "https://www.namecheap.com/myaccount/login/"
+        channel.state["accounts"] = [["account": "personal-namecheap", "label": "Namecheap", "environment": "live", "saved_login_available": true,
+            "portable_ready": true, "connection_state": "needs_attention", "website_login": earlierLogin,
+            "challenges": [["kind": "login", "reason": "browser_login_required"]]]]
+        owner.accept(channel.state)
+        owner.ready()
+        precondition(!buttons().contains { ["Reconnect", "Review sign-in help"].contains($0.title) })
+        let moves = channel.websiteRequests.count
+        buttons().first { $0.title == "Use website sign-in" }!.performClick(nil)
+        let staleMove = buttons().first { $0.title == "Use website sign-in" }!
+        precondition(labels().contains { $0.contains("Your saved login moves over") } && channel.websiteRequests.count == moves)
+        buttons().first { $0.title == "Cancel" }!.performClick(nil)
+        awaitResponse()
+        owner.useWebsiteSignIn(staleMove)
+        precondition(!owner.busy && channel.websiteRequests.count == moves)
+        buttons().first { $0.title == "Use website sign-in" }!.performClick(nil)
+        buttons().first { $0.title == "Use website sign-in" }!.performClick(nil)
+        awaitResponse()
+        precondition(channel.websiteRequests.count == moves + 1 && channel.websiteRequests[moves].count == 3
+            && channel.websiteRequests[moves]["earlier"] as? String == "personal-namecheap"
+            && channel.websiteRequests[moves]["login_url"] as? String == earlierLogin && channel.websiteRequests[moves]["consent"] as? Bool == true)
+        // Without permission the move promises none. A login that cannot move keeps its earlier buttons.
+        for (field, value, promise, title) in [("portable_ready", false as Any, "until you review its access", "Use website sign-in"),
+                                               ("website_login", NSNull() as Any, "", "Reconnect")] {
+            var other: [String: Any] = ["account": "personal-namecheap", "label": "Namecheap", "environment": "live", "saved_login_available": true,
+                "portable_ready": true, "connection_state": "needs_attention", "website_login": earlierLogin,
+                "challenges": [["kind": "login", "reason": "browser_login_required"]]]
+            other[field] = value
+            channel.state["accounts"] = [other]
+            owner.accept(channel.state)
+            owner.ready()
+            precondition(buttons().contains { $0.title == title } && buttons().contains { $0.title == "Use website sign-in" } == !promise.isEmpty)
+            guard !promise.isEmpty else { continue }
+            buttons().first { $0.title == title }!.performClick(nil)
+            precondition(labels().contains { $0.contains(promise) } && !labels().contains { $0.contains("Your AI can sign in") })
+            buttons().first { $0.title == "Cancel" }!.performClick(nil)
+            awaitResponse()
+        }
+        precondition(channel.websiteRequests.count == moves + 1)
         let start = channel.websiteRequests.count
         reset("website_address_not_approved", "login", address: true)
         owner.ready()

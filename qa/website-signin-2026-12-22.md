@@ -438,6 +438,49 @@ Fixed in the source, for the next build:
 - Both agents only said `existing_challenge`. The sign-in command now adds the service's own
   reason as `stopped_because`, also for a task that is read again later.
 
+## Too slow on a busy Mac
+
+Found on December 24 with the owner's Pixel. The phone read the pairing code and Android confirmed
+the Mac, but the phone then said "Your Mac did not answer". The port was open and a request without
+a token was refused in 0.2 seconds. At the same time the app's own screen gave up after 35 seconds,
+and a plain list of accounts took both agents 11 to 33 seconds. The Mac's load was 23 to 40.
+
+| Question | Measured |
+| --- | --- |
+| Is it the number of websites? | No. With 480 invented websites the list needs 0.2 seconds of processor time, the app's screen 0.7 and the phone's first answer 0.1 |
+| How does macOS run the service? | Launchd job type `Background`: priority 4, the lowest. The worker inherits it |
+| Does that explain it? | The same work, at normal and at background priority, under the same load: the phone's answer took 0.18 and 1.15 seconds, with the same processor time |
+| What does the worker do when nothing is asked? | About 10% of one processor. It read and checked the whole list of websites again every second |
+
+Fixed in the source, for the next build:
+
+- **Priority.** The service replaces itself once, under the same process number, as an interactive
+  service, and the worker inherits that. The installed job file stays the same, because every update
+  checks it. A throwaway job with the same kind of launch file went from priority 4 to 37. It kept
+  its process number and one start, and its socket and named service answered. If macOS refuses,
+  the service continues as before.
+- **Reading the list of websites.** The same bytes are now checked only once: 84 milliseconds
+  before, 9 after, with 480 websites. Every caller still gets its own copy, and a changed or
+  damaged file is never answered from memory.
+
+## Namecheap
+
+The owner chose Namecheap for the first real sign-in. Its earlier fixed connection runs without
+JavaScript, cannot enter the code Namecheap emails for a new device, and had stopped on a
+page outside its reviewed addresses. An anonymous look with the website sign-in found the
+username, the password and the button, no bot check and status 200. Nothing was typed.
+
+In the source, for the next build: Namecheap leaves the fixed list, so a new import adds it like any
+other website. On a Mac that has the earlier connection its card offers **Use website sign-in**. After
+the owner confirms, the saved login moves over with one permission, to sign in and confirm it, and the
+earlier entry is erased. If saving fails, nothing changes. No real Namecheap sign-in was tried yet.
+
+An independent review found no way to widen a permission or to reach a password. Its three points are
+fixed and tested: the button appears only when a saved login can move, so a login that a password
+manager keeps current keeps its old buttons. Adding the address by hand never moves a login. After a
+power cut in the middle of the move, the service finishes it by itself and the owner reviews the AI's
+access again. A second check by the same reviewer found nothing left that has to change.
+
 ## Not covered
 
 No real account has completed a sign-in with this engine. A real Gmail code, SMS code and

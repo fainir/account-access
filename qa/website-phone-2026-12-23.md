@@ -35,7 +35,18 @@ The owner approved the signature on December 24. Version 0.8.2 (4) updates the s
 | Signing step with a throwaway key | versions 2, 3 and 4 in a row, 19 tests passed |
 | Independent review of the signing step | three low points, all fixed before the signature |
 
-It is not published and not on any phone yet.
+It is not published.
+
+### On the owner's phone
+
+December 24, Pixel 10 with Android 17 (API 37), over USB:
+
+| Check | Result |
+|---|---|
+| Update from version 3 | installed over it. The file on the phone equals the signed release, and notification access stayed on |
+| Pairing | the owner scanned the Mac's code once. Android asked for the device confirmation, and the app then showed "Sign-in codes for all your websites" |
+| First answer from the Mac | failed: "Your Mac did not answer". The Mac was [too slow while busy](website-signin-2026-12-22.md#too-slow-on-a-busy-mac) |
+| A real text message | not tried yet |
 
 ## Known limits
 
@@ -47,5 +58,5 @@ It is not published and not on any phone yet.
 
 ## Not tested
 
-- Any emulator or physical phone. Only a phone can prove Android 15 device confirmation, that Android shows the full code to the app, sender names, delivery while locked, and that version 3 refuses the new QR.
+- That Android shows the full code to the app, sender names, delivery while locked, and that version 3 refuses the new QR.
 - A real website and a real text message.

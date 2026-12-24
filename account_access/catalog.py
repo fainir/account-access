@@ -206,8 +206,9 @@ def readthedocs():
 
 
 def namecheap():
-    """Bounded password pilot, reviewed against the actual public login form.
+    """The earlier fixed connection. New owners add Namecheap like any other website; see website.EARLIER.
 
+    A bounded password pilot, reviewed against the actual public login form.
     The only operation returns the signed-in username from the login page.
     Email/TOTP/security-key pages are deliberately not inferred from docs or
     treated as successful login. They need their own reviewed provider routes.
@@ -243,7 +244,6 @@ def entries():
         spec.label = label
         spec.operations[operation].description = description
         result[handle] = spec
-    result["personal-namecheap"] = namecheap()
     result[PYPI_ACCOUNT] = pypi()
     result[RTD_ACCOUNT] = readthedocs()
     result[BETTERLOOP_ACCOUNT] = betterloop()

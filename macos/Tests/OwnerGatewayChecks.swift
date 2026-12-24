@@ -225,7 +225,8 @@ enum GatewayChecks {
                 ["stop": true, "consent": true, "account": site]].allSatisfy { websiteRoute("owner/website/phone", $0) == nil }
         result["website_removal_only_reduces_access"] = websiteRoute("owner/website/remove", removal)?.requiresSetup == false
         result["website_setup_requires_owner_authorization"] = [
-            ("owner/website", address), ("owner/website/method", textMethod), ("owner/website/method", mailMethod),
+            ("owner/website", address), ("owner/website", address.merging(["earlier": "personal-namecheap"]) { _, new in new }),
+            ("owner/website/method", textMethod), ("owner/website/method", mailMethod),
             ("owner/website/method", ["account": site, "method": "totp", "consent": true]), ("owner/website/address", extra),
             ("owner/standard-site/remove", ["account": site, "consent": true])
         ].allSatisfy { (route: String, body: [String: Any]) in websiteRoute(route, body)?.requiresSetup == true }
@@ -237,6 +238,7 @@ enum GatewayChecks {
             ("owner/website", address, ["login_url": "https://a@shop.example.org/login"]),
             ("owner/website", address, ["login_url": "https://shop.example.org"]),
             ("owner/website", address, ["consent": 1]), ("owner/website", address, ["agents": ["all"]]),
+            ("owner/website", address, ["earlier": "personal-pypi"]), ("owner/website", address, ["earlier": NSNull()]),
             ("owner/website/method", textMethod, ["template": "Your code is 482913 {code}"]),
             ("owner/website/method", textMethod, ["account": "demo-web"]), ("owner/website/method", textMethod, ["method": "email"]),
             ("owner/website/method", mailMethod, ["sender": "*.example.org"]), ("owner/website/method", mailMethod, ["mailbox": "all"]),

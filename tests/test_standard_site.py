@@ -3,7 +3,7 @@
 import pytest
 from playwright.sync_api import sync_playwright
 
-from account_access import authenticator_import, password_import
+from account_access import authenticator_import, catalog, password_import
 from account_access.browser import Browser
 from account_access.errors import AccessError
 from account_access.models import Configuration
@@ -34,6 +34,10 @@ SMS = {**SITE, "method": "sms", "sender": "Example", "template": "Example sign-i
     "https://auth.lemonsqueezy.com", "https://betterloopai.com", "https://www.namecheap.com",
 ])
 def test_unreviewed_origin_or_existing_connector_is_unchanged(store, website):
+    if "namecheap" in website:  # A new owner adds it like any website. Only an earlier Mac has a connection for it.
+        config = store.config()
+        config.accounts["personal-namecheap"] = catalog.namecheap()
+        store.configure(config)
     before = store.config()
     with pytest.raises(AccessError):
         register(store, {**SITE, "website": website})
