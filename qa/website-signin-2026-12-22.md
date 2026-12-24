@@ -324,6 +324,27 @@ with `"checkpoint":"complete"` and the Mac started again at 19:57:45.
 | Installed build, every public file and signature against the signed release | 140, matched |
 | Support folder and app link identity | same as before the update |
 | Background service | expected program running |
+| Codex and Claude Code | both `READY` at 20:21, after the slow start below |
+| Live Betterloop sign-in | `COMPLETED`, one task followed by both agents |
+| Accounts screen | opens on 140, saved accounts and both AI tools shown |
+| **Remove this website**, on the leftover entry | **refused**, the entry is still there |
+
+**Defect: the installed service refuses the new website actions.** The service program checks
+every request of the app against its own built-in list. The installed copy was signed on
+December 14, before these actions existed, and the updates to 136 through 140 replaced the app
+and the Python runtime but kept that program. On an installed Mac it refuses:
+
+- removing a website,
+- choosing one mailbox for every website,
+- connecting a code method to an imported website, or allowing its new address,
+- adding a website by its address, and
+- an import of 624 or more websites at once: its limit is 65,536 bytes, and 686 need 72,102.
+
+Signing in, reading the list, importing up to 623 websites and forgetting a login still work.
+The tests missed it because they compile the service from the current source. No check compared
+the program inside the signed image with the app. The app also had no words for this refusal.
+Build 141 has to replace the program, and its image check has to refuse a service that does not
+know every action of the app.
 
 The service needed a second start. Other programs kept the Mac at a load above 300, and
 the first start gave up at 20:13:18 in the phase `broker_domain`: it gives macOS 15
