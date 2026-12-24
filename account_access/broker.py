@@ -37,6 +37,7 @@ class Broker:
         self.browser_health = BrowserHealth()
         self._last_job_row = 0
         self._staged_checked = 0
+        self._resting, self._settled, self._looked = set(), None, 0
         self.store = store
         self.oauth = OAuth(store)
         self.codes = Codes(store, self.oauth)
@@ -402,6 +403,7 @@ class Broker:
                 return
             blocked = job.get("blocked")
             if scheduled and blocked and blocked.get("status") == "NEEDS_USER" and self.store.pending(blocked["account"]):
+                self._resting.add(job_id)
                 return
             job["status"] = "RUNNING"
             job.pop("blocked", None)
@@ -445,13 +447,17 @@ class Broker:
             self._staged_checked = time.monotonic()
         self.tick_schedules()
         with self.store.db() as db:
+            settled = tuple(db.execute("SELECT COUNT(*), COUNT(resolved), MAX(resolved) FROM challenges").fetchone())
             # Rotate the bounded batch so paused sign-ins cannot monopolize it.
             jobs = db.execute("""
                 SELECT rowid, id FROM jobs
                 WHERE status IN ('QUEUED','RUNNING','NEEDS_USER','RETRYABLE') AND next_at<=?
-                ORDER BY rowid<=?, rowid LIMIT 20
+                ORDER BY rowid<=?, rowid
             """, (time.time(), self._last_job_row)).fetchall()
-        for row, job_id in jobs:
+        # A stopped task rests until something is settled. Opening each one every second costs power all day.
+        if settled != self._settled or not 0 <= time.monotonic() - self._looked < 60:
+            self._resting, self._settled, self._looked = set(), settled, time.monotonic()
+        for row, job_id in [job for job in jobs if job[1] not in self._resting][:20]:
             self._last_job_row = row
             try:
                 self.advance(job_id, scheduled=True)

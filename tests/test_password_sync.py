@@ -386,14 +386,14 @@ def test_due_bounds_inspection_and_keeps_rotating_over_not_due_records(env, monk
     for key in keys:
         store.put(key, {"next_at": time.time() + 300})
     inspected = []
-    original_get = store.get
+    unseal = store.unseal  # Every way to read a record ends here.
 
-    def tracked_get(key, *args, **kwargs):
+    def tracked(key, blob):
         if key.startswith("password-link:"):
             inspected.append(key)
-        return original_get(key, *args, **kwargs)
+        return unseal(key, blob)
 
-    monkeypatch.setattr(store, "get", tracked_get)
+    monkeypatch.setattr(store, "unseal", tracked)
     due(store)
     assert inspected == keys[:20]
     due(store)

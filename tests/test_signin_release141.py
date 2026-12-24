@@ -1,4 +1,4 @@
-"""Builds 141 and 142 replace the background service together with the app. Nothing is signed here."""
+"""Builds 141 to 143 replace the background service together with the app. Nothing is signed here."""
 
 from types import SimpleNamespace
 
@@ -7,7 +7,7 @@ import pytest
 from scripts import build_signin_update_image as publisher
 
 
-@pytest.fixture(params=[141, 142])
+@pytest.fixture(params=[141, 142, 143])
 def build(request):
     return request.param
 
@@ -16,7 +16,7 @@ def test_the_new_service_needs_the_qualified_earlier_runtime(tmp_path, monkeypat
     monkeypatch.setattr(publisher, "ROOT", tmp_path)
     donor, baseline = publisher.dependency_image(build, False)
     assert donor == tmp_path / f"dist/agent-signin-release{build - 1}/publisher/target-image"
-    assert baseline == {141: publisher.RELEASE140, 142: publisher.RELEASE141}[build]
+    assert baseline == {141: publisher.RELEASE140, 142: publisher.RELEASE141, 143: publisher.RELEASE142}[build]
     with pytest.raises(ValueError, match="unexpected_runtime_baseline"):
         publisher.dependency_image(build, True)
 
@@ -55,7 +55,7 @@ def test_no_signature_by_typing_text(monkeypatch, build):
 
 
 def test_the_packaged_checks_include_one_phone_for_every_website(tmp_path, monkeypatch, build):
-    count = {141: 575, 142: 582}
+    count = {141: 575, 142: 582, 143: 638}
 
     def fixture(command, **kwargs):
         assert all(name in command[4] for name in ("test_website_login.py", "test_website_rules.py", "test_website_phone.py"))

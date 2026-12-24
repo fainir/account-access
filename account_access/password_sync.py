@@ -299,17 +299,21 @@ def due(store):
     if not isinstance(cursor, str) or (cursor and not cursor.startswith("password-link:")):
         cursor = ""
     with store.db() as db:
-        query = """SELECT id FROM records WHERE id LIKE 'password-link:%' AND id>?
+        query = """SELECT id,value FROM records WHERE id LIKE 'password-link:%' AND id>?
                    ORDER BY id LIMIT 20"""
-        keys = [r[0] for r in db.execute(query, (cursor,))]
-        if not keys and cursor:
-            keys = [r[0] for r in db.execute(query, ("",))]
+        rows = db.execute(query, (cursor,)).fetchall()
+        if not rows and cursor:
+            rows = db.execute(query, ("",)).fetchall()
     count = 0
-    for key in keys:
-        store.put("password-sync-cursor", key)
-        link = store.get(key)
-        if not link or link["next_at"] > time.time():
+    for key, value in rows:
+        try:
+            link = store.unseal(key, value)
+        except AccessError:
+            store.put("password-sync-cursor", key)
+            raise
+        if not link or link["next_at"] > time.time():  # A removed link leaves an empty record.
             continue
+        store.put("password-sync-cursor", key)
         try:
             with store.lock("account:" + key.split(":", 1)[1], timeout=0):
                 refresh(store, key.split(":", 1)[1])
@@ -317,7 +321,11 @@ def due(store):
             pass
         count += 1
         if count == 2:
-            break
+            return
+    # Nothing is written while every link fits in one look.
+    following = rows[-1][0] if len(rows) == 20 else ""
+    if following != cursor:
+        store.put("password-sync-cursor", following)
 
 
 def view(store):

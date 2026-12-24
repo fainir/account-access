@@ -607,3 +607,25 @@ page offered, and never its text.
 
 No real account has completed a sign-in with this engine. A real Gmail code, SMS code and
 authenticator sign-in, an expired real session and a clean second Mac remain open.
+
+## Less work while nothing happens
+
+On December 24 the installed 142 worker used about 14% of one processor over ten mostly idle minutes on a
+busy Mac. An earlier note put it at about 2%. That reading had no stopped sign-ins, so it missed the cause:
+every task that waits for the owner was locked, opened and decrypted each second, and each linked password
+was written back each second.
+
+A stopped task now rests until any stop is settled, and is looked at again at least once a minute. Linked
+passwords are read in one look and nothing is written while none is due.
+
+| One pass each second, 485 invented websites, processor time | Before | Now |
+| --- | --- | --- |
+| Nothing waiting | 21 ms | 14 ms |
+| 20 stopped tasks | 209 ms | 23 ms |
+| 20 stopped tasks and 20 linked passwords | 307 ms | 14 ms |
+
+The tests show that the right task continues on the next pass after its stop is settled, also from another
+connection, that a new task is not held up by 45 stopped ones, and that a due password link past the first
+forty gets its turn. Removed links were first read wrongly. The existing password tests caught that before
+the change was used. An independent reviewer approved the final version. The installed worker is measured
+again after the next Mac update.

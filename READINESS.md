@@ -133,6 +133,7 @@ Statuses: todo | building (who) | verified | owner | waiting | cut (reason)
 | D103 | Accept the emailed or texted code when the login page has its own name, such as cloud.example.com | Verification, website sign-in | building (Claude) | Found while choosing the next real website: build 142 looks only for codes from the exact page name. [Fixed in the source](qa/website-signin-2026-12-22.md#codes-for-a-login-page-with-its-own-name) for names that websites keep for themselves. Next: deliver it with D102. Serves F3/F4/F12. | |
 | D104 | Use a connected code when the website first asks for a passkey, security key or phone approval | website sign-in, both agents | building (Claude) | Found with [GitHub](qa/website-signin-2026-12-22.md#github-asks-for-something-else-first): the password step passed, the second step was not recognised. Fixed in the source with tests; not on the Mac yet |
 | D105 | Keep the page details of every stopped website, also GitHub | Accounts, website details | building (Claude) | Build 142 skipped them for `github.com`. Fixed in the source with a test; not on the Mac yet |
+| D106 | Keep the background service quiet while nothing happens | Mac background service | building (Claude) | Installed 142 used about 14% of one processor while mostly idle. [Stopped tasks and linked passwords](qa/website-signin-2026-12-22.md#less-work-while-nothing-happens) were opened every second. Fixed in the source with tests; measure again on the next Mac update |
 
 ## Gates
 
@@ -240,7 +241,7 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 The Mac runs [build 142](qa/website-signin-2026-12-22.md#installed-142). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-142`, next to `release-138` below. No reinstall or repeat approval.
 
-1. D102 to D105: put the fixes in the next Mac update (143).
+1. D102 to D106: put the fixes in the next Mac update (143).
 2. D91: after that update, one GitHub sign-in. The owner approved GitHub and its one try on build 142 is used, so the owner first presses **Check this sign-in now** for it. Do not repeat a submission or try other accounts one after another.
 3. F10: the [142 package for new Macs](qa/first-install-142.md) passed in an empty folder. Do not sign it. Build the package again with the next Mac update, so the owner signs once.
 
