@@ -1,4 +1,4 @@
-"""Review a pinned first installer for build 136, 137, 138 or 142 without installing it.
+"""Review a pinned first installer for build 136, 137, 138, 142 or 144 without installing it.
 
 The default check is offline. Only --sign-and-submit opens publisher review.
 Use macos.notarize status/check/finalize on fresh-notary-<build> for a prepared
@@ -32,6 +32,8 @@ STAGE138 = publisher.ROOT / 'dist/agent-signin-release138'
 EXPECTED138 = '5969d8017d66180462fad81f69e4b6e1302d5ad88f4784b02ffbb1386df18ca6'
 STAGE142 = publisher.ROOT / 'dist/agent-signin-release142'
 EXPECTED142 = '6fd9f215c4ceafc2ce13f0feb4c80e375a758b4393b7551cb25f313a710ad217'
+STAGE144 = publisher.ROOT / 'dist/agent-signin-release144'
+EXPECTED144 = '13e008d005c05802a8bbf62ffb708aaba1adce4ffcd7f55978302f405ab17eb6'
 
 
 class FirstInstaller(NamedTuple):
@@ -43,12 +45,13 @@ class FirstInstaller(NamedTuple):
 
 
 def candidate(build):
-    require(type(build) is int and build in (136, 137, 138, 142), 'unknown_first_installer')
+    require(type(build) is int and build in (136, 137, 138, 142, 144), 'unknown_first_installer')
     if build == 136:
         return FirstInstaller(STAGE, STAGE / UNSIGNED, EXPECTED, STAGE / WORK, expanded)
     stage, digest, image = {137: (STAGE137, EXPECTED137, installer.RELEASE137.after),
                             138: (STAGE138, EXPECTED138, installer.RELEASE138.after),
-                            142: (STAGE142, EXPECTED142, installer.RELEASE142.after)}[build]
+                            142: (STAGE142, EXPECTED142, installer.RELEASE142.after),
+                            144: (STAGE144, EXPECTED144, installer.RELEASE144.after)}[build]
     return FirstInstaller(stage, stage / f'fresh-check-{build}/Account-Access-arm64-unsigned.pkg',
                           digest, stage / f'fresh-notary-{build}',
                           partial(expanded, stage=stage, image=image))
@@ -119,7 +122,7 @@ def sign_and_submit(source, *, build=136):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument('--build', type=int, choices=(136, 137, 138, 142), default=136)
+    parser.add_argument('--build', type=int, choices=(136, 137, 138, 142, 144), default=136)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--sign-and-submit', action='store_true')
     mode.add_argument('--verify-signed', action='store_true')

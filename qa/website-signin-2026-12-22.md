@@ -774,3 +774,19 @@ SHA-256 `bd001b498fd35302813e870be0f2ed5a394a6b92ea834f59e74146a7089f670b`, is s
 Gatekeeper and its expanded files passed the native update probe. Two builds of the agent helper were
 identical. The installed build 143 matched its signed release right before the update. The after-restart
 command with its values is in `release-144/baseline-143.txt`, next to the package.
+
+## Installed 144
+
+The owner installed the update on December 24 at 23:09 and restarted the Mac at 23:20.
+
+| Check on the installed Mac | Result |
+|---|---|
+| Installer | its own script ended at 23:11 with `UPDATED_GUI_UNVERIFIED`, checkpoint complete; one run |
+| Files | every file and signature matches the signed 144 release, the expected broker runs, a new boot session |
+| After the restart | the worker started by itself and both agents were ready within 4 minutes |
+| Agent helper | replaced with the 144 one; its command files are verified for Codex and Claude Code |
+| Setup screen (D107) | the mailbox and the phone both say "On for all your websites"; it no longer offers to connect a phone |
+| Accounts | 485 connections; the waiting sign-ins kept their tasks and reasons |
+| Work while idle | 1.17 s of processor time in 40 s, about 3% of one processor, as in build 143 |
+
+The owner's check (D108) and the account menu as proof (D110) still need one real sign-in each on this build.
