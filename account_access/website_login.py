@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 from .errors import AccessError
 from .models import origin
 from .website_form import LOADING, SIGN_IN, Form, find
-from .website_network import NO, WebsiteNetwork, public
+from .website_network import NO, UNANSWERED, WebsiteNetwork, public
 
 LOAD_SECONDS = 15
 RESULT_SECONDS = 20
@@ -30,6 +30,7 @@ LAUNCH = ["--disable-shared-workers", "--force-webrtc-ip-handling-policy=disable
 STOPS = frozenset({"captcha", "passkey", "device", "recovery"})
 OTHER_WAYS = frozenset({"passkey", "device", "choice"})  # Pages that can offer a code instead.
 METHODS = ("totp", "sms", "email")  # An authenticator code needs no message, so it comes first.
+CODES = frozenset({*METHODS, "method"})  # Stops that a website reaches only after it accepted the password.
 SMS_KINDS = frozenset({"phone_relay"})
 MAIL_KINDS = frozenset({"gmail", "imap"})
 
@@ -122,7 +123,8 @@ class WebsiteLogin:
         try:
             anonymous, waited, settled = self.visit(network, page, address)
             self.gate(network, anonymous)
-            self.said_no |= anonymous.error or anonymous.refuses or network.checking or network.status in NO
+            self.said_no |= (anonymous.error or anonymous.refuses or network.checks > 0 or network.checking
+                             or network.status in NO)
             if not anonymous.asks and (anonymous.link is None or anonymous.member) or (network.status or 0) >= 500:
                 return None
             asked_at, files = plain(page.url), network.files
@@ -136,7 +138,8 @@ class WebsiteLogin:
             form, _, finished = self.visit(network, page, address, settle=settle,
                                            seconds=LOAD_SECONDS + (settle if settled else 0))
             self.gate(network, form)
-            self.said_no |= form.error or form.refuses or network.checks > 0 or network.checking or network.status in NO
+            self.said_no |= (form.error or form.refuses or form.waits or network.checks > 0 or network.checking
+                             or network.status in NO)
             if (not finished or form.kind != "none" or form.asks or form.link is not None or network.checking
                     or (network.status or 0) >= 400 or origin(page.url) not in self.approved):
                 return None
@@ -144,6 +147,7 @@ class WebsiteLogin:
             if not form.member and (not anonymous.asks or plain(page.url) == asked_at):
                 form = self.opened(page, form)
                 if not form.member:
+                    self.said_no = True  # An answer in words nobody here knows. A repeat would only end the same way.
                     return None
             # A page without its scripts can be empty at any address.
             if not form.member and form.size < (200 if network.missing else 10):
@@ -297,7 +301,11 @@ class WebsiteLogin:
         self.store.put(IN_DOUBT + self.account, {"started": time.time(), "tries": tries, "repeated": self.repeat})
 
     def may_refuse(self):
-        """Whether the website may have said no. Words alone cannot tell, so anything not known to be harmless counts."""
+        """Whether the website may have refused this password.
+
+        It has not when it never answered, or when it already let this session past the password. Words alone cannot
+        tell, so every other page counts as a possible no.
+        """
         network = self.network
         if self.said_no or network.checks > self.checks or network.refusals > self.refusals:
             return True
@@ -309,20 +317,19 @@ class WebsiteLogin:
                 if form is not LOADING:
                     break
                 self.page.wait_for_timeout(200)
+            if not replied and (network.status in UNANSWERED or self.page.url.startswith("chrome-error:")):
+                return False  # This page is not the website's own.
         except PlaywrightError:
-            pass  # The page is gone.
+            form = LOADING  # The page is gone.
         if form is LOADING:
             return replied  # It cannot be read, so only silence is known to be harmless.
-        if form.error or form.captcha:
+        if form.error or form.captcha or form.refuses:
             return True
         if form.kind == "code":
-            return bool(self.completed)  # It accepted the password, and no code was sent yet.
-        if form.refuses:
-            return True
+            return bool(self.completed)  # It waits for the first code.
         if form.kind in SIGN_IN:
-            return replied  # The same page, and the website never answered.
-        # It let this session in, or its server failed. Any other page can say no in words nobody here knows.
-        return form.kind != "none" or not form.member and (network.status or 0) < 500
+            return replied
+        return form.kind != "none" or form.waits or not form.member
 
     def blame(self, reason, kind):
         """Name a saved value only when the website itself, and not a check for humans, can have answered it."""
@@ -628,6 +635,9 @@ class WebsiteLogin:
         except AccessError as error:
             if self.typed and error.status == "RETRYABLE" and error.reason != UNCLEAR:
                 self.unclear()
+            doubt = self.store.get(IN_DOUBT + self.account)
+            if doubt and self.typed and error.status == "NEEDS_USER" and error.kind in CODES:
+                self.store.put(IN_DOUBT + self.account, {**doubt, "accepted": True})
             if error.status == "NEEDS_USER" and not self.page.is_closed():
                 self.details = self.look()
             raise
@@ -658,13 +668,16 @@ class WebsiteLogin:
         doubt = self.store.get(IN_DOUBT + self.account)
         if not doubt:
             return
+        self.tries, self.repeat = doubt.get("tries", 1), doubt.get("repeated", False)
+        if doubt.get("accepted"):
+            return  # The website asked for a code, so the password is right. The used repeat stays used.
         with self.store.db() as db:
-            # The service can end some stops itself, such as one for a phone that is now connected.
+            # The service can end some stops itself, such as one for a mailbox that works again.
             ended = db.execute("SELECT 1 FROM challenges WHERE account=? AND created>=? AND resolved IS NOT NULL LIMIT 1",
                                (self.account, doubt["started"])).fetchone()
-        self.tries, self.repeat = doubt.get("tries", 1), not ended
-        if doubt.get("repeated") or self.repeat and self.tries > 1:
+        if self.repeat or not ended and self.tries > 1:
             stop("website_sign_in_unconfirmed")
+        self.repeat = not ended
 
     def password(self, form, credential, *, named):
         if form.username is None and not named:

@@ -141,7 +141,7 @@ case ["--app-145"]:
 
     This build connects Google Authenticator once for all your imported websites. It reads the export with this Mac's camera, so the app now has the camera permission. macOS asks you before the first use, and no picture is saved.
 
-    When a sign-in ends unclearly, the service can now try the saved password once more by itself. It does so only when the website is known not to have refused, and never a third time. The checks used test websites and temporary accounts.
+    When a sign-in ends unclearly, the service can now try the saved password once more by itself. It does so only when the website never answered or had already accepted the password, and only once. The checks used test websites and temporary accounts.
 
     Signing costs $0. This step leaves your installed app and accounts unchanged. It does not submit an installer to Apple or publish anything.
     """

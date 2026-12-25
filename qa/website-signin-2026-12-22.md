@@ -845,24 +845,29 @@ owner's authenticator. Both need build 145.
 On December 25 the owner allowed one automatic repeat, so that an unclear answer needs no click for one website.
 The request itself waits a minute and signs in once more. The second unclear end waits for the owner.
 
+A repeat can only do harm when the website refused the password. So it needs a sign that the website did not:
+
 | What happened to the first try | Second try by itself |
 |---|---|
-| The website never answered the login, or its server failed (5xx) | one |
-| The page offers to sign out, but the check after it could not confirm the session | one |
+| The website never answered the login: the connection dropped, a gateway said so (502, 504), or the same form is still there | one |
+| The page offers to sign out, and the check after it found the sign-in form again or did not finish loading | one |
 | The website asked for a code, and the code could not be fetched | one |
-| The page hung or the service ended before any answer was seen | one |
-| Any other page, also one with words that nobody here knows | none |
+| The service ended before it saved how the try ended | one |
+| Any other page or answer, also in words that nobody here knows, and other server errors | none |
 | Words such as locked, wrong or "we emailed you", a status that says no, or a check for humans | none |
 | An unclear stop from an earlier version, which cannot say why it stopped | none |
 
-The service types a password at most twice in a row for an unclear sign-in. Only a confirmed sign-in or a step of the
-owner starts again: a new login, an approved address, a connected method or **Check this sign-in now**. A phone or
-mailbox that connects by itself does not.
+The repeat comes back only with a confirmed sign-in or a step of the owner: a new login, an approved address, a method
+the owner connects for this website, or **Check this sign-in now**. A code page proves that the password is right.
+So a request may still finish after its code method connects, without another repeat.
 
-An independent review of the first version confirmed three faults, all fixed with tests: a third password after a phone
-connected by itself, a second one after a refusal the page rules did not know, and a repeat of earlier stops without a
-known reason. The first version listed what looks like a no. This one lists what is known to be harmless.
-If the service ends after a refusal and before it is saved, one repeat still follows.
+Two rounds of independent review tried to break this. The first found a third password after a phone connected by
+itself, a second one after a refusal the page rules did not know, and a repeat of earlier stops without a known reason.
+The first version listed what looks like a no. The second lists what is known to be harmless. The second round found
+that an answer was missed when its page hung at once, that some server errors can say no, and that a method connected
+later needed one more click. All are fixed with tests. Known and accepted: if the service ends after a refusal and before
+it is saved, one repeat still follows. A page that says "locked" in another language and also offers to sign out gets
+one repeat, because it already accepted the password.
 
 ## Build 145
 

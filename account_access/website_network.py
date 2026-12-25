@@ -26,6 +26,7 @@ from .website_gate import Gate
 POLL_SECONDS = 4
 READS = frozenset({"GET", "HEAD", "OPTIONS"})
 NO = frozenset({401, 403, 423, 429})  # A page with this status says no, or not now.
+UNANSWERED = frozenset({502, 504, *range(520, 525)})  # A gateway says that the website itself did not answer.
 FILES = frozenset({"script", "stylesheet"})
 KINDS = frozenset({"document", "script", "stylesheet", "xhr", "fetch"})
 MAX_FILES, MAX_FILE_BYTES = 400, 48_000_000
@@ -132,7 +133,7 @@ class WebsiteNetwork:
         self.checking = False       # A documented automatic check that replaces its own page.
         self.checks = 0             # Times the same check answered a background request instead of the website.
         self.answered = 0           # Data the page sent that the website itself answered.
-        self.replies = 0            # Those answers, and answers to a password or code, unless the server failed.
+        self.replies = 0            # Answers to sent data that may have judged it. Counted before the page sees them.
         self.refusals = 0           # Answers and pages whose HTTP status says no, or that check for humans.
         self.gate = Gate(self.allows, test_mode=test_mode)
         try:
@@ -278,6 +279,10 @@ class WebsiteNetwork:
         """Playwright reports only the first address. Check each redirect as well."""
         request, status = event["request"], event.get("responseStatusCode")
         try:
+            if status and status not in UNANSWERED and request["method"] not in READS and (
+                    origin(request["url"]) in self.approved and not urlsplit(request["url"]).path.startswith("/cdn-cgi/")
+                    or self.carries(request.get("postData"))):
+                self.replies += 1
             if status in {301, 302, 303, 307, 308}:
                 places = [item["value"] for item in event.get("responseHeaders", [])
                           if item["name"].lower() == "location"]
@@ -313,7 +318,6 @@ class WebsiteNetwork:
                 own = (request.method not in READS and origin(request.url) in self.approved
                        and not urlsplit(request.url).path.startswith("/cdn-cgi/"))
                 self.answered += own
-                self.replies += (own or carries) and response.status < 500
                 self.refusals += own and 400 <= response.status < 500 or main and (response.status in NO or human or bool(check))
             if main and response.status not in {301, 302, 303, 307, 308}:
                 self.status = response.status

@@ -3,6 +3,7 @@
 import json
 import threading
 import time
+from types import SimpleNamespace
 
 import httpx2 as httpx
 import pytest
@@ -15,7 +16,7 @@ from account_access.models import Configuration, TaskRequest
 from account_access.owner import make_owner_server
 from account_access.storage import Store, load_key
 from test_authenticator_import import uri
-from websites import USER, website
+from websites import USER, form, website
 
 
 @pytest.fixture
@@ -290,19 +291,22 @@ def test_many_requests_share_the_one_repeat(broker, monkeypatch):
         assert (job["status"], job["reason"]) == ("NEEDS_USER", "website_sign_in_unconfirmed") and site.logins == 4, job
 
 
-@pytest.mark.parametrize("unclear_first", [False, True])
-def test_a_phone_that_connects_by_itself_allows_no_third_password(broker, monkeypatch, unclear_first):
+@pytest.mark.parametrize("unclear_first,lost,logins,status", [
+    (False, 9, 2, "NEEDS_USER"),  # A code, then an unclear end. The second password has no repeat of its own.
+    (True, 9, 3, "NEEDS_USER"),   # The repeat reached the code, so the password is right. Nothing more is repeated.
+    (True, 1, 3, "COMPLETED")])   # The same, and the code finishes it without a click.
+def test_a_code_after_the_password_finishes_but_adds_no_second_repeat(broker, monkeypatch, unclear_first, lost, logins, status):
     with website(method=None if unclear_first else "sms") as site:
         account = add(broker, site)
-        lose(monkeypatch, 9)
+        lose(monkeypatch, lost)
         with_phone(broker, account, site, monkeypatch)
         task = ask(broker, account)
         later(broker, account)
         assert site.logins == 1 and broker.task("test", task)["status"] == "RETRYABLE"
         site.method = "sms"
-        for _ in range(4):
+        for _ in range(5):
             later(broker, account)
-        assert site.logins == 2 and broker.task("test", task)["status"] == "NEEDS_USER", broker.task("test", task)
+        assert (site.logins, broker.task("test", task)["status"]) == (logins, status), broker.task("test", task)
 
 
 MEMBER = '<h1>Your workspace</h1><p>Everything your team needs.</p><a href="/logout">Sign out</a>'
@@ -313,8 +317,11 @@ def late(page):
 
 
 @pytest.mark.parametrize("after,visit,tries", [
-    ({"page": MEMBER}, None, 2),  # It let this session in, and only the check after it is unclear.
-    ({"page": MEMBER, "status": 503}, None, 2),
+    ({"page": MEMBER}, {"page": form()}, 2),  # It let this session in, and only the check after it is unclear.
+    ({"page": MEMBER, "status": 503}, {"page": form()}, 2),
+    ({"page": MEMBER}, {"page": "<h1>Cuenta bloqueada</h1>"}, 1),
+    ({"page": "<h1>Usuario o clave no v&aacute;lidos</h1>", "status": 500}, None, 1),
+    ({"page": "<h1>Bad gateway</h1>", "status": 502}, None, 1),  # The login itself was answered.
     ({"page": MEMBER}, {"page": "<h1>Your account has been locked</h1>"}, 1),
     ({"page": MEMBER}, {"page": "<h1>Bienvenido</h1>", "status": 429}, 1),
     ({"page": MEMBER + "<p>We emailed you a link to finish signing in.</p>"}, None, 1),
@@ -326,7 +333,7 @@ def late(page):
     ({"page": "<h1>Cuenta bloqueada</h1><p>Llame a su banco.</p>"}, None, 1),  # No in words that nobody here knows.
     ({"page": "<my-page></my-page><script>document.querySelector('my-page').attachShadow({mode: 'open'}).innerHTML "
               "= '<h1>Your account has been locked</h1>'</script>"}, None, 1),
-], ids=["member", "failed", "visit-locked", "visit-limited", "mailed", "checked", "guarded", "device", "human", "spanish", "shadow"])
+], ids=["member", "failed", "visit-spanish", "error-spanish", "gateway", "visit-locked", "visit-limited", "mailed", "checked", "guarded", "device", "human", "spanish", "shadow"])
 def test_a_page_after_the_password_that_may_say_no_gets_no_second_one(broker, after, visit, tries):
     def page(request, path, body):
         known = request.cookie("step")
@@ -349,6 +356,68 @@ def test_a_page_after_the_password_that_may_say_no_gets_no_second_one(broker, af
         for _ in range(3):
             later(broker, account)
         assert site.logins == tries and broker.task("test", task)["status"] == "NEEDS_USER", broker.task("test", task)
+
+
+@pytest.mark.parametrize("answer,tries", [("dropped", 2), ("gateway", 2), ("hangs", 1)])
+def test_a_login_without_an_answer_is_repeated_and_a_missed_answer_is_not(broker, monkeypatch, answer, tries):
+    monkeypatch.setattr(website_login, "LIMIT_SECONDS", 12)
+
+    def login(request, path, body):
+        if request.command != "POST" or path != "/users/sign_in":
+            return False
+        site.logins += 1
+        if answer == "gateway":
+            request.reply("<h1>502 Bad gateway</h1><p>Please try again in a few minutes.</p>", 502)
+        elif answer == "hangs":  # The website answered, and its page stopped before anyone could read it.
+            request.reply("<h1>Your account has been locked</h1><script>for (;;);</script>")
+        request.close_connection = True
+        return True
+    with website() as site:
+        site.answer = login
+        account = add(broker, site)
+        if tries == 1:
+            stopped(broker, account, "website_sign_in_unconfirmed")
+        else:
+            repeated_once(broker, account)
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == tries
+
+
+CLEAR = {"kind": "none", "member": True}
+
+
+@pytest.mark.parametrize("page,network,login,refuses", [
+    (CLEAR, {"replies": 1}, {}, False),
+    (CLEAR, {}, {"said_no": True}, True),
+    (CLEAR, {"checks": 1}, {}, True),
+    (CLEAR, {"refusals": 1}, {}, True),
+    ({**CLEAR, "error": True}, {}, {}, True),
+    ({**CLEAR, "captcha": True}, {}, {}, True),
+    ({**CLEAR, "refuses": True}, {}, {}, True),
+    ({**CLEAR, "waits": True}, {}, {}, True),
+    ({"kind": "none"}, {}, {}, True),
+    ({"kind": "device", "member": True}, {}, {}, True),
+    ({"kind": "code", "waits": True}, {"replies": 1}, {}, False),  # "We sent you a code" is what such a page says.
+    ({"kind": "code", "refuses": True}, {"replies": 1}, {}, True),
+    ({"kind": "code"}, {"replies": 1}, {"completed": ["sms"]}, True),
+    ({"kind": "password"}, {}, {}, False),
+    ({"kind": "password"}, {"replies": 1}, {}, True),
+    (None, {}, {}, False),
+    (None, {"replies": 1}, {}, True),
+    ({"kind": "none", "refuses": True}, {"status": 502}, {}, False),
+    ({"kind": "none"}, {"status": 502, "replies": 1}, {}, True),
+    ({"kind": "none"}, {"status": 500}, {}, True),
+    ({"kind": "none", "url": "chrome-error://chromewebdata/"}, {}, {}, False),
+    ({"kind": "none", "url": "chrome-error://chromewebdata/"}, {"replies": 1}, {}, True),
+])
+def test_only_a_page_known_to_be_harmless_allows_a_repeat(monkeypatch, page, network, login, refuses):
+    attempt = object.__new__(website_login.WebsiteLogin)
+    values = dict(page or {})
+    attempt.page = SimpleNamespace(url=values.pop("url", "https://example.com/"), wait_for_timeout=lambda _: None)
+    attempt.network = SimpleNamespace(**{"checks": 0, "refusals": 0, "replies": 0, "status": 200, **network})
+    for name, value in {"said_no": False, "checks": 0, "refusals": 0, "replies": 0, "completed": [], **login}.items():
+        setattr(attempt, name, value)
+    monkeypatch.setattr(website_login, "find", lambda _: website_login.LOADING if page is None else website_login.Form(**values))
+    assert attempt.may_refuse() is refuses
 
 
 def test_a_code_that_could_not_be_fetched_is_no_refusal(broker, monkeypatch):
@@ -382,8 +451,8 @@ def test_an_unclear_stop_from_an_earlier_version_waits_for_its_owner(broker):
         assert job["status"] == "CONNECTED" and site.logins == 1
 
 
-@pytest.mark.parametrize("status,tries", [(200, 1), (400, 1), (401, 1), (403, 1), (422, 1), (429, 1), (500, 2), (503, 2)])
-def test_only_silence_or_a_failed_server_gets_a_second_password(broker, monkeypatch, status, tries):
+@pytest.mark.parametrize("status,tries", [(200, 1), (400, 1), (401, 1), (403, 1), (422, 1), (429, 1), (500, 1), (503, 1), (502, 2), (504, 2)])
+def test_only_a_website_that_did_not_answer_gets_a_second_password(broker, monkeypatch, status, tries):
     """The page shows nothing and changed the password first, so only the status tells."""
     monkeypatch.setattr(website_login, "RESULT_SECONDS", 6)
     with website("silent-" + str(status)) as site:

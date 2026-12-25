@@ -194,13 +194,14 @@ FIND = r"""() => {
             || /(^|[-_ ])(error|alert|danger|invalid)/.test(attribute(element, 'class')))
         && /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|try again|locked|too many|expired|שגוי|לא נכונ|נסה שוב/.test(words(element.innerText || ''))));
 
-    // Words that a website uses when it says no, locks a login or waits for its owner. A page that only mentions
-    // them reads the same way. Then nothing is tried again without the owner.
-    const refuses = /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|failure|unsuccessful|exceeded|frozen|denied|not allowed|try again|too many|expired|unusual|suspicious|(?<!un)lock(ed|out)|block(ed)?\b|suspend|disabled|deactivated|restricted|attention|not (find|found)|(confirm|verify|check) your (e-?mail|inbox|identity|account)|(sent|emailed|texted) (you|an? )|approve|שגוי|לא נכונ|אינ[םוה] נכונ|נכשל|נסה שוב|נסו שוב|נעול|ננעל|חסו[םמ]|נחס[םמ]|הושעה|יותר מדי|שלחנו|אמת את|אשר את/.test(page);
+    // Words that a website uses when it says no or locks a login, and when it waits for its owner. A page that only
+    // mentions them reads the same way. Then nothing is tried again without the owner.
+    const refuses = /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|failure|unsuccessful|exceeded|frozen|denied|not allowed|try again|too many|expired|unusual|suspicious|(?<!un)lock(ed|out)|block(ed)?\b|suspend|disabled|deactivated|restricted|not (find|found)|שגוי|לא נכונ|אינ[םוה] נכונ|נכשל|נסה שוב|נסו שוב|נעול|ננעל|חסו[םמ]|נחס[םמ]|הושעה|יותר מדי/.test(page);
+    const waits = /attention|(confirm|verify|check) your (e-?mail|inbox|identity|account)|(sent|emailed|texted) (you|an? )|approve|שלחנו|אמת את|אשר את/.test(page);
 
     const result = {kind: 'none', username: null, password: null, code: [], submit: null, link: null,
                     methods: [], error: alerts, captcha, signature: '', asks: false, member: false, menu: null, size: page.length,
-                    offers: {}, sends: {}, more: null, place: '', promises: false, refuses};
+                    offers: {}, sends: {}, more: null, place: '', promises: false, refuses, waits};
     // Generated ids can change whenever a page redraws, so they are left out.
     const signature = field => [result.kind, field.type, field.name || attribute(field, 'autocomplete'), ...result.methods].join(':');
     const finish = field => {
@@ -311,7 +312,8 @@ class Form(NamedTuple):
     more: object = None   # The control that shows those other ways.
     place: str = ""       # Tells one page with such controls from the next.
     promises: bool = False  # The page says that it will send a code, not that it did.
-    refuses: bool = False   # The page has words that can mean no, or that it waits for its owner.
+    refuses: bool = False   # The page has words that can mean no.
+    waits: bool = False     # The page has words that can mean that it waits for its owner.
 
 
 LOADING = Form("loading")
@@ -325,7 +327,7 @@ def find(page):
             facts = found.evaluate("value => ({kind: value.kind, codes: value.code.length, methods: value.methods, "
                                    "error: value.error, captcha: value.captcha, signature: value.signature, "
                                    "asks: value.asks, member: value.member, size: value.size, "
-                                   "offers: Object.keys(value.offers), sends: Object.keys(value.sends), place: value.place, promises: value.promises, refuses: value.refuses})")
+                                   "offers: Object.keys(value.offers), sends: Object.keys(value.sends), place: value.place, promises: value.promises, refuses: value.refuses, waits: value.waits})")
 
             def element(name):
                 return found.get_property(name).as_element()
@@ -339,7 +341,7 @@ def find(page):
                         tuple(codes.get_property(str(index)).as_element() for index in range(facts["codes"])),
                         element("submit"), element("link"), tuple(facts["methods"]),
                         facts["error"], facts["captcha"], facts["signature"], facts["asks"], facts["member"], element("menu"), facts["size"],
-                        elements("offers"), elements("sends"), element("more"), facts["place"], facts["promises"], facts["refuses"])
+                        elements("offers"), elements("sends"), element("more"), facts["place"], facts["promises"], facts["refuses"], facts["waits"])
         finally:
             found.dispose()
     except PlaywrightError:
