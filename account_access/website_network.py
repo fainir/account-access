@@ -128,6 +128,7 @@ class WebsiteNetwork:
         self.asked = 0              # Every request that left.
         self.started = 0            # Requests that left with a password or code.
         self.sent = 0               # Those that the website answered.
+        self.judged = {}            # The same requests with their last status: None while open, 0 without the website's own answer.
         self.status = None          # HTTP status of the current top-level page.
         self.verification = False   # The website's documented bot-check response.
         self.checking = False       # A documented automatic check that replaces its own page.
@@ -164,7 +165,7 @@ class WebsiteNetwork:
         self.context.on("page", lambda other: other.close() if other is not page else None)
         page.on("response", self.response)
         page.on("requestfinished", self.loaded)
-        page.on("requestfailed", self.finished)
+        page.on("requestfailed", self.failed)
         try:
             session = self.session = self.context.new_cdp_session(page)
             session.on("Fetch.requestPaused", self.redirect)
@@ -256,6 +257,8 @@ class WebsiteNetwork:
                 return
             self.asked += 1
             self.started += self.carries(body)
+            if self.carries(body):
+                self.judged[request] = None
             self.changed = time.monotonic()
             self.pending[request] = (self.changed, request.method in READS and request.resource_type in {"xhr", "fetch"})
             if self.authorization is not None and self.carries(body):
@@ -315,7 +318,10 @@ class WebsiteNetwork:
             human = response.headers.get("cf-mitigated") == "challenge" or check == "captcha"
             main = request.is_navigation_request() and response.frame == self.page.main_frame
             carries = bool(self.secrets) and request.method not in READS and self.carries(self.body(request))
-            if not main and (human or check == "challenge") and origin(request.url) in self.approved:
+            checked = not main and (human or check == "challenge") and origin(request.url) in self.approved
+            if response.status not in {301, 302, 303, 307, 308}:
+                self.judge(request, 0 if checked else response.status)
+            if checked:
                 self.checks += 1
             else:
                 self.sent += carries
@@ -346,6 +352,16 @@ class WebsiteNetwork:
                 self.files[request.url] = response.status, headers, content
         except (PlaywrightError, ValueError):
             pass  # The page moved on. A sealed page simply does without this file.
+
+    def judge(self, request, status):
+        while request.redirected_from:
+            request = request.redirected_from
+        if request in self.judged:
+            self.judged[request] = self.judged[request] or status
+
+    def failed(self, request):
+        self.judge(request, 0)
+        self.finished(request)
 
     def finished(self, request):
         if self.pending.pop(request, None):

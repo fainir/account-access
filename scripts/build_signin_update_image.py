@@ -356,7 +356,7 @@ sys.exit(status)
 
     with ThreadPoolExecutor(parts) as pool:
         passed = sum(pool.map(check, range(parts)))
-    expected = {139: 120, 140: 171, 141: 575, 142: 582, 143: 638, 144: 649, 145: 794}[build]
+    expected = {139: 120, 140: 171, 141: 575, 142: 582, 143: 638, 144: 649, 145: 807}[build]
     require(passed == expected, 'incomplete_website_checks')
     print(f'Passed {expected} packaged website sign-in, code and refusal checks with temporary accounts.', flush=True)
 

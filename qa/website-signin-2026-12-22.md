@@ -875,6 +875,43 @@ All are fixed with tests. Known and accepted: if the service ends after a refusa
 follows. A page that says "locked" in another language and also offers to sign out gets one repeat, because it already
 accepted the password.
 
+## A busy Mac gets more time
+
+One of about 6,800 tests failed in the full check of December 25, while other work kept the Mac busy (load about 130). A finished
+sign-in was reported as not confirmed. The test did not say why, so sign-ins ran on the slow cores next to other work, with
+every limited browser call timed. 15 of 16 stopped, and none of them for a reason that needs the owner:
+
+| Limit | What the owner would have seen |
+|---|---|
+| 3 seconds for the click on "Log in" | the sign-in form was not recognised, although no password was typed |
+| 2 seconds before the click on the account menu | the sign-in could not be confirmed |
+| 15 seconds for a page to show its form | the sign-in form was not recognised |
+
+One click or field now has 10 seconds, and 5 to find out whether it can be pressed. The waits for a page also count how
+often the program could look at it. A Mac that gets few looks waits up to four times as long. Other Macs wait as before,
+except that a covered button is given up after 5 seconds instead of 2. The limit of two passwords does not change.
+
+A page that hangs for four seconds under each click stops the earlier version and completes now. The same kind of load
+could not be made again for a direct comparison: in two milder rounds both versions completed every sign-in.
+
+An independent review of the change found that some pages send a password as soon as it is typed. The program then also
+pressed their button, so the website got the same wrong password twice from one try. Earlier builds do that too. The answer
+to the password's own request now decides:
+
+| Answer to a password the page sent by itself | The button |
+|---|---|
+| A status that says no, or an error (4xx, 5xx), or none after 5 seconds | not pressed |
+| Accepted, and the page then says no in words or shows something else | not pressed |
+| Accepted, and the same form waits, as after a check that the password is fine so far | pressed |
+| From a protection service, or cancelled by the page | pressed, as before |
+
+An error of the website or its gateway no longer blames the saved password there. The sign-in is unclear, and a gateway
+error gets the one repeat. Eleven such pages are tested. The earlier version fails seven of them. The first version of this
+fix stopped four pages that worked, which a second look by the same reviewer found.
+
+The same check found a test of the authenticator review that waited 0.05 seconds for the next screen. It now waits until the
+screen changes, for at most 5 seconds. The app did not change.
+
 ## Build 145
 
 Build 145 connects one authenticator export to every imported website (D111), reads it with the Mac's camera (D112)

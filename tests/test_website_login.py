@@ -16,7 +16,7 @@ from account_access.models import Configuration, TaskRequest
 from account_access.owner import make_owner_server
 from account_access.storage import Store, load_key
 from test_authenticator_import import uri
-from websites import USER, form, website
+from websites import EAGER, USER, form, website
 
 
 @pytest.fixture
@@ -104,10 +104,65 @@ def test_a_way_out_inside_the_closed_account_menu_proves_the_sign_in(broker):
         assert menus(site) == {"/menu/Account"}
 
 
-@pytest.mark.parametrize("kind", ["items", "slow"])  # A menu without buttons, and a page that needs seconds to load.
+# A menu without buttons, a page that needs seconds to load, and one that hangs for seconds under each click.
+@pytest.mark.parametrize("kind", ["items", "slow", "busy"])
 def test_the_account_menu_is_read_on_other_pages_too(broker, kind):
     with website("one-address-" + kind) as site:
-        assert sign_in(broker, add(broker, site, "/"))["status"] == "COMPLETED" and site.logins == 1
+        result = sign_in(broker, add(broker, site, "/"))
+        assert result["status"] == "COMPLETED" and site.logins == 1, result
+
+
+NO, MAYBE, UNKNOWN = "website_sign_in_rejected", "website_sign_in_unclear", "website_sign_in_unconfirmed"
+
+
+@pytest.mark.parametrize("steps,answers,reason", [
+    ("await held()", [401], NO), ("await held()", [500], UNKNOWN), ("await held()", [504], MAYBE),
+    ("other('/seen'); await held()", [504], UNKNOWN),  # Something of the website did answer.
+    ("await held(); say.innerText = 'Wrong email or password.'", [200], NO),
+    ("await post()", [308, 401], NO),                  # The answer comes from a second address, after seconds.
+    # These pages only asked whether the password is fine so far, so they still wait for their button.
+    ("await held()", [200], None), ("await post()", [200], None), ("other('/missing'); await post()", [200], None),
+    ("if ((await post()).status === 202) await post()", [202, 200], None),  # A protection service answers first.
+    ("post({signal: AbortSignal.timeout(300)}).catch(() => {})", ["late"], None),
+])
+def test_a_page_that_sends_the_password_itself_gets_no_second_one(broker, monkeypatch, steps, answers, reason):
+    monkeypatch.setattr(website_login, "RESULT_SECONDS", 7)
+    sent = []
+
+    def answer(request, path, body):
+        if path == "/eager":
+            assert DEMO_PASSWORD in body
+            status = answers[len(sent)]
+            sent.append(status)
+            time.sleep(1.5 if status in {401, "late"} else 0.5)
+            headers = [("x-amzn-waf-action", "challenge")] if status == 202 else []
+            request.reply("{}", 200 if status == "late" else status, kind="application/json", headers=headers,
+                          redirect="/eager" if status == 308 else None)
+        elif path in {"/seen", "/missing"}:
+            request.reply("{}", 404 if path == "/missing" else 200, kind="application/json")
+        elif request.command == "GET" and path == "/users/sign_in" and not request.headers.get("Cookie"):
+            above = "" if "held" in steps else '<p role="alert">Your session has expired.</p>'
+            request.reply(EAGER.replace("ABOVE", above).replace("STEPS", steps))
+        else:
+            return False
+        return True
+    with website() as site:
+        site.answer = answer
+        result = sign_in(broker, add(broker, site))
+        assert (result.get("reason"), sent, site.logins) == (reason, answers, int(reason is None)), result
+
+
+def test_a_busy_mac_gets_more_time_and_others_no_more(monkeypatch):
+    now = [0]
+    monkeypatch.setattr(website_login, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def limit(look):
+        now[0] = 0
+        patience = website_login.Patience(20)
+        while not patience.over():
+            now[0] += look
+        return now[0]
+    assert (limit(0.25), limit(1), limit(10)) == (20, 59, 80)
 
 
 @pytest.mark.parametrize("kind,opened", [("locked", set()), ("failed", set()), ("mailed", set()),

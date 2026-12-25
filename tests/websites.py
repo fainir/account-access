@@ -98,6 +98,14 @@ SILENT = """<script>document.querySelector('[type=submit]').onclick = event => {
     event.preventDefault();
     fetch('/silent', {method: 'POST', body: [...event.target.form.querySelector('[type=password]').value].reverse().join('')});
 };</script>"""
+# This page sends a password as soon as it is typed, before anyone presses its button.
+EAGER = """<h1>Log in</h1>ABOVE<form method="post" action="/users/sign_in"><input type="email" name="user[email]"><input type="password" name="user[password]">
+<button>Log in</button></form><p id="say"></p><script>
+const field = document.querySelector('[type=password]'), button = document.querySelector('button'), say = document.querySelector('#say');
+const post = more => fetch('/eager', {method: 'POST', body: JSON.stringify({password: field.value}), ...more});
+const held = async () => { button.disabled = true; await post(); button.disabled = false; };
+const other = path => fetch(path, {method: 'POST', body: 'seen'});
+field.oninput = async () => { STEPS };</script>"""
 # The whole app has one address, and its way out exists only while the account menu is open.
 ONE_ADDRESS = """<main></main><script>(async () => {
     const main = document.querySelector('main'), kind = KIND.slice(12);
@@ -131,6 +139,9 @@ ONE_ADDRESS = """<main></main><script>(async () => {
         };
     };
     if (kind === 'slow') for (const step of [1, 2]) await fetch('/slow/' + step);
+    if (kind === 'busy') main.addEventListener('pointerover', event => {
+        if (event.target.tagName === 'BUTTON') for (const end = Date.now() + 4000; Date.now() < end;);
+    });
     if ((await fetch('/api/me')).ok) return member();
     main.innerHTML = '<h1>' + (localStorage.known ? 'Your session has expired' : 'Example app') + '</h1>' + about
         + '<button>' + (localStorage.known ? 'Log in again' : 'Log in') + '</button>';

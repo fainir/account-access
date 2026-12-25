@@ -1080,8 +1080,11 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(descendants(owner.stack).contains { ($0 as? NSTextField)?.stringValue.contains(AccountAccess.NothingSaved.busy + " Your scan and choices are still here.") == true })
         for ended in [AccountAccess.Failure.message("The protected app did not respond."), CancellationError()] as [Error] {
             owner.authenticatorBatchPreviewID = nil
+            let page = owner.pageGeneration
             owner.keepAuthenticatorBatch(review, chosen: [:], after: ended)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            // The next screen replaces a long review, which can take a busy Mac longer than one short turn.
+            for _ in 0..<100 where owner.pageGeneration == page { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+            precondition(owner.pageGeneration != page)
             precondition(owner.authenticatorBatchPreviewID == nil && owner.authenticatorBatchMenus.isEmpty)
         }
         owner.showAutomaticSetup()

@@ -21,6 +21,7 @@ from .website_network import NO, UNANSWERED, WebsiteNetwork, public
 
 LOAD_SECONDS = 15
 RESULT_SECONDS = 20
+STEP_MS = 10_000  # For one click or field. Only a covered or missing one waits this long.
 LIMIT_SECONDS = 300  # Above every ordinary wait, including two minutes for a code.
 IN_DOUBT = "website-attempt:"  # The tries since the last confirmed sign-in or step of the owner.
 UNCLEAR = "website_sign_in_unclear"
@@ -36,6 +37,20 @@ MAIL_KINDS = frozenset({"gmail", "imap"})
 
 def stop(reason, kind="unknown"):
     raise AccessError("NEEDS_USER", reason, kind)
+
+
+class Patience:
+    """A time limit that also needs enough looks at the page. A busy Mac gets up to four times as long, others no more."""
+
+    def __init__(self, seconds):
+        self.started, self.seconds, self.looks = time.monotonic(), seconds, 0
+
+    def waited(self):
+        return time.monotonic() - self.started
+
+    def over(self):
+        self.looks += 1
+        return self.waited() >= self.seconds and (self.looks >= 3 * self.seconds or self.waited() >= 4 * self.seconds)
 
 
 def plain(url):
@@ -93,13 +108,13 @@ class WebsiteLogin:
     def visit(self, network, page, url, *, settle=4, seconds=LOAD_SECONDS):
         """Wait for a sign-in form, or for a page that finished without one. Also say if it finished."""
         page.goto(url, timeout=LOAD_SECONDS * 1000, wait_until="domcontentloaded")
-        started = time.monotonic()
+        patience = Patience(seconds)
         seen = None
         while True:
             self.authorization.check()
             form = find(page)
-            waited = time.monotonic() - started
-            if network.verification or form.captcha or waited >= seconds:
+            waited = patience.waited()
+            if network.verification or form.captcha or patience.over():
                 return form, waited, False
             if form.kind == "none":
                 # A page that offers a sign-in link has drawn enough to follow it.
@@ -166,13 +181,13 @@ class WebsiteLogin:
             return form
         address = plain(page.url)
         try:
-            form.menu.click(trial=True, timeout=2000)
+            form.menu.click(trial=True, timeout=STEP_MS // 2)
             with self.authorization.authorize():
-                form.menu.click(timeout=3000, no_wait_after=True)
+                form.menu.click(timeout=STEP_MS, no_wait_after=True)
         except PlaywrightError:
             return form  # Covered or already gone, so it proves nothing.
-        deadline = time.monotonic() + 4
-        while time.monotonic() < deadline and not form.member:
+        patience = Patience(4)
+        while not form.member and not patience.over():
             page.wait_for_timeout(150)
             form = find(page)
             if plain(page.url) != address or form.kind not in {"none", "loading"} or form.asks or form.link is not None:
@@ -215,8 +230,8 @@ class WebsiteLogin:
         if secret:
             self.seal(value)
         with self.authorization.authorize():
-            field.fill(value, timeout=3000)
-        kept = field.input_value(timeout=2000)
+            field.fill(value, timeout=STEP_MS)
+        kept = field.input_value(timeout=STEP_MS)
         if kept and kept != value and value.startswith(kept) and not secret:
             stop("website_username_not_accepted", "login")  # The field is shorter than the saved username.
         if kept != value:
@@ -262,11 +277,40 @@ class WebsiteLogin:
         try:
             if form.submit is None:
                 raise PlaywrightError("no button")
-            form.submit.click(trial=True, timeout=2000)
+            form.submit.click(trial=True, timeout=STEP_MS // 2)
+            ready = True
         except PlaywrightError:
-            field.press("Enter", timeout=5000, no_wait_after=True)
+            ready = False
+        if self.sent_itself(form):
             return
-        form.submit.click(timeout=5000, no_wait_after=True)
+        if ready:
+            form.submit.click(timeout=STEP_MS, no_wait_after=True)
+        else:
+            field.press("Enter", timeout=STEP_MS, no_wait_after=True)
+
+    def answers(self):
+        """The last status for each request with the last value. None is open, 0 is no answer of the website itself."""
+        return list(self.network.judged.values())[self.before[0]:]
+
+    def sent_itself(self, form):
+        """Whether the page sent this value while it was typed, and was not simply told that it is fine so far.
+
+        Its button would send the same password again, which a website can count as one more wrong try.
+        """
+        if not self.answers():
+            return False
+        patience = Patience(5)
+        while not patience.over():
+            if None not in self.answers():
+                self.page.wait_for_timeout(300)  # Let the page show the answer, or ask again.
+                if None not in self.answers():
+                    break
+            self.page.wait_for_timeout(100)
+        if any(status is None or status >= 300 for status in self.answers()):
+            return True
+        now = find(self.page)
+        return (now.error and not form.error or now.refuses and not form.refuses
+                or (now.kind, now.signature) != (form.kind, form.signature))
 
     def refused(self):
         """The browser kept the form, because its own field does not take the saved username."""
@@ -351,21 +395,23 @@ class WebsiteLogin:
                 if waits:
                     stop("website_refused_automatic_login")
                 self.unclear()
+        elif not form.error and self.answers() and all(status and status >= 500 for status in self.answers()):
+            self.unclear()  # The website or its gateway failed, so this says nothing about the password.
         self.blame("website_sign_in_rejected", "login")
 
     def after(self, previous, expected):
         """Follow one submission until the page asks for something else or finishes."""
-        started = time.monotonic()
+        patience = Patience(RESULT_SECONDS)
         sent = self.before[1]
         form = previous
-        while time.monotonic() - started < RESULT_SECONDS:
+        while not patience.over():
             self.page.wait_for_timeout(150)
             self.authorization.check()
             self.sent_wrongly()
             if self.network.left:
                 return Form("none")  # Sign-in continues at another address. The check below decides.
             form = find(self.page)
-            waited = time.monotonic() - started
+            waited = patience.waited()
             if form.kind == "loading":
                 continue
             same = form.signature == previous.signature and form.kind == previous.kind
@@ -373,7 +419,7 @@ class WebsiteLogin:
                 stop("browser_captcha_required", "captcha")
             if form.kind in STOPS | {"choice"} and self.network.idle(1):
                 if self.choose(form):
-                    started = time.monotonic()
+                    patience = Patience(RESULT_SECONDS)
                     continue
                 self.gate(self.network, form)
             if form.kind in expected and not same:
@@ -394,11 +440,11 @@ class WebsiteLogin:
             if form.kind != "none" or form.link is None or self.network.verification:
                 break
             try:
-                form.link.click(timeout=3000, no_wait_after=True)
+                form.link.click(timeout=STEP_MS, no_wait_after=True)
             except PlaywrightError:
                 stop("website_form_not_recognized")
-            seen, deadline = form, time.monotonic() + LOAD_SECONDS
-            while time.monotonic() < deadline:
+            seen, patience = form, Patience(LOAD_SECONDS)
+            while not patience.over():
                 self.page.wait_for_timeout(150)
                 form = find(self.page)
                 if form.captcha or self.network.verification or form.kind not in {"none", "loading"}:
@@ -406,7 +452,7 @@ class WebsiteLogin:
                     form = find(self.page)
                     break
                 if form.kind == "none" and (form.asks and not seen.asks
-                                            or self.network.idle(3) and time.monotonic() > deadline - LOAD_SECONDS + 4):
+                                            or self.network.idle(3) and patience.waited() > 4):
                     break
         self.gate(self.network, form)
         status = self.network.status or 0
@@ -486,7 +532,7 @@ class WebsiteLogin:
             self.connect(form, ways)
             return False
         try:
-            control.click(trial=True, timeout=2000)
+            control.click(trial=True, timeout=STEP_MS // 2)
         except PlaywrightError:
             return False  # Covered or not ready. The page keeps its own reason to stop.
         self.authorization.check()
@@ -500,7 +546,8 @@ class WebsiteLogin:
             self.pressed.append("send")  # Choosing this way already asks for the message.
         self.places[form.place], self.picked = time.monotonic(), picked
         with self.authorization.authorize():
-            control.click(timeout=5000, no_wait_after=True)
+            control.click(timeout=STEP_MS, no_wait_after=True)
+        self.places[form.place] = time.monotonic()  # A slow click must not use up the page's time to answer.
         return True
 
     def connectable(self, kind):
@@ -553,7 +600,7 @@ class WebsiteLogin:
                 if not index:
                     self.seal(value)
                 try:
-                    field.fill(digit, timeout=3000)
+                    field.fill(digit, timeout=STEP_MS)
                 except PlaywrightError:
                     if index + 1 < len(fields):
                         raise
@@ -670,7 +717,7 @@ class WebsiteLogin:
     def password(self, form, credential, *, named):
         if form.username is None and not named:
             stop("website_form_not_recognized")  # Never send a password without its name.
-        if form.username is not None and form.username.input_value(timeout=2000) != credential["username"]:
+        if form.username is not None and form.username.input_value(timeout=STEP_MS) != credential["username"]:
             if form.username.is_editable():
                 self.type(form.username, credential["username"], secret=False)
         current = find(self.page)  # Typing a name can redraw the form.
