@@ -1072,15 +1072,15 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         rows[0]!.selectItem(withTitle: "service-3.com (replaces its key)")
         owner.authenticatorBatchChanged()
         precondition(owner.authenticatorBatchNotice?.stringValue == "Every key will be connected. One of them replaces a key that is already connected.")
-        // A busy website or a declined approval keeps the scan and every choice. An ended review does not.
+        // A busy website or a declined approval keeps the scan and every choice. A lost answer or an ended review does not.
         owner.authenticatorBatchPreviewID = nil
-        owner.keepAuthenticatorBatch(review, chosen: [0: sites[9] + "-totp"], after: AccountAccess.Failure.message("Fictional busy website."))
+        owner.keepAuthenticatorBatch(review, chosen: [0: sites[9] + "-totp"], after: AccountAccess.Failure.message(AccountAccess.NothingSaved.busy))
         precondition(owner.authenticatorBatchPreviewID == review["id"] as? String)
         precondition(rows[0]!.titleOfSelectedItem == "service-9.com" && rows[1]!.titleOfSelectedItem == "Do not connect")
-        precondition(descendants(owner.stack).contains { ($0 as? NSTextField)?.stringValue.contains("Fictional busy website. Your scan and choices are still here.") == true })
-        for ended in AccountAccess.authenticatorReviewEnded {
+        precondition(descendants(owner.stack).contains { ($0 as? NSTextField)?.stringValue.contains(AccountAccess.NothingSaved.busy + " Your scan and choices are still here.") == true })
+        for ended in [AccountAccess.Failure.message("The protected app did not respond."), CancellationError()] as [Error] {
             owner.authenticatorBatchPreviewID = nil
-            owner.keepAuthenticatorBatch(review, chosen: [:], after: AccountAccess.Failure.message(ended))
+            owner.keepAuthenticatorBatch(review, chosen: [:], after: ended)
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             precondition(owner.authenticatorBatchPreviewID == nil && owner.authenticatorBatchMenus.isEmpty)
         }

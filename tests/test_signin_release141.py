@@ -1,5 +1,6 @@
-"""Builds 141 to 144 replace the background service together with the app. Nothing is signed here."""
+"""Builds 141 to 145 replace the background service together with the app. Nothing is signed here."""
 
+import plistlib
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from scripts import build_signin_update_image as publisher
 
 
-@pytest.fixture(params=[141, 142, 143, 144])
+@pytest.fixture(params=[141, 142, 143, 144, 145])
 def build(request):
     return request.param
 
@@ -16,7 +17,8 @@ def test_the_new_service_needs_the_qualified_earlier_runtime(tmp_path, monkeypat
     monkeypatch.setattr(publisher, "ROOT", tmp_path)
     donor, baseline = publisher.dependency_image(build, False)
     assert donor == tmp_path / f"dist/agent-signin-release{build - 1}/publisher/target-image"
-    assert baseline == {141: publisher.RELEASE140, 142: publisher.RELEASE141, 143: publisher.RELEASE142, 144: publisher.RELEASE143}[build]
+    assert baseline == {141: publisher.RELEASE140, 142: publisher.RELEASE141, 143: publisher.RELEASE142, 144: publisher.RELEASE143,
+                        145: publisher.RELEASE144}[build]
     with pytest.raises(ValueError, match="unexpected_runtime_baseline"):
         publisher.dependency_image(build, True)
 
@@ -46,6 +48,29 @@ def test_only_its_own_approval_can_sign_the_app(monkeypatch, build, answer, stat
         assert publisher.review_window(build=build) is approved
 
 
+@pytest.mark.parametrize("app,helper,reason,refusal", [
+    (True, False, True, None), (False, False, True, "unexpected_app_permissions"), (True, True, True, "unexpected_app_permissions"),
+    (True, False, False, "camera_reason_required"), ("more", False, True, "unexpected_app_permissions")])
+def test_only_the_app_gets_only_the_camera(tmp_path, monkeypatch, app, helper, reason, refusal):
+    bundle = tmp_path / "Account Access.app"
+    (bundle / "Contents").mkdir(parents=True)
+    (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps({"NSCameraUsageDescription": "Fictional reason"} if reason else {}))
+    granted = {"com.apple.security.device.camera": True} | ({"com.apple.security.get-task-allow": True} if app == "more" else {})
+
+    def signed(argv, **kwargs):
+        assert argv[:-1] == ["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml"]
+        return SimpleNamespace(stdout=plistlib.dumps(granted) if (helper if argv[-1].name == "AccountAccessBackground" else app) else b"")
+
+    monkeypatch.setattr(publisher, "command", signed)
+    assert publisher.app_permissions(144) == [] and publisher.app_permissions(145)[1].is_file()
+    assert plistlib.loads(publisher.app_permissions(145)[1].read_bytes()) == publisher.CAMERA
+    if refusal:
+        with pytest.raises(ValueError, match=refusal):
+            publisher.check_app_permissions(bundle)
+    else:
+        publisher.check_app_permissions(bundle)
+
+
 def test_no_signature_by_typing_text(monkeypatch, build):
     monkeypatch.setattr(publisher.sys, "argv", ["builder", "--build", str(build), "--sign"])
     monkeypatch.setattr(publisher, "publisher_revision", lambda: pytest.fail("unexpected signing"))
@@ -55,10 +80,11 @@ def test_no_signature_by_typing_text(monkeypatch, build):
 
 
 def test_the_packaged_checks_include_one_phone_for_every_website(tmp_path, monkeypatch, build):
-    count = {141: 575, 142: 582, 143: 638, 144: 649}
+    count = {141: 575, 142: 582, 143: 638, 144: 649, 145: 733}
 
     def fixture(command, **kwargs):
         assert all(name in command[4] for name in ("test_website_login.py", "test_website_rules.py", "test_website_phone.py"))
+        assert ("test_authenticator_import.py" in command[4]) == (build >= 145)
         return SimpleNamespace(stdout=b"%d passed in 300.01s (0:05:00)\n" % passed)
 
     monkeypatch.setattr(publisher, "command", fixture)

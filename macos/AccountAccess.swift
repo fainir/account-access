@@ -926,6 +926,17 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
 
     enum Failure: Error { case message(String) }
 
+    /// Answers that prove a step changed nothing, so the same review can be approved again.
+    /// After any other answer, or none, it may have been saved.
+    enum NothingSaved {
+        static let declined = "Setup was not approved. Your saved connections are preserved. Try the setup action again when you are ready to approve it on this Mac."
+        static let unanswered = "The macOS approval dialog did not finish within two minutes. If it is still open, finish or cancel it on this Mac before trying again. No account setup data was sent."
+        static let open = "A previous macOS approval dialog is still open. Finish or cancel it on this Mac before trying again. No account setup data was sent."
+        static let running = "Another step is still running. Nothing was changed. Wait a moment, then try again."
+        static let busy = "Another step is still using this account. Wait a moment, then try again."
+        static let all: Set<String> = [declined, unanswered, open, running, busy]
+    }
+
     func installedPayloadMatches() -> Bool {
         guard let expected = (try? OwnerApplicationBundle.current())?.object(forInfoDictionaryKey: "AccountAccessWheelSHA256") as? String else { return false }
         return BackgroundRecovery.installationMatches(runtime: runtime, expected: expected)
@@ -1083,13 +1094,13 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                                                 managedClientSetup: managedClientSetup)
             } catch DesktopOwnerFailure.approval {
                 if managedClientSetup { throw ManagedAgentSetupFailure.desktopFailure(.approval) }
-                throw Failure.message("Setup was not approved. Your saved connections are preserved. Try the setup action again when you are ready to approve it on this Mac.")
+                throw Failure.message(NothingSaved.declined)
             } catch DesktopOwnerFailure.approvalTimedOut {
                 if managedClientSetup { throw ManagedAgentSetupFailure.desktopFailure(.approvalTimedOut) }
-                throw Failure.message("The macOS approval dialog did not finish within two minutes. If it is still open, finish or cancel it on this Mac before trying again. No account setup data was sent.")
+                throw Failure.message(NothingSaved.unanswered)
             } catch DesktopOwnerFailure.approvalPending {
                 if managedClientSetup { throw ManagedAgentSetupFailure.desktopFailure(.approvalPending) }
-                throw Failure.message("A previous macOS approval dialog is still open. Finish or cancel it on this Mac before trying again. No account setup data was sent.")
+                throw Failure.message(NothingSaved.open)
             } catch let error as DesktopOwnerFailure {
                 if managedClientSetup { throw ManagedAgentSetupFailure.desktopFailure(error) }
                 throw Failure.message("The protected app did not respond. Check setup progress before trying the action again. Your saved connections are preserved.")
@@ -1174,8 +1185,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "owner_backend_unavailable": "The protected app is temporarily unavailable. Check progress before retrying this action.",
             "trusted_owner_route_required": "The background service did not accept this step. Nothing was changed. Check what you entered. If it is right, install the current Account Access update, then try again.",
             "owner_session_closed": "The protected app reconnected. Check setup progress before trying this action again.",
-            "owner_request_in_progress": "Another step is still running. Nothing was changed. Wait a moment, then try again.",
-            "account_busy": "Another step is still using this account. Wait a moment, then try again.",
+            "owner_request_in_progress": NothingSaved.running,
+            "account_busy": NothingSaved.busy,
             "broker_worker_recovering": "The protected app is recovering. Check again shortly; your action was not repeated.",
             "vault_setup_repair_required": "The protected account store needs repair. Your saved data is preserved.",
             "password_sync_identity_mismatch": "This password-manager item belongs to a different username. Select the item for the account you imported.",
@@ -1230,8 +1241,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "authenticator_export_incomplete": "Choose all QR images from the same Google Authenticator export together. No account was changed.",
             "authenticator_export_mismatch": "These QR images are duplicated or come from different exports. Choose each image from one complete export.",
             "unsupported_authenticator_settings": "This authenticator uses settings that are not supported yet. Six-digit SHA-1 TOTP is required.",
-            "authenticator_preview_expired": Self.authenticatorReviewEnded[0],
-            "authenticator_selection_changed": Self.authenticatorReviewEnded[1],
+            "authenticator_preview_expired": "The import review expired after 10 minutes. Read the QR codes again.",
+            "authenticator_selection_changed": "A website changed during the review. Nothing was saved. Read the QR codes again.",
             "password_sync_requires_https_origin": "Enter only the HTTPS server address, without a path or query.",
             "invalid_password_sync_link": "Check the password source details and replacement token. Reopen Password sync if this form is out of date.",
             "password_sync_not_connected": "This password source was removed. Refresh Password sync before connecting it again.",
@@ -5009,12 +5020,9 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
     }
 
-    static let authenticatorReviewEnded = ["The import review expired after 10 minutes. Read the QR codes again.",
-                                           "A website changed during the review. Nothing was saved. Read the QR codes again."]
-
-    /// A step that saved nothing must not cost a second scan, unless the review itself is over.
+    /// A step that saved nothing must not cost a second scan.
     func keepAuthenticatorBatch(_ review: [String: Any], chosen: [Int: String], after error: Error) {
-        guard case Failure.message(let problem) = error, !Self.authenticatorReviewEnded.contains(problem) else {
+        guard case Failure.message(let problem) = error, NothingSaved.all.contains(problem) else {
             if let id = review["id"] as? String { discardAuthenticatorBatchID(id) }
             fail(error, retry: #selector(showAuthenticatorImport))
             return

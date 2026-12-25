@@ -134,6 +134,17 @@ case ["--app-144"]:
     """
     action = "Sign Build 144"
     response = "APPROVED_ACCOUNT_ACCESS_144"
+case ["--app-145"]:
+    review.messageText = "Sign Account Access build 145?"
+    review.informativeText = """
+    Sign the Mac app, its background helper and the background service with your existing Developer ID for team WBULD6N4NQ.
+
+    This build connects Google Authenticator once for all your imported websites. It reads the export with this Mac's camera, so the app now has the camera permission. macOS asks you before the first use, and no picture is saved. The checks used test websites and temporary accounts.
+
+    Signing costs $0. This step leaves your installed app and accounts unchanged. It does not submit an installer to Apple or publish anything.
+    """
+    action = "Sign Build 145"
+    response = "APPROVED_ACCOUNT_ACCESS_145"
 case ["--installer-130-to-132"]:
     review.messageText = "Sign and notarize the Account Access update?"
     review.informativeText = """
@@ -224,6 +235,15 @@ case ["--installer-143-to-144"]:
     """
     action = "Sign and Submit to Apple"
     response = "APPROVED_INSTALLER_143_TO_144"
+case ["--installer-144-to-145"]:
+    review.messageText = "Sign and notarize the update from build 144 to 145?"
+    review.informativeText = """
+    Sign the Account Access updater and installer with your Developer ID for team WBULD6N4NQ and submit the package to Apple for notarization.
+
+    Only program files go to Apple. This costs $0. Your installed app and accounts stay unchanged. This does not publish the update.
+    """
+    action = "Sign and Submit to Apple"
+    response = "APPROVED_INSTALLER_144_TO_145"
 case ["--fresh-136"]:
     review.messageText = "Sign the installer for new Macs?"
     review.informativeText = """

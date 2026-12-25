@@ -828,5 +828,10 @@ an unknown outcome again, no new agent access and no deadlock. All five are fixe
 | The camera could open on another page after a late answer to the macOS question | only the page that asked can open it |
 | A key of an unusual length refused the whole export | it is named and left out |
 
+The same reviewer then confirmed all five fixes and found two smaller problems in them. A similar website could be
+preselected for the key of a connected one, and a lost answer after a successful save looked like nothing was saved.
+Both are fixed: connected websites still count when names are compared, and the scan is only kept after an answer
+that proves nothing was saved.
+
 Not proven yet: a real phone in front of the camera of a signed app, and a real website that asks for the
 owner's authenticator. Both need build 145.

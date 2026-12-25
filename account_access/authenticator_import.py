@@ -116,7 +116,8 @@ def _one(fields, number, default=None):
 
 def _label(value, seed):
     label = "".join(c for c in value.decode("utf-8") if c.isprintable())[:120].strip()
-    return label.replace(seed, "[hidden]")
+    # A shorter key is never used, and replacing one or two letters would only garble the name.
+    return label.replace(seed, "[hidden]") if len(seed) >= 16 else label
 
 
 def _parse_part(uri):
@@ -305,10 +306,9 @@ def _suggest(items, targets, saved):
     for index, item in enumerate(items):
         if len(owners.get(item["seed"], [])) == 1:
             result.setdefault(index, owners.pop(item["seed"])[0])
-    targets = {target: value for target, value in targets.items() if target not in saved}
-    found = {}
+    found, known = {}, set(saved.values())
     for index, item in enumerate(items):
-        if index in result:
+        if item["seed"] in known:
             continue
         service, separator, user = item["name"].partition(":")
         service, user = item["issuer"] or (service if separator else ""), (user if separator else item["name"]).strip().casefold()
@@ -318,7 +318,8 @@ def _suggest(items, targets, saved):
             found.setdefault(target, []).append((index, targets[target][1] == user))
     for target, keys in found.items():
         keys = keys if len(keys) == 1 else [key for key in keys if key[1]]
-        if len(keys) == 1:
+        # A connected website still counts above, so its key is never offered to a similar one instead.
+        if len(keys) == 1 and target not in saved:
             result[keys[0][0]] = target
     return result
 

@@ -541,6 +541,10 @@ def test_a_suggestion_needs_one_clear_answer(names, expected):
     # A website that already has a key keeps it, unless the export holds that same key.
     assert "hub" not in transfer._suggest(items, targets, {"hub": "OTHER"}).values()
     assert transfer._suggest(items, targets, {"hub": "SEED0"})[0] == "hub"
+    # Connecting one website never turns its key into a suggestion for a similar one.
+    connected = transfer._suggest(items, targets, {"work": "OTHER"})
+    assert connected == {index: target for index, target in expected.items() if target != "work"}
+    assert transfer._suggest(items * 2, targets, {"home": "SEED0"}).get(len(items)) is None  # The same key twice.
 
 
 def test_a_second_export_never_preselects_another_key_over_a_working_one(websites):
@@ -582,11 +586,11 @@ def test_a_busy_website_saves_nothing_and_the_same_review_works_afterwards(websi
     assert len(transfer.batch_apply(store, review["id"], chosen)["sources"]) == 2
 
 
-@pytest.mark.parametrize("secret", [b"short", b"x" * 129])
+@pytest.mark.parametrize("secret", [b"a", b"short", b"x" * 129])  # The first one reads as the letters ME.
 def test_a_key_of_an_unusual_length_does_not_block_the_others(websites, secret):
     store, _ = websites
-    review = transfer.batch_preview(store, [uri([key(secret, "owner", "Bank"), KEYS[0]])])
-    assert review["unsupported"] == ["Bank · owner"] and [item["index"] for item in review["accounts"]] == [0]
+    review = transfer.batch_preview(store, [uri([key(secret, "MEMBER", "Bank"), KEYS[0]])])
+    assert review["unsupported"] == ["Bank · MEMBER"] and [item["index"] for item in review["accounts"]] == [0]
     assert "suggested" in review["accounts"][0]
 
 
