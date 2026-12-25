@@ -80,7 +80,7 @@ def test_no_signature_by_typing_text(monkeypatch, build):
 
 
 def test_the_packaged_checks_include_one_phone_for_every_website(tmp_path, monkeypatch, build):
-    count = {141: 575, 142: 582, 143: 638, 144: 649, 145: 733}
+    count = {141: 575, 142: 582, 143: 638, 144: 649, 145: 734}
 
     def fixture(command, **kwargs):
         assert all(name in command[4] for name in ("test_website_login.py", "test_website_rules.py", "test_website_phone.py"))
