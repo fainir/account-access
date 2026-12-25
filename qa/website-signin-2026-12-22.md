@@ -857,17 +857,23 @@ A repeat can only do harm when the website refused the password. So it needs a s
 | Words such as locked, wrong or "we emailed you", a status that says no, or a check for humans | none |
 | An unclear stop from an earlier version, which cannot say why it stopped | none |
 
-The repeat comes back only with a confirmed sign-in or a step of the owner: a new login, an approved address, a method
-the owner connects for this website, or **Check this sign-in now**. A code page proves that the password is right.
-So a request may still finish after its code method connects, without another repeat.
+The service never types a password more than twice by itself. The count starts again only with a confirmed sign-in or a
+step of the owner: a new login, an approved address, a method the owner connects for this website, or
+**Check this sign-in now**. A phone or mailbox that connects by itself does not start it again. So a website that asks for
+two kinds of codes, while neither is connected yet, can need one press of the owner.
 
-Two rounds of independent review tried to break this. The first found a third password after a phone connected by
-itself, a second one after a refusal the page rules did not know, and a repeat of earlier stops without a known reason.
-The first version listed what looks like a no. The second lists what is known to be harmless. The second round found
-that an answer was missed when its page hung at once, that some server errors can say no, and that a method connected
-later needed one more click. All are fixed with tests. Known and accepted: if the service ends after a refusal and before
-it is saved, one repeat still follows. A page that says "locked" in another language and also offers to sign out gets
-one repeat, because it already accepted the password.
+Three rounds of independent review tried to break this, each on the version before it:
+
+1. A third password after a phone connected by itself, a second one after a refusal the page rules did not know, and a
+   repeat of earlier stops without a known reason. The first version listed what looks like a no. The next one lists what
+   is known to be harmless.
+2. An answer that was missed when its page hung at once, and server errors that can say no.
+3. Up to four passwords, because the fix for the second round took a code page as proof of the password. A login sent
+   in a header was not counted as answered. Ordinary help on a code page, such as "try again", stopped a harmless repeat.
+
+All are fixed with tests. Known and accepted: if the service ends after a refusal and before it is saved, one repeat still
+follows. A page that says "locked" in another language and also offers to sign out gets one repeat, because it already
+accepted the password.
 
 ## Build 145
 

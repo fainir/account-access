@@ -275,13 +275,18 @@ class WebsiteNetwork:
         except PlaywrightError:
             pass
 
+    def header(self, request):
+        """Whether this request sends the login in a header, as some pages do without a form."""
+        return any(self.carries(value) or name.lower() == "authorization" and value.lower().startswith("basic ")
+                   for name, value in request.get("headers", {}).items())
+
     def redirect(self, event):
         """Playwright reports only the first address. Check each redirect as well."""
         request, status = event["request"], event.get("responseStatusCode")
         try:
-            if status and status not in UNANSWERED and request["method"] not in READS and (
+            if status and status not in UNANSWERED and (self.header(request) or request["method"] not in READS and (
                     origin(request["url"]) in self.approved and not urlsplit(request["url"]).path.startswith("/cdn-cgi/")
-                    or self.carries(request.get("postData"))):
+                    or self.carries(request.get("postData")))):
                 self.replies += 1
             if status in {301, 302, 303, 307, 308}:
                 places = [item["value"] for item in event.get("responseHeaders", [])

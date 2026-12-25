@@ -196,12 +196,12 @@ FIND = r"""() => {
 
     // Words that a website uses when it says no or locks a login, and when it waits for its owner. A page that only
     // mentions them reads the same way. Then nothing is tried again without the owner.
-    const refuses = /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|failure|unsuccessful|exceeded|frozen|denied|not allowed|try again|too many|expired|unusual|suspicious|(?<!un)lock(ed|out)|block(ed)?\b|suspend|disabled|deactivated|restricted|not (find|found)|שגוי|לא נכונ|אינ[םוה] נכונ|נכשל|נסה שוב|נסו שוב|נעול|ננעל|חסו[םמ]|נחס[םמ]|הושעה|יותר מדי/.test(page);
+    const no = text => /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|failure|unsuccessful|exceeded|frozen|denied|not allowed|try again|too many|expired|unusual|suspicious|(?<!un)lock(ed|out)|block(ed)?\b|suspend|disabled|deactivated|restricted|not (find|found)|שגוי|לא נכונ|אינ[םוה] נכונ|נכשל|נסה שוב|נסו שוב|נעול|ננעל|חסו[םמ]|נחס[םמ]|הושעה|יותר מדי/.test(text);
     const waits = /attention|(confirm|verify|check) your (e-?mail|inbox|identity|account)|(sent|emailed|texted) (you|an? )|approve|שלחנו|אמת את|אשר את/.test(page);
 
     const result = {kind: 'none', username: null, password: null, code: [], submit: null, link: null,
                     methods: [], error: alerts, captcha, signature: '', asks: false, member: false, menu: null, size: page.length,
-                    offers: {}, sends: {}, more: null, place: '', promises: false, refuses, waits};
+                    offers: {}, sends: {}, more: null, place: '', promises: false, refuses: no(page), waits};
     // Generated ids can change whenever a page redraws, so they are left out.
     const signature = field => [result.kind, field.type, field.name || attribute(field, 'autocomplete'), ...result.methods].join(':');
     const finish = field => {
@@ -220,6 +220,8 @@ FIND = r"""() => {
     }
     if (codes.length && !passwords.length) {
         result.kind = 'code';
+        // Ordinary help on such a page: try again, an unusual sign-in, a code that expired.
+        result.refuses = no(page.replace(/try again|unusual|suspicious|expired|נסה שוב|נסו שוב/g, ''));
         result.code = codes;
         result.methods = kinds(near(area(codes[0])));
         if (!result.methods.length) result.methods = kinds(near(document.body));

@@ -30,7 +30,6 @@ LAUNCH = ["--disable-shared-workers", "--force-webrtc-ip-handling-policy=disable
 STOPS = frozenset({"captcha", "passkey", "device", "recovery"})
 OTHER_WAYS = frozenset({"passkey", "device", "choice"})  # Pages that can offer a code instead.
 METHODS = ("totp", "sms", "email")  # An authenticator code needs no message, so it comes first.
-CODES = frozenset({*METHODS, "method"})  # Stops that a website reaches only after it accepted the password.
 SMS_KINDS = frozenset({"phone_relay"})
 MAIL_KINDS = frozenset({"gmail", "imap"})
 
@@ -63,7 +62,6 @@ class WebsiteLogin:
         self.replies = self.refusals = 0  # The same for answers that count, and those that say no.
         self.said_no = False     # A page that was opened to confirm the sign-in said no.
         self.tries = 0           # Earlier tries without a confirmed sign-in or a step of the owner.
-        self.repeat = False      # This try repeats one that nobody could tell the end of.
         self.next = None         # Where the website continues after sign-in, if not approved yet.
         self.submitted = False   # The last typed value was sent.
         self.typed = False       # A password or code was typed, so the outcome matters.
@@ -298,7 +296,7 @@ class WebsiteLogin:
         raise AccessError("RETRYABLE", UNCLEAR)
 
     def attempt(self, tries):
-        self.store.put(IN_DOUBT + self.account, {"started": time.time(), "tries": tries, "repeated": self.repeat})
+        self.store.put(IN_DOUBT + self.account, {"started": time.time(), "tries": tries})
 
     def may_refuse(self):
         """Whether the website may have refused this password.
@@ -635,9 +633,6 @@ class WebsiteLogin:
         except AccessError as error:
             if self.typed and error.status == "RETRYABLE" and error.reason != UNCLEAR:
                 self.unclear()
-            doubt = self.store.get(IN_DOUBT + self.account)
-            if doubt and self.typed and error.status == "NEEDS_USER" and error.kind in CODES:
-                self.store.put(IN_DOUBT + self.account, {**doubt, "accepted": True})
             if error.status == "NEEDS_USER" and not self.page.is_closed():
                 self.details = self.look()
             raise
@@ -664,20 +659,13 @@ class WebsiteLogin:
         return details
 
     def settled(self):
-        """Repeat an unclear sign-in once. After that its owner must see how the last one ended."""
-        doubt = self.store.get(IN_DOUBT + self.account)
-        if not doubt:
-            return
-        self.tries, self.repeat = doubt.get("tries", 1), doubt.get("repeated", False)
-        if doubt.get("accepted"):
-            return  # The website asked for a code, so the password is right. The used repeat stays used.
-        with self.store.db() as db:
-            # The service can end some stops itself, such as one for a mailbox that works again.
-            ended = db.execute("SELECT 1 FROM challenges WHERE account=? AND created>=? AND resolved IS NOT NULL LIMIT 1",
-                               (self.account, doubt["started"])).fetchone()
-        if self.repeat or not ended and self.tries > 1:
+        """Never more than two passwords without a confirmed sign-in or a step of the owner.
+
+        A code page is no proof. A website can ask for a code first and refuse the password after it.
+        """
+        self.tries = (self.store.get(IN_DOUBT + self.account) or {"tries": 0}).get("tries", 1)
+        if self.tries > 1:
             stop("website_sign_in_unconfirmed")
-        self.repeat = not ended
 
     def password(self, form, credential, *, named):
         if form.username is None and not named:

@@ -291,14 +291,12 @@ def test_many_requests_share_the_one_repeat(broker, monkeypatch):
         assert (job["status"], job["reason"]) == ("NEEDS_USER", "website_sign_in_unconfirmed") and site.logins == 4, job
 
 
-@pytest.mark.parametrize("unclear_first,lost,logins,status", [
-    (False, 9, 2, "NEEDS_USER"),  # A code, then an unclear end. The second password has no repeat of its own.
-    (True, 9, 3, "NEEDS_USER"),   # The repeat reached the code, so the password is right. Nothing more is repeated.
-    (True, 1, 3, "COMPLETED")])   # The same, and the code finishes it without a click.
-def test_a_code_after_the_password_finishes_but_adds_no_second_repeat(broker, monkeypatch, unclear_first, lost, logins, status):
+@pytest.mark.parametrize("unclear_first", [False, True])
+def test_a_phone_that_connects_by_itself_allows_no_third_password(broker, monkeypatch, unclear_first):
+    """A code page is no proof of the password, so a code that can arrive now gives no try beyond the second."""
     with website(method=None if unclear_first else "sms") as site:
         account = add(broker, site)
-        lose(monkeypatch, lost)
+        lose(monkeypatch, 1 if unclear_first else 9)
         with_phone(broker, account, site, monkeypatch)
         task = ask(broker, account)
         later(broker, account)
@@ -306,7 +304,29 @@ def test_a_code_after_the_password_finishes_but_adds_no_second_repeat(broker, mo
         site.method = "sms"
         for _ in range(5):
             later(broker, account)
-        assert (site.logins, broker.task("test", task)["status"]) == (logins, status), broker.task("test", task)
+        assert (site.logins, broker.task("test", task)["status"]) == (2, "NEEDS_USER"), broker.task("test", task)
+
+
+def test_a_login_sent_in_a_header_and_refused_gets_no_second_password(broker, monkeypatch):
+    monkeypatch.setattr(website_login, "RESULT_SECONDS", 6)
+    page = form() + """<script>document.querySelector('[type=submit]').onclick = async event => { event.preventDefault();
+        const secret = event.target.form.querySelector('[type=password]').value;
+        await fetch('/send', {headers: {Authorization: 'Basic ' + btoa('owner:' + secret)}});
+        event.target.form.insertAdjacentHTML('beforeend', '<p>Usuario o clave no v&aacute;lidos</p>'); };</script>"""
+
+    def answer(request, path, body):
+        if path == "/send":
+            site.logins += 1
+            request.reply("{}", 401, kind="application/json")
+        elif path == "/users/sign_in":
+            request.reply(page)
+        else:
+            return False
+        return True
+    with website() as site:
+        site.answer = answer
+        account = add(broker, site)
+        assert sign_in(broker, account)["status"] == "NEEDS_USER" and site.logins == 1
 
 
 MEMBER = '<h1>Your workspace</h1><p>Everything your team needs.</p><a href="/logout">Sign out</a>'

@@ -748,6 +748,7 @@ def test_forms_are_found_by_meaning():
 def test_words_that_can_mean_no_or_wait_for_the_owner_are_noticed(store):
     """After an unclear answer such a page gets no second password."""
     from playwright.sync_api import sync_playwright
+    from websites import code_form
     clear = ["Your workspace. Everything your team needs is in one place.", "Welcome back. Unlock more storage for your team.",
              "Dashboard. 3 projects. Account settings", "החשבון שלך. ברוכים הבאים", ""]
     no = ["Your account has been locked", "You are locked out", "Too many requests", "Access denied", "We noticed unusual activity",
@@ -764,6 +765,10 @@ def test_words_that_can_mean_no_or_wait_for_the_owner_are_noticed(store):
             assert (find(page).refuses, find(page).waits) == (text in no, text in owner), text
         page.set_content('<h1>Your workspace</h1><p style="display:none">Wrong password</p>')
         assert not find(page).refuses
+        for text, refuses in [("Did not get the code? Try again.", False), ("We noticed an unusual sign-in", False),
+                              ("Your account is locked", True), ("Too many codes", True)]:
+            page.set_content(code_form("We sent a text message to your phone.") + "<p>" + text + "</p>")
+            assert (find(page).kind, find(page).refuses) == ("code", refuses), text
         browser.close()
 
 
