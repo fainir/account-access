@@ -594,6 +594,10 @@ class WebsiteLogin:
         for kind in {form.kind, *form.methods, *form.offers} & MARKERS:
             details["markers"][kind] = True
         details["markers"]["method"] = bool(form.offers or form.more) or form.kind == "choice"
+        network = self.network
+        seen = {"answer": network.verification, "automatic": network.checking, "background": network.checks > 0,
+                "widget": form.captcha, "words": form.kind == "captcha"}
+        details["checks"] = sorted(name for name, value in seen.items() if value)
         return details
 
     def settled(self):

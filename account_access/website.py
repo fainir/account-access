@@ -349,6 +349,33 @@ def connect_method(store, data, *, choice=None):
     return {"status": "CONNECTED" if credential else "SAVED", "account": account, "source": source_id}
 
 
+def with_authenticator(config, accounts):
+    """The configuration in which these websites also use an authenticator key. Nothing is saved here."""
+    updated = config.model_copy(deep=True)
+    for account in accounts:
+        spec = config.accounts[account]
+        updated.code_sources[account + "-totp"] = CodeSource(kind="totp")
+        _, updated.accounts[account] = profile(spec.login_url, {*spec.login.factors, "totp"}, spec.login_hosts, config.test_mode)
+    return Configuration.model_validate(updated.model_dump())
+
+
+def authenticator_ready(store, accounts):
+    """Continue the websites that asked for a code, now that a key is connected.
+
+    Such a website has already accepted the password. A later "unconfirmed" stop only says that the
+    password was not typed again, so it ends too.
+    """
+    with store.db() as db:
+        for account in accounts:
+            asked = db.execute("SELECT MIN(created) FROM challenges WHERE account=? AND resolved IS NULL "
+                               "AND reason IN ('website_code_method_unknown','browser_totp_required')", (account,)).fetchone()[0]
+            if asked is not None:
+                db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL AND created>=? "
+                           "AND reason IN ('website_code_method_unknown','browser_totp_required','website_sign_in_unconfirmed')",
+                           (time.time(), account, asked))
+    methods_ready(store)
+
+
 def _exact(store, ident):
     """One mailbox as the owner chose it. Another address, server or authorization needs a new choice."""
     from .device_email_setup import _profile

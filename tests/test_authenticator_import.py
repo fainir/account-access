@@ -402,3 +402,168 @@ def test_transfer_endpoints_require_owner_origin_and_never_return_keys(env):
 def test_malformed_unsupported_and_partial_exports_do_not_guess(value):
     with pytest.raises(AccessError):
         transfer.parse(value)
+
+
+def key(secret, name, issuer="", *, algorithm=1, extra=b""):
+    return (field(1, secret) + field(2, name.encode()) + (field(3, issuer.encode()) if issuer else b"")
+            + field(4, algorithm) + field(5, 1) + field(6, 2) + extra)
+
+
+KEYS = [key(b"fictional-key-0001", "GitHub:owner-name", "GitHub"),
+        key(b"fictional-key-0002", "work@example.test", "Google"),
+        key(b"fictional-key-0003", "Unknown Service:owner"),
+        key(b"fictional-key-0004", "owner@example.test", "shop.fictional-store.com")]
+
+
+@pytest.fixture
+def websites(tmp_path):
+    """Imported websites, as one password export leaves them: a saved login, a permission and no code source."""
+    from account_access import website
+    from account_access.models import Configuration
+    from account_access.storage import Store, load_key
+    store = Store(tmp_path, load_key(tmp_path, tmp_path / "test.key", create=True))
+    store.configure(Configuration(accounts={}))
+    store.new_client("test")
+    accounts = {}
+    for host, username in {"github.com": "owner@example.test", "accounts.google.com": "work@example.test",
+                           "admin.google.com": "home@example.test", "shop.fictional-store.com": "owner@example.test",
+                           "without-login.com": None}.items():
+        account = accounts[host] = website.register(store, {"login_url": f"https://{host}/login", "consent": True})["account"]
+        if username:
+            store.put("credential:" + account, {"username": username, "password": "fictional-password"})
+        with store.db() as db:
+            db.execute("INSERT INTO grants VALUES ('test',?,'session',?,NULL)", (account, store.config().fingerprint(account)))
+    return store, accounts
+
+
+def permitted(store, account):
+    with store.db() as db:
+        return [row["fingerprint"] for row in db.execute("SELECT fingerprint FROM grants WHERE account=?", (account,))] \
+            == [store.config().fingerprint(account)]
+
+
+def test_one_transfer_connects_every_imported_website_it_names(websites):
+    store, accounts = websites
+    before = store.config()
+    review = transfer.batch_preview(store, [uri(KEYS)])
+    assert store.config() == before and "fictional-password" not in json.dumps(review)
+    assert {source["id"] for source in review["sources"]} == {
+        account + "-totp" for host, account in accounts.items() if host != "without-login.com"}
+    named = {"github.com": 0, "accounts.google.com": 1, "shop.fictional-store.com": 3}
+    assert {item["index"]: item["suggested"] for item in review["accounts"] if "suggested" in item} == {
+        index: accounts[host] + "-totp" for host, index in named.items()}
+    # GitHub accepted the password and asked for a code. The owner's own check then stopped before typing.
+    github, google = accounts["github.com"], accounts["accounts.google.com"]
+    store.challenge(github, "method", "website_code_method_unknown")
+    store.challenge(github, "unknown", "website_sign_in_unconfirmed")
+    store.challenge(google, "unknown", "website_sign_in_unconfirmed")
+    result = transfer.batch_apply(store, review["id"], [
+        {"source": item["suggested"], "index": item["index"]} for item in review["accounts"] if "suggested" in item])
+    assert set(result["sources"]) == {accounts[host] + "-totp" for host in named}
+    for host, account in accounts.items():
+        assert permitted(store, account)
+        assert set(store.config().accounts[account].login.factors) == ({"totp"} if host in named else set())
+    assert store.get("source:" + github + "-totp") == {"seed": base64.b32encode(b"fictional-key-0001").decode().rstrip("=")}
+    assert not store.pending(github)
+    assert [stop["reason"] for stop in store.pending(google)] == ["website_sign_in_unconfirmed"]  # Nothing explains this one.
+    again = transfer.batch_preview(store, [uri(KEYS)])
+    assert {source["id"] for source in again["sources"]} == {source["id"] for source in review["sources"]}
+
+
+@pytest.mark.parametrize("change", ["login", "removed", "address", "connected", "expired"])
+def test_a_website_that_changed_during_the_review_gets_no_key(websites, change):
+    from account_access import website
+    store, accounts = websites
+    github, shop = accounts["github.com"], accounts["shop.fictional-store.com"]
+    review = transfer.batch_preview(store, [uri(KEYS)])
+    config = store.config()
+    if change == "login":
+        store.put("credential:" + github, {"username": "owner@example.test", "password": "another-password"})
+    elif change == "removed":
+        del config.accounts[github]
+        store.configure(config)
+    elif change == "address":
+        _, config.accounts[github] = website.profile("https://github.com/login", (), ["https://github.io"])
+        store.configure(config)
+    elif change == "connected":
+        website.connect_method(store, {"account": github, "method": "totp", "consent": True})
+    else:
+        staged = store.get("authenticator-import:" + review["id"])
+        store.put("authenticator-import:" + review["id"], {**staged, "expires": time.time() - 1})
+    before = store.config()
+    with pytest.raises(AccessError, match="authenticator_(selection_changed|preview_expired)"):
+        transfer.batch_apply(store, review["id"], [{"source": github + "-totp", "index": 0}, {"source": shop + "-totp", "index": 3}])
+    assert store.config() == before and not store.get("source:" + shop + "-totp") and not store.get("source:" + github + "-totp")
+
+
+def test_a_failed_save_connects_no_website(websites, monkeypatch):
+    from account_access import website
+    store, accounts = websites
+    review = transfer.batch_preview(store, [uri(KEYS)])
+    before = store.config()
+    selections = [{"source": item["suggested"], "index": item["index"]} for item in review["accounts"] if "suggested" in item]
+    publish, calls = website._publish, []
+
+    def fail(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise OSError("controlled interruption")
+        publish(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(website, "_publish", fail)
+        with pytest.raises(OSError, match="controlled interruption"):
+            transfer.batch_apply(store, review["id"], selections)
+    assert store.config() == before and all(permitted(store, account) for account in accounts.values())
+    assert not any(store.get("source:" + item["source"]) for item in selections)
+    assert transfer.batch_apply(store, review["id"], selections)["status"] == "ENROLLED"
+
+
+@pytest.mark.parametrize("names,expected", [
+    ([("GitHub:owner", "")], {0: "hub"}),                       # The issuer can be part of the name only.
+    ([("owner", "github.com")], {0: "hub"}),
+    ([("owner", "Git Hub")], {0: "hub"}),
+    ([("owner", "GitHub Enterprise")], {}),                      # Close is not the same.
+    ([("owner@example.test", "")], {}),                          # A name alone says nothing about the website.
+    ([("nobody", "Google")], {}),                                # Two websites and neither has this username.
+    ([("Google:WORK@example.test", "Google")], {0: "work"}),
+    ([("a", "GitHub"), ("b", "GitHub")], {}),                    # Two keys for one website.
+    ([("a", "GitHub"), ("me@example.test", "GitHub")], {1: "hub"}),
+    ([("owner", "co.uk")], {}),
+])
+def test_a_suggestion_needs_one_clear_answer(names, expected):
+    targets = {"hub": (transfer._names("https://github.com/login"), "me@example.test"),
+               "work": (transfer._names("https://accounts.google.com/"), "work@example.test"),
+               "home": (transfer._names("https://mail.google.com/"), "home@example.test"),
+               "shop": (transfer._names("https://www.fictional.co.uk/"), "owner")}
+    items = [{"name": name, "issuer": issuer} for name, issuer in names]
+    assert transfer._suggest(items, targets) == expected
+
+
+def test_one_unusual_key_does_not_block_the_others_and_later_fields_are_skipped(websites):
+    store, _ = websites
+    later = field(9, b"later") + field(70, 5) + varint(11 << 3 | 1) + bytes(8) + varint(12 << 3 | 5) + bytes(4)
+    review = transfer.batch_preview(store, [uri([key(b"fictional-key-0009", "Bank:owner", "Bank", algorithm=2),
+                                                 key(b"fictional-key-0001", "owner", "GitHub", extra=later)])])
+    assert review["unsupported"] == ["Bank · Bank:owner"]
+    assert [(item["index"], item["label"]) for item in review["accounts"]] == [(0, "GitHub · owner")]
+    assert "suggested" in review["accounts"][0]
+
+
+def test_hundreds_of_websites_are_offered_and_connected_quickly(websites):
+    from account_access import website
+    store, _ = websites
+    config = store.config()
+    with store.db() as db:
+        for number in range(480):
+            handle, config.accounts[handle] = website.profile(f"https://service-{number}.com/login")
+            store.put("credential:" + handle, {"username": "owner@example.test", "password": "fictional"}, db=db)
+    store.configure(config)
+    keys = [key(b"fictional-key-%04d" % number, "owner", f"service-{number}") for number in range(100)]
+    started = time.monotonic()
+    review = transfer.batch_preview(store, [uri(keys)])
+    previewed = time.monotonic()
+    chosen = [{"source": item["suggested"], "index": item["index"]} for item in review["accounts"]]
+    assert len(chosen) == 100 and len(review["sources"]) == 484
+    assert len(transfer.batch_apply(store, review["id"], chosen)["sources"]) == 100
+    assert previewed - started < 5 and time.monotonic() - previewed < 10, (previewed - started, time.monotonic() - previewed)

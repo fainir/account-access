@@ -4,10 +4,108 @@ import Foundation
 import CoreFoundation
 import Security
 import UniformTypeIdentifiers
+import AVFoundation
 import CoreImage
+import Vision
 import CoreBluetooth
 import ServiceManagement
 import Darwin
+
+/// Reads QR codes from this Mac's camera while its owner holds a phone up to it.
+/// Android does not allow a picture of an authenticator export, so a camera is the way to read it.
+/// Every frame is dropped after it is read. Nothing is recorded or saved.
+final class QRCodeCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+    let session = AVCaptureSession()
+    private let queue = DispatchQueue(label: "com.fainir.accountaccess.camera", qos: .userInitiated)
+    private let found: ([String]) -> Void
+    private var stopped = false  // Only used on the queue.
+
+    init(found: @escaping ([String]) -> Void) { self.found = found }
+
+    static var available: Bool { AVCaptureDevice.default(for: .video) != nil }
+
+    func start() -> Bool {
+        guard let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera) else { return false }
+        let output = AVCaptureVideoDataOutput()
+        output.alwaysDiscardsLateVideoFrames = true
+        output.setSampleBufferDelegate(self, queue: queue)
+        session.beginConfiguration()
+        guard session.canAddInput(input), session.canAddOutput(output) else { session.commitConfiguration(); return false }
+        session.addInput(input)
+        session.addOutput(output)
+        if session.canSetSessionPreset(.hd1920x1080) { session.sessionPreset = .hd1920x1080 }  // An export QR is dense.
+        session.commitConfiguration()
+        queue.async { if !self.stopped { self.session.startRunning() } }
+        return true
+    }
+
+    func stop() {
+        queue.async { self.stopped = true; self.session.stopRunning() }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard !stopped, let frame = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        let texts = Self.texts(VNImageRequestHandler(cvPixelBuffer: frame, options: [:]))
+        if !texts.isEmpty { found(texts) }
+    }
+
+    static func texts(_ handler: VNImageRequestHandler) -> [String] {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        guard (try? handler.perform([request])) != nil else { return [] }
+        return (request.results ?? []).compactMap(\.payloadStringValue)
+    }
+}
+
+/// Collects the QR codes of one authenticator export. It reads only their numbering, never a key.
+struct AuthenticatorExport {
+    struct Part: Equatable { let size: Int, index: Int, batch: UInt64 }
+    enum Step: Equatable { case ignored, another, repeated, next(read: Int, of: Int), complete }
+    private(set) var texts: [Int: String] = [:]
+    private var first: Part?
+
+    var complete: [String]? {
+        guard let first, texts.count == first.size else { return nil }
+        return texts.sorted { $0.key < $1.key }.map(\.value)
+    }
+
+    mutating func add(_ text: String) -> Step {
+        if text.hasPrefix("otpauth://") { return .another }
+        guard let part = Self.part(text) else { return .ignored }
+        if let first, first.size != part.size || first.batch != part.batch { texts = [:] }  // The owner started a new export.
+        first = part
+        if texts[part.index] == text { return complete == nil ? .repeated : .complete }
+        texts[part.index] = text
+        return complete == nil ? .next(read: texts.count, of: part.size) : .complete
+    }
+
+    static func part(_ text: String) -> Part? {
+        guard text.utf8.count <= 32000, text.hasPrefix("otpauth-migration://offline?"),
+              let items = URLComponents(string: text)?.queryItems, items.count == 1, items[0].name == "data",
+              let data = items[0].value.flatMap({ Data(base64Encoded: $0) }) else { return nil }
+        var bytes = Array(data)[...], numbers: [UInt64: UInt64] = [:]
+        func number() -> UInt64? {
+            var value: UInt64 = 0
+            for shift in stride(from: UInt64(0), to: 70, by: 7) {
+                guard let byte = bytes.popFirst() else { return nil }
+                value |= UInt64(byte & 127) << shift
+                if byte < 128 { return value }
+            }
+            return nil
+        }
+        while !bytes.isEmpty {
+            guard let tag = number() else { return nil }
+            switch tag & 7 {
+            case 0: guard let value = number() else { return nil }; numbers[tag >> 3] = value
+            case 2: guard let length = number(), length <= UInt64(bytes.count) else { return nil }; bytes = bytes.dropFirst(Int(length))
+            default: return nil
+            }
+        }
+        let size = max(numbers[3] ?? 1, 1), index = numbers[4] ?? 0
+        guard size <= 16, index < size else { return nil }
+        return Part(size: Int(size), index: Int(index), batch: numbers[5] ?? 0)
+    }
+}
 
 // Advertise only a fresh public discovery UUID while the owner displays this QR.
 // Login messages still use the QR's certificate-pinned HTTPS endpoint.
@@ -234,12 +332,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var mailboxKind: NSPopUpButton!
     var factorMailboxMenu: NSPopUpButton?
     var factorEntryViews: [NSView] = []
-    var authenticatorBatchMenus: [(String, NSPopUpButton)] = []
+    var authenticatorBatchMenus: [(Int, NSPopUpButton)] = []
     var authenticatorBatchButton: NSButton?
     var authenticatorBatchNotice: NSTextField?
     var authenticatorBatchPreviewID: String?
     var authenticatorBatchTargets: [[String: Any]] = []
     var authenticatorBatchGeneration = 0
+    var authenticatorCamera: QRCodeCamera?
+    var authenticatorExport = AuthenticatorExport()
     var editingMailbox: String?
     enum MailboxRetryContext {
         case connect(provider: Int, username: String, host: String, port: String)
@@ -499,6 +599,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         phonePairingAdvertiser?.stop()
         phonePairingAdvertiser = nil
         phonePairingPayload = nil
+        stopAuthenticatorCamera()
         ownerSetupContext.invalidate()
         systemApprovalProgress = nil
         if !preservingDeviceEmailReview { clearDeviceEmailReview() }
@@ -1120,12 +1221,12 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "account_not_connected": "Connect the configured Gmail account through Manage permissions first.",
             "provider_rejected_access": "The email provider rejected this connection. Reconnect the mailbox in Verification.",
             "network_unavailable": "The email provider could not be reached. Your saved setup is preserved; try Check email connection when it is online.",
-            "invalid_authenticator_export": "This image is not a supported Authenticator transfer QR. Choose a complete export or the website's original setup QR.",
+            "invalid_authenticator_export": "This QR code is not a supported Authenticator export. Use a complete export or the website's original setup QR.",
             "authenticator_export_incomplete": "Choose all QR images from the same Google Authenticator export together. No account was changed.",
             "authenticator_export_mismatch": "These QR images are duplicated or come from different exports. Choose each image from one complete export.",
             "unsupported_authenticator_settings": "This authenticator uses settings that are not supported yet. Six-digit SHA-1 TOTP is required.",
-            "authenticator_preview_expired": "The import preview expired. Choose the QR image again.",
-            "authenticator_selection_changed": "The connected account changed during the preview. Choose the QR image again and review the account.",
+            "authenticator_preview_expired": "The import review expired after 10 minutes. Read the QR codes again.",
+            "authenticator_selection_changed": "A website changed during the review. Nothing was saved. Read the QR codes again.",
             "password_sync_requires_https_origin": "Enter only the HTTPS server address, without a path or query.",
             "invalid_password_sync_link": "Check the password source details and replacement token. Reopen Password sync if this form is out of date.",
             "password_sync_not_connected": "This password source was removed. Refresh Password sync before connecting it again.",
@@ -1446,7 +1547,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let fields = ["password", "one_time_code", "numeric_input", "email_input"]
         let markers = Set(["login", "sms", "email", "totp", "device", "passkey", "captcha", "admin", "action", "recovery", "unknown", "method"])
         let phases = ["password_submit_attempted", "identity_submit_attempted", "sms_requested", "email_requested", "sms_code_filled", "email_code_filled", "totp_code_filled", "sms_submit_attempted", "email_submit_attempted", "totp_submit_attempted"]
-        guard Set(diagnostic.keys) == Set(["schema", "page", "forms", "fields", "field_counts", "visible_field_counts", "markers", "progress"]),
+        let checks = ["answer": "the website's answer", "automatic": "an automatic check page", "background": "a background request",
+                      "widget": "a check on the page", "words": "the words on the page"]
+        guard Set(diagnostic.keys).subtracting(["checks"]) == Set(["schema", "page", "forms", "fields", "field_counts", "visible_field_counts", "markers", "progress"]),
+              let seen = diagnostic["checks"] == nil ? [] : diagnostic["checks"] as? [String],
+              seen.count <= checks.count, seen.allSatisfy({ checks[$0] != nil }),
               integer(diagnostic["schema"], maximum: 1) == 1, let page = route(diagnostic["page"]),
               let forms = diagnostic["forms"] as? [[String: Any]], forms.count <= 8,
               let present = diagnostic["fields"] as? [String: Any], Set(present.keys) == Set(fields),
@@ -1475,6 +1580,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         for marker in markers.sorted() where boolean(matches[marker]) == true {
             lines.append("Seen on the page: " + marker)
         }
+        if !seen.isEmpty { lines.append("Check for humans seen in: " + seen.compactMap { checks[$0] }.joined(separator: ", ")) }
         for (key, value) in progress {
             if key == "method" {
                 guard let method = value as? String, ["email", "sms", "totp"].contains(method) else { return "" }
@@ -2417,7 +2523,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
 
         let authenticators = linked.filter { $0["kind"] as? String == "totp" }.count
-        let auth = card("Authenticator app", "In Google Authenticator, choose Transfer codes → Export codes. Import the QR images once to generate codes locally for linked accounts.",
+        let auth = card("Authenticator app", "Connect it once for all your websites. Show the export from Google Authenticator to this Mac's camera, and codes are generated here when a website asks.",
                         status: authenticators > 0 ? "\(authenticators) linked" : nil)
         buttons(in: auth, [("Import my authenticator accounts", #selector(showAuthenticatorImport)),
                            ("Review saved authenticators", #selector(showFactors))])
@@ -4488,7 +4594,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
         factorMailboxChanged()
         if kind == "totp" {
-            label("Use the website's setup key, or Google Authenticator → Transfer codes → Export codes. Unlock your phone and export your accounts. Select all QR images from that export together, then choose the matching account. Your phone keeps generating codes.", 14, .secondaryLabelColor)
+            label("Use the website's setup key, or Google Authenticator → Transfer accounts → Export accounts. Select all QR images from that export together, then choose the matching account. Your phone keeps generating codes.", 14, .secondaryLabelColor)
             label("Importing copies the authenticator key to this Mac for unattended login. The key stays encrypted locally. A push, passkey or fingerprint approval still needs you.", 14, .secondaryLabelColor)
             action("Import authenticator QR images", #selector(readAuthenticatorQR))
         } else if kind == "imap" {
@@ -4575,22 +4681,108 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
 
     @objc func showAuthenticatorImport() {
         guard !busy else { return }
-        guard sources.contains(where: { $0["kind"] as? String == "totp" && !($0["accounts"] as? [String] ?? []).isEmpty }) else {
+        guard sources.contains(where: { $0["kind"] as? String == "totp" && !($0["accounts"] as? [String] ?? []).isEmpty })
+            || accounts.contains(where: { Self.isAddedWebsite($0["account"] as? String ?? "") && $0["saved_login_available"] as? Bool == true }) else {
             section = "automatic-setup"
-            page("Import your website logins first", "Authenticator keys must be linked to supported websites you have configured. No authenticator or account permission has changed.")
+            page("Import your website logins first", "Authenticator keys are matched to your saved website logins. No authenticator or account permission has changed.")
             primary("Import my passwords", #selector(importPasswords))
             action("Review supported websites", #selector(backToConnections))
             action("Back to automatic sign-in", #selector(showAutomaticSetup))
             return
         }
         section = "automatic-setup"
-        page("Connect Google Authenticator", "Your phone keeps generating codes. This copies the selected keys to encrypted storage on this Mac for automatic sign-in.")
-        card("1  On your phone", "In Google Authenticator, choose Transfer codes → Export codes. Unlock the app and select only the accounts you want to connect.")
-        card("2  On this Mac", "Choose all QR images from the same export together (PNG or JPEG). Keep the images private. Anyone with a copy can generate your codes. Never paste them in chat.")
-        card("3  Review before saving", "Match each account to its saved login. Only the matches you approve are linked. Remove the QR image files after importing.")
-        primary("Choose QR images", #selector(readAuthenticatorBatchQR))
+        page("Connect Google Authenticator", "Once for all your websites. Your phone keeps generating codes. This copies the keys you choose to encrypted storage on this Mac.")
+        card("1  On your phone", "In Google Authenticator, open the menu and choose Transfer accounts → Export accounts. Select the accounts you want to connect.")
+        card("2  On this Mac", "Hold the QR code on your phone up to this Mac's camera. The camera is only used on the next screen, and no picture is saved.")
+        card("3  Review before saving", "Account Access matches each key to your saved login. Nothing is connected until you approve.")
+        label("Show the QR code only to this Mac. Anyone with a picture of it can generate your codes. If you choose images instead, use all PNG or JPEG images of one export and delete them afterwards.", 13, .secondaryLabelColor)
+        if QRCodeCamera.available {
+            primary("Scan with this Mac's camera", #selector(scanAuthenticator))
+            action("Choose QR images instead", #selector(readAuthenticatorBatchQR))
+        } else {
+            primary("Choose QR images", #selector(readAuthenticatorBatchQR))
+        }
         action("Use a website setup key instead", #selector(showFactors))
         action("Back to automatic sign-in", #selector(showAutomaticSetup))
+    }
+
+    @objc func scanAuthenticator() {
+        guard !busy else { return }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: showAuthenticatorCamera()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { allowed in
+                DispatchQueue.main.async {
+                    guard !self.busy, self.section == "automatic-setup" else { return }
+                    if allowed { self.showAuthenticatorCamera() } else { self.showCameraHelp() }
+                }
+            }
+        default: showCameraHelp()
+        }
+    }
+
+    func showCameraHelp() {
+        section = "automatic-setup"
+        page("Allow the camera first", "Turn on Account Access in System Settings → Privacy & Security → Camera. Then scan again. No account was changed.")
+        primary("Open camera settings", #selector(openCameraSettings))
+        action("Scan again", #selector(scanAuthenticator))
+        action("Choose QR images instead", #selector(readAuthenticatorBatchQR))
+        action("Back to automatic sign-in", #selector(showAutomaticSetup))
+    }
+
+    @objc func openCameraSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera")!)
+    }
+
+    func showAuthenticatorCamera() {
+        section = "automatic-setup"
+        page("Show the QR code to this Mac", "Hold your phone about 20 cm from the camera, with the screen bright and the whole QR code visible.")
+        authenticatorExport = AuthenticatorExport()
+        let camera = QRCodeCamera { [weak self] texts in DispatchQueue.main.async { self?.readAuthenticatorCodes(texts) } }
+        guard camera.start() else {
+            fail(Failure.message("This Mac's camera is not available. Close other apps that use it, or choose QR images instead. No account was changed."), retry: #selector(showAuthenticatorImport))
+            return
+        }
+        authenticatorCamera = camera
+        let view = NSView()
+        view.wantsLayer = true
+        view.setAccessibilityLabel("Camera preview")
+        let preview = AVCaptureVideoPreviewLayer(session: camera.session)
+        preview.videoGravity = .resizeAspectFill
+        preview.cornerRadius = 12
+        preview.masksToBounds = true
+        view.layer = preview
+        stack.addArrangedSubview(view)
+        view.widthAnchor.constraint(equalToConstant: 480).isActive = true
+        view.heightAnchor.constraint(equalToConstant: 300).isActive = true
+        authenticatorBatchNotice = label("Looking for a QR code…", 15)
+        action("Cancel", #selector(showAuthenticatorImport))
+    }
+
+    func stopAuthenticatorCamera() {
+        authenticatorCamera?.stop()
+        authenticatorCamera = nil
+        authenticatorExport = AuthenticatorExport()
+    }
+
+    /// Continues by itself when every QR code of the export was read.
+    func readAuthenticatorCodes(_ texts: [String]) {
+        guard authenticatorCamera != nil, !busy else { return }
+        for text in texts {
+            switch authenticatorExport.add(text) {
+            case .ignored: break
+            case .another: authenticatorBatchNotice?.stringValue = "This is one website's setup code. Show the export from Google Authenticator."
+            case .repeated: break
+            case .next(let read, let size):
+                NSSound(named: "Tink")?.play()
+                authenticatorBatchNotice?.stringValue = "Read \(read) of \(size). Tap Next on your phone and show the next QR code."
+            case .complete:
+                guard let parts = authenticatorExport.complete else { return }
+                NSSound(named: "Tink")?.play()
+                reviewAuthenticatorExport(parts)
+                return
+            }
+        }
     }
 
     @objc func readAuthenticatorBatchQR() {
@@ -4599,6 +4791,10 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             fail(Failure.message("Choose a complete Google Authenticator transfer export to connect several accounts together. For a website's original setup QR, choose its authenticator in Verification instead."), retry: #selector(showFactors))
             return
         }
+        reviewAuthenticatorExport(texts)
+    }
+
+    func reviewAuthenticatorExport(_ texts: [String]) {
         busy = true
         page("Reviewing your authenticator export", "Keys stay in the encrypted local service. Nothing is enrolled until you approve the website mappings.")
         progress()
@@ -4617,7 +4813,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             } catch {
                 DispatchQueue.main.async {
                     guard generation == self.authenticatorBatchGeneration else { self.busy = false; return }
-                    self.fail(error, retry: #selector(self.showFactors))
+                    self.fail(error, retry: #selector(self.showAuthenticatorImport))
                 }
             }
         }
@@ -4641,23 +4837,28 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     }
 
     @objc func authenticatorBatchChanged() {
-        let chosen = authenticatorBatchMenus.compactMap { $0.1.selectedItem?.representedObject as? Int }
+        let chosen = authenticatorBatchMenus.compactMap { $0.1.selectedItem?.representedObject as? String }
         let duplicates = Set(chosen).count != chosen.count
         authenticatorBatchButton?.isEnabled = !chosen.isEmpty && !duplicates
         authenticatorBatchNotice?.stringValue = duplicates
-            ? "A key can be selected for only one website source. Review the duplicate selection."
-            : "Only selected keys will be saved. Unselected keys are discarded."
+            ? "Two keys use the same website. Choose one of them."
+            : chosen.count == authenticatorBatchMenus.count ? "Every key will be connected."
+            : "\(chosen.count) of \(authenticatorBatchMenus.count) keys will be connected. The others are not saved."
     }
 
     func chooseAuthenticatorBatch(_ preview: [String: Any]) {
         guard let ident = preview["id"] as? String,
               ident.range(of: "^[a-f0-9]{48}$", options: .regularExpression) != nil,
               let entries = preview["accounts"] as? [[String: Any]], (1...100).contains(entries.count),
-              let offered = preview["sources"] as? [[String: Any]], (1...100).contains(offered.count) else {
-            fail(Failure.message("This authenticator review is unavailable. Choose the complete export again."), retry: #selector(showFactors))
+              let offered = preview["sources"] as? [[String: Any]], (1...10_000).contains(offered.count) else {
+            fail(Failure.message("This authenticator review is unavailable. Read the complete export again."), retry: #selector(showAuthenticatorImport))
             return
         }
-        let targets = offered.filter(hasRequiredStandardLogin)
+        let ready = Set(accounts.filter { $0["saved_login_available"] as? Bool == true }.compactMap { $0["account"] as? String })
+        let targets = offered.filter { target in
+            let linked = target["accounts"] as? [String] ?? []
+            return !linked.isEmpty && linked.allSatisfy { Self.isAddedWebsite($0) } ? linked.allSatisfy(ready.contains) : hasRequiredStandardLogin(target)
+        }
         guard !targets.isEmpty else {
             discardAuthenticatorBatchID(ident)
             page("Import your website logins first", "Import the matching passwords before linking your authenticator.")
@@ -4666,31 +4867,49 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             return
         }
         section = "automatic-setup"
-        page("Connect your authenticator accounts", "Match each selected key to its website and account. Nothing is enrolled until you approve the mappings.")
+        page("Check where each key belongs", "Keys are matched by their names. Correct any that is wrong. Nothing is connected until you approve.")
         authenticatorBatchPreviewID = ident
         authenticatorBatchTargets = targets
-        card("Approve local automatic sign-in", "Each selected key replaces that website's saved authenticator key and is copied to this Mac for automatic sign-in. Keys stay encrypted locally. Existing approved reads are unchanged; unselected keys are discarded.")
-        for target in targets {
-            guard let id = target["id"] as? String else { continue }
-            let title = target["label"] as? String ?? "Website authenticator"
-            label(title, 14, .labelColor, .semibold)
-            let menu = NSPopUpButton()
-            menu.setAccessibilityLabel("Authenticator key for " + title)
-            menu.addItem(withTitle: "Do not import")
+        let names = targets.compactMap { target in (target["id"] as? String).map { ($0, target["label"] as? String ?? "Website") } }
+            .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
+        let known = Set(names.map(\.0))
+        let matched = entries.filter { known.contains($0["suggested"] as? String ?? "") }
+        let others = entries.filter { !known.contains($0["suggested"] as? String ?? "") }
+        func rows(_ entries: [[String: Any]]) {
             for entry in entries {
                 guard let index = entry["index"] as? Int, (0..<100).contains(index) else { continue }
-                menu.addItem(withTitle: entry["label"] as? String ?? "Authenticator account")
-                menu.lastItem?.representedObject = index
+                let title = entry["label"] as? String ?? "Authenticator account"
+                label(title, 14, .labelColor, .semibold)
+                let button = NSPopUpButton()
+                button.setAccessibilityLabel("Website for " + title)
+                let menu = NSMenu()
+                menu.addItem(NSMenuItem(title: "Do not connect", action: nil, keyEquivalent: ""))
+                var suggested = 0
+                for (id, name) in names {
+                    let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                    item.representedObject = id
+                    menu.addItem(item)
+                    if id == entry["suggested"] as? String { suggested = menu.numberOfItems - 1 }
+                }
+                button.menu = menu
+                button.selectItem(at: suggested)
+                button.target = self
+                button.action = #selector(authenticatorBatchChanged)
+                stack.addArrangedSubview(button)
+                button.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+                authenticatorBatchMenus.append((index, button))
             }
-            menu.target = self
-            menu.action = #selector(authenticatorBatchChanged)
-            stack.addArrangedSubview(menu)
-            menu.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
-            authenticatorBatchMenus.append((id, menu))
         }
-        authenticatorBatchNotice = label("Only selected keys will be saved. Unselected keys are discarded.", 13, .secondaryLabelColor)
-        authenticatorBatchButton = primary("Import selected authenticators", #selector(applyAuthenticatorBatch))
-        action("Cancel authenticator import", #selector(cancelAuthenticatorBatch))
+        rows(matched)
+        if !others.isEmpty {
+            card(matched.isEmpty ? "Choose the website of each key" : "No clear match", "Choose a website only if you recognise the key. The rest stay on your phone as before.")
+            rows(others)
+        }
+        let left = preview["unsupported"] as? [String] ?? []
+        if !left.isEmpty { card("Not supported yet", left.joined(separator: "\n") + "\nThese keys use other settings and stay on your phone only.") }
+        authenticatorBatchNotice = label("", 13, .secondaryLabelColor)
+        authenticatorBatchButton = primary("Connect these keys", #selector(applyAuthenticatorBatch))
+        action("Cancel", #selector(cancelAuthenticatorBatch))
         authenticatorBatchChanged()
     }
 
@@ -4699,14 +4918,14 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     @objc func applyAuthenticatorBatch() {
         guard !busy, let ident = authenticatorBatchPreviewID,
               authenticatorBatchButton?.isEnabled == true else { return }
-        let selections: [[String: Any]] = authenticatorBatchMenus.compactMap { source, menu in
-            guard let index = menu.selectedItem?.representedObject as? Int else { return nil }
+        let selections: [[String: Any]] = authenticatorBatchMenus.compactMap { index, menu in
+            guard let source = menu.selectedItem?.representedObject as? String else { return nil }
             return ["source": source, "index": index]
         }
         guard !selections.isEmpty else { return }
         let selected = Set(selections.compactMap { $0["source"] as? String })
         let targets = authenticatorBatchTargets.filter { selected.contains($0["id"] as? String ?? "") }
-        guard targets.count == selected.count, targets.allSatisfy(hasRequiredStandardLogin) else {
+        guard targets.count == selected.count else {
             cancelAuthenticatorBatch()
             return
         }
@@ -4730,7 +4949,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             } catch {
                 DispatchQueue.main.async {
                     guard generation == self.authenticatorBatchGeneration else { self.busy = false; return }
-                    self.fail(error, retry: #selector(self.showFactors))
+                    self.fail(error, retry: #selector(self.showAuthenticatorImport))
                 }
             }
         }
@@ -4837,7 +5056,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         for account in linked {
             // A transfer for a new website only completes local setup. Its
             // first network request belongs to the agent's approved task.
-            if catalog.contains(where: { $0["id"] as? String == account && Self.isStandardSite($0) }) {
+            if Self.isAddedWebsite(account) || catalog.contains(where: { $0["id"] as? String == account && Self.isStandardSite($0) }) {
                 continue
             }
             if let explanation = verificationRetryBlock(account) {

@@ -77,6 +77,7 @@ cat > "$AC_APP/Contents/Info.plist" <<'PLIST'
 <key>AccountAccessBrowserExtensionFormat</key><integer>1</integer>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSCameraUsageDescription</key><string>Account Access uses the camera to read the QR codes of your authenticator export. No picture is saved.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Account Access uses Bluetooth while you pair an Android phone, so Android can ask you to confirm this computer. Login messages use encrypted private Wi-Fi.</string>
 </dict></plist>
 PLIST
@@ -88,11 +89,11 @@ fi
 if [ -n "${ACCOUNT_ACCESS_SIGNING_IDENTITY:-}" ]; then
   codesign --force --options runtime --timestamp --identifier com.fainir.accountaccess.background \
     --sign "$ACCOUNT_ACCESS_SIGNING_IDENTITY" "$AC_APP/Contents/MacOS/AccountAccessBackground"
-  codesign --force --options runtime --timestamp \
+  codesign --force --options runtime --timestamp --entitlements "$AC_SOURCE/macos/AccountAccess.entitlements" \
     --sign "$ACCOUNT_ACCESS_SIGNING_IDENTITY" "$AC_APP"
 else
   codesign --force --identifier com.fainir.accountaccess.background --sign - "$AC_APP/Contents/MacOS/AccountAccessBackground"
-  codesign --force --sign - "$AC_APP"
+  codesign --force --entitlements "$AC_SOURCE/macos/AccountAccess.entitlements" --sign - "$AC_APP"
 fi
 ditto -c -k --keepParent "$AC_APP" "$AC_OUTPUT/Account-Access-Mac.zip"
 printf '%s\n' "$AC_OUTPUT/Account-Access-Mac.zip"

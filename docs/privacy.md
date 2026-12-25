@@ -79,6 +79,9 @@ rather than saved as a message archive. Local settings keep the selected SMS app
 association metadata and last delivery time/status. The manual six-digit code
 option uses the same delivery restrictions.
 
+The Mac app uses the camera only on the screen that reads an authenticator export,
+after you allow it in macOS. It reads the QR code in memory. No picture is saved or sent.
+
 ## Retention, access, correction and removal
 
 Saved credentials and reusable connections remain until replaced or removed.

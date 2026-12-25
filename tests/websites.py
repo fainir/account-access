@@ -360,7 +360,7 @@ def website(kind="native", *, method=None):
     def accepts(token, code):
         state.codes += 1
         expected = state.pending.pop(token, None)
-        good = pyotp.TOTP(DEMO_SEED).verify(code, valid_window=1) if state.method == "totp" else code == expected
+        good = pyotp.TOTP(DEMO_SEED).verify(code, valid_window=1) if state.method in {"totp", "unnamed"} else code == expected
         if expected and good:
             state.sessions.add(token)
         return bool(expected and good)
@@ -420,7 +420,7 @@ def website(kind="native", *, method=None):
         if path == "/lookup":
             state.closing.wait(6)
             return request.reply("{}", kind="application/json")
-        if path == "/checked":
+        if path == "/checked" or state.kind == "guarded":
             return request.reply("Just a moment...", 403, headers=[("cf-mitigated", "challenge")])
         if path == "/encoded":
             return request.reply("{}", 401, kind="application/json")
@@ -431,7 +431,7 @@ def website(kind="native", *, method=None):
             return request.reply('<form><input type="password" autocomplete="new-password"></form>')
         if path == "/code" and request.command == "GET":
             copy = {"totp": "Enter the code from your authenticator app.", "sms": "We sent a text message to your phone.",
-                    "email": "We emailed a code to o***@example.test.", None: ""}[state.method]
+                    "email": "We emailed a code to o***@example.test.", "unnamed": "", None: ""}[state.method]
             return request.reply(code_form(copy) + (CHECKED.replace("KIND", json.dumps(state.kind)) if state.kind.endswith("code") else ""))
         if path == "/code":
             good = accepts(token, parse_qs(body).get("otp_attempt", [""])[0])

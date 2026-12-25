@@ -790,3 +790,32 @@ The owner installed the update on December 24 at 23:09 and restarted the Mac at 
 | Work while idle | 1.17 s of processor time in 40 s, about 3% of one processor, as in build 143 |
 
 The owner's check (D108) and the account menu as proof (D110) still need one real sign-in each on this build.
+
+## One authenticator import for every website
+
+On December 25 the owner asked why anything has to be done for a single website. Passwords, the mailbox and the
+phone are connected once. The authenticator was not, although this file and the ledger said so:
+
+| Question | Answer before this change |
+|---|---|
+| Which websites did an authenticator import offer? | Only accounts whose authenticator was prepared one by one. An imported website was never on the list |
+| Could the owner's phone deliver the export? | No. [Android blocks screenshots of it](https://github.com/jamie-mh/AuthenticatorPro/wiki/Importing-from-Google-Authenticator), and the app accepted only image files |
+| What did one unusual key do? | It refused the whole export |
+| What continued a website that had asked for a code? | A click on that website |
+
+Now one review offers every website with a saved login (D111). A key whose own label names exactly one of them is
+preselected. With several logins the saved username decides, and without one clear answer the owner chooses.
+Nothing is saved before the approval, which saves everything or nothing. The export is read with the Mac's camera
+(D112). A request that waited for a code finishes by itself. D109 is part of the same change: the saved details name
+where a check for humans was seen.
+
+| Check | Result |
+|---|---|
+| Imported websites in a real browser | a request stops at the code page, one import follows, and the same request completes. One password and one code are used, and no website is opened or prepared by hand. Also when the page does not say which code it wants |
+| Changes during the review | a changed login, a removed website, a new address, another key or an expired review save nothing |
+| A failure while saving | every website, key and permission stays as it was |
+| 484 websites and 100 keys | review and approval take under half a second in the service; the review screen opens in under 3 seconds |
+| Camera | a rendered phone screen with ten keys, turned, blurred and darker, is read from a 1920 x 1080 picture. Three QR codes are collected in any order, and a second export never mixes with the first |
+
+Not proven yet: a real phone in front of the camera of a signed app, and a real website that asks for the
+owner's authenticator. Both need build 145.

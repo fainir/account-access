@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import CryptoKit
+import Vision
 
 final class VerificationRetryFixture: URLProtocol {
     static var verificationRequests = 0
@@ -1024,6 +1025,85 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         print("PASS: 700 websites share one searchable list, stopped ones stay visible and every screen opens (\(String(format: "%.2f", ready)) s, all \(String(format: "%.2f", all)) s)")
     }
 
+    /// One review covers hundreds of websites: matches are preselected and the owner approves once.
+    static func checkAuthenticatorReview(_ owner: AccountAccess) {
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let earlier = (owner.accounts, owner.sources, owner.catalog)
+        defer { (owner.accounts, owner.sources, owner.catalog) = earlier }
+        let sites = (0..<480).map { "website-" + String(format: "%024x", $0) }
+        owner.accounts = sites.map { ["account": $0, "saved_login_available": $0 != sites[7]] }
+        owner.sources = []
+        owner.showAuthenticatorImport()
+        var buttons: [NSButton] { descendants(owner.stack).compactMap { $0 as? NSButton } }
+        precondition(buttons.contains { $0.title == (QRCodeCamera.available ? "Scan with this Mac's camera" : "Choose QR images") })
+        precondition(buttons.contains { $0.title.hasPrefix("Choose QR images") })
+        let offered: [[String: Any]] = sites.enumerated().map { ["id": $1 + "-totp", "accounts": [$1], "label": "service-\($0).com"] }
+        let entries: [[String: Any]] = (0..<100).map { index in
+            index < 60 ? ["index": index, "label": "Service \(index) · owner", "suggested": sites[index] + "-totp"]
+                : ["index": index, "label": "Unknown \(index)"]
+        }
+        let started = Date()
+        owner.chooseAuthenticatorBatch(["id": String(repeating: "b", count: 48), "accounts": entries, "sources": offered,
+                                        "unsupported": ["Bank · owner"]])
+        let seconds = Date().timeIntervalSince(started)
+        precondition(seconds < 3, "A long authenticator review took \(seconds) seconds")
+        let menus = Dictionary(uniqueKeysWithValues: owner.authenticatorBatchMenus)
+        precondition(menus.count == 100)
+        for index in 0..<100 {  // Website 7 has no saved login any more, so its key waits for a choice.
+            let expected = index < 60 && index != 7 ? sites[index] + "-totp" : nil
+            precondition(menus[index]!.selectedItem?.representedObject as? String == expected)
+            precondition(menus[index]!.itemArray.compactMap { $0.representedObject as? String }.count == 479)
+        }
+        precondition(owner.authenticatorBatchButton?.isEnabled == true)
+        precondition(owner.authenticatorBatchNotice?.stringValue == "59 of 100 keys will be connected. The others are not saved.")
+        let texts = descendants(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue }
+        precondition(texts.contains("Not supported yet") && texts.contains { $0.hasPrefix("Bank · owner") })
+        owner.authenticatorBatchPreviewID = nil
+        owner.showAutomaticSetup()
+        print("PASS: one authenticator review offers every saved website, preselects clear matches and stays fast")
+    }
+
+    static func checkAuthenticatorExport() {
+        func number(_ value: UInt64) -> [UInt8] { value < 128 ? [UInt8(value)] : [UInt8(value & 127) | 128] + number(value >> 7) }
+        func export(_ index: UInt64, of size: UInt64, batch: UInt64, keys: Int = 10) -> String {
+            var bytes: [UInt8] = []
+            for key in 0..<keys {
+                let name = Array("Fictional service \(index)-\(key):owner@example.test".utf8)
+                let item = [10, 20] + (0..<20).map { UInt8(($0 * 37 + key * 11 + Int(index)) & 255) } + [18] + number(UInt64(name.count)) + name + [32, 1, 40, 1, 48, 2]
+                bytes += [10] + number(UInt64(item.count)) + item
+            }
+            bytes += [16, 1, 24] + number(size) + [32] + number(index) + [40] + number(batch)
+            var parts = URLComponents(string: "otpauth-migration://offline")!
+            parts.percentEncodedQuery = "data=" + Data(bytes).base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+            return parts.string!
+        }
+        var read = AuthenticatorExport()
+        let parts = (0..<3).map { export(UInt64($0), of: 3, batch: 0xffff_ffff_0000_0001) }
+        precondition(read.add("https://example.com") == .ignored && read.add("otpauth-migration://offline?data=////") == .ignored)
+        precondition(read.add("otpauth://totp/A?secret=FICTIONAL") == .another)
+        precondition(read.add(parts[1]) == .next(read: 1, of: 3) && read.add(parts[1]) == .repeated && read.complete == nil)
+        precondition(read.add(parts[0]) == .next(read: 2, of: 3) && read.add(parts[2]) == .complete && read.complete == parts)
+        let another = export(0, of: 2, batch: 9)  // A second export never mixes with the first.
+        precondition(read.add(another) == .next(read: 1, of: 2) && read.complete == nil)
+        precondition(read.add(export(1, of: 2, batch: 9)) == .complete && read.complete?.count == 2)
+        precondition(AuthenticatorExport.part(export(0, of: 17, batch: 1)) == nil && AuthenticatorExport.part(export(3, of: 3, batch: 1)) == nil)
+        // A camera sees the phone small, turned, a little blurred and with uneven light.
+        let filter = CIFilter(name: "CIQRCodeGenerator")!
+        filter.setValue(Data(parts[0].utf8), forKey: "inputMessage")
+        filter.setValue("L", forKey: "inputCorrectionLevel")
+        let code = filter.outputImage!
+        let scale = 560 / code.extent.width
+        let screen = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 640, height: 640))
+        let phone = code.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).transformed(by: CGAffineTransform(translationX: 40, y: 40)).composited(over: screen)
+        let room = CIImage(color: CIColor(red: 0.25, green: 0.22, blue: 0.2)).cropped(to: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        let seen = phone.transformed(by: CGAffineTransform(translationX: 640, y: 180).rotated(by: 0.12))
+            .applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 1.0]).composited(over: room)
+            .applyingFilter("CIColorControls", parameters: ["inputContrast": 0.75, "inputBrightness": -0.08])
+        let image = CIContext().createCGImage(seen, from: CGRect(x: 0, y: 0, width: 1920, height: 1080))!
+        precondition(QRCodeCamera.texts(VNImageRequestHandler(cgImage: image, options: [:])) == [parts[0]])
+        print("PASS: a camera picture of a full authenticator export is read, and its parts are collected in order")
+    }
+
     static func checkPendingWebsite(_ owner: AccountAccess) {
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
         func buttons() -> [NSButton] { views(owner.stack).compactMap { $0 as? NSButton } }
@@ -1050,7 +1130,10 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(owner.sources.count == 2 && !owner.sources.contains { $0["id"] as? String == draft + "-totp" })
         owner.chooseAuthenticatorBatch(["id": String(repeating: "a", count: 48),
             "accounts": [["index": 0, "label": "Fictional account"]], "sources": Array(sources.prefix(2))])
-        precondition(owner.authenticatorBatchMenus.map { $0.0 } == [saved + "-totp"])
+        // Only the target with a saved login is offered, and a key without a clear match starts unconnected.
+        precondition(owner.authenticatorBatchMenus.map { $0.0 } == [0])
+        precondition(owner.authenticatorBatchMenus[0].1.itemArray.compactMap { $0.representedObject as? String } == [saved + "-totp"])
+        precondition(owner.authenticatorBatchMenus[0].1.indexOfSelectedItem == 0 && owner.authenticatorBatchButton?.isEnabled == false)
         owner.cancelAuthenticatorBatch()
         let beforeTransfer = channel.verificationRequestCount
         precondition(owner.verifyLinkedAccounts([saved, sms]).isEmpty)
@@ -1120,7 +1203,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(text.contains("1 linked") && text.contains("SMS source saved"))
         let savedSMS = setupLabels.first { $0.stringValue == "SMS source saved" }!
         precondition(savedSMS.textColor != setupLabels.first { $0.stringValue == "Mailbox checked" }!.textColor)
-        precondition(text.contains { $0.contains("Transfer codes → Export codes") })
+        precondition(text.contains { $0.contains("Connect it once for all your websites") && $0.contains("Google Authenticator") })
         precondition(controls().contains { $0.title == "Review 1 account that needs attention" })
         precondition(controls().contains { $0.title == "Import more passwords" })
         precondition(controls().contains { $0.title == "Review SMS verification" })
@@ -1130,7 +1213,7 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(!controls().contains { $0.title.contains("Harel") || $0.title.contains("Use signed-in Chrome") })
         controls().first { $0.title == "Import my authenticator accounts" }!.performClick(nil)
         precondition(labels().contains("Connect Google Authenticator") && labels().contains { $0.contains("PNG or JPEG") })
-        precondition(controls().contains { $0.title == "Choose QR images" && $0.action == #selector(AccountAccess.readAuthenticatorBatchQR) })
+        precondition(controls().contains { $0.title.hasPrefix("Choose QR images") && $0.action == #selector(AccountAccess.readAuthenticatorBatchQR) })
         owner.showFactors()
         checkStatusContrast(setupLabels + views(owner.stack).compactMap { $0 as? NSTextField })
         precondition(!controls().contains { $0.title.contains("Harel") })
@@ -1324,6 +1407,17 @@ final class AuthenticatorBatchPreviewAction: NSObject {
                 owner.showStandardSite()
             } else if mode == "authenticator-setup" {
                 owner.showAuthenticatorImport()
+            } else if mode == "authenticator-matches" || mode == "authenticator-camera-help" {
+                let names = ["accounts.google.com", "github.com", "dashboard.fictional-host.com", "shop.fictional-store.com"]
+                let sites = names.indices.map { "website-" + String(format: "%024x", $0) }
+                owner.accounts = sites.map { ["account": $0, "saved_login_available": true] }
+                if mode == "authenticator-camera-help" { owner.showCameraHelp() } else {
+                    owner.chooseAuthenticatorBatch(["id": String(repeating: "b", count: 48), "unsupported": ["Fictional Bank · owner"],
+                        "accounts": [["index": 0, "label": "GitHub · owner-name", "suggested": sites[1] + "-totp"],
+                                     ["index": 1, "label": "Google · owner@example.test", "suggested": sites[0] + "-totp"],
+                                     ["index": 2, "label": "Fictional Cloud · owner@example.test"]],
+                        "sources": zip(sites, names).map { ["id": $0 + "-totp", "accounts": [$0], "label": $1] }])
+                }
             } else if mode == "empty-import" {
                 owner.reviewImport(["id": String(repeating: "a", count: 48), "rows": [], "unsupported": 4])
             } else if mode == "harel-sms" {
@@ -1414,13 +1508,13 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         owner.authenticatorBatchButton = importButton
         let firstMenu = NSPopUpButton(), secondMenu = NSPopUpButton()
         for menu in [firstMenu, secondMenu] {
-            menu.addItem(withTitle: "Do not import")
+            menu.addItem(withTitle: "Do not connect")
             for index in 0..<2 {
-                menu.addItem(withTitle: "Fictional key " + String(index))
-                menu.lastItem?.representedObject = index
+                menu.addItem(withTitle: "Fictional website " + String(index))
+                menu.lastItem?.representedObject = "website-" + String(index)
             }
         }
-        owner.authenticatorBatchMenus = [("first", firstMenu), ("second", secondMenu)]
+        owner.authenticatorBatchMenus = [(0, firstMenu), (1, secondMenu)]
         owner.authenticatorBatchChanged()
         precondition(!importButton.isEnabled)
         firstMenu.selectItem(at: 1)
@@ -1438,7 +1532,9 @@ final class AuthenticatorBatchPreviewAction: NSObject {
             let request = try! OwnerGatewayRoute(route, body: Data("{}".utf8))
             precondition(request.requiresSetup)
         }
-        print("PASS: batch authenticator review starts unselected, refuses duplicate keys and requires native owner authorization")
+        print("PASS: batch authenticator review refuses two keys for one website and requires native owner authorization")
+        checkAuthenticatorReview(owner)
+        checkAuthenticatorExport()
         owner.ready()
         var accountActions = descendants(owner.stack).compactMap { $0 as? NSButton }
         precondition(accountActions.contains { $0.title == "Export saved login…" && $0.action == #selector(AccountAccess.exportSavedLogin) })
@@ -1871,6 +1967,12 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(AccountAccess.verificationDetailText(malformed).isEmpty)
         malformed = firstStop; malformed["progress"] = ["password_submit_attempted": 1]
         precondition(AccountAccess.verificationDetailText(malformed).isEmpty)
+        malformed = firstStop; malformed["checks"] = ["widget", "words"]
+        precondition(AccountAccess.verificationDetailText(malformed).contains("Check for humans seen in: a check on the page, the words on the page"))
+        for invalid in [["fictional-token"], "widget", [1], Array(repeating: "widget", count: 6)] as [Any] {
+            malformed["checks"] = invalid
+            precondition(AccountAccess.verificationDetailText(malformed).isEmpty)
+        }
         let diagnosticOwner = AccountAccess(fixtureRoot: fixtureRoot, session: fixtureSession,
                                             managedAgents: blockedHelpers, ownerProfile: missingFixtureProfile)
         diagnosticOwner.accept(["accounts": [["account": "fixture", "challenges": [["id": "pending", "diagnostics": firstStop]]]],

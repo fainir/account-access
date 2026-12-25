@@ -294,14 +294,21 @@ Google Authenticator generates codes using a setup key originally supplied by th
 
 For an account already in Google Authenticator, use the transfer option first.
 
-1. On your phone, open **Google Authenticator → Transfer codes → Export codes**.
-   Select only the account you want to link. Keep the original on your phone.
-2. In Account Access, choose **Automatic sign-in → Import my authenticator accounts**.
-   The file picker expects QR images from one transfer. Use a private local
-   transfer if available. Never send an image, setup key or code in chat.
-3. Check the selected website and account, leave other entries unselected,
-   and click **Import selected authenticators**. Confirm the website's
-   sign-in result before relying on it.
+1. On your phone, open **Google Authenticator → Transfer accounts → Export accounts**.
+   Select the accounts you want to connect. They stay on your phone.
+2. In Account Access, choose **Automatic sign-in → Import my authenticator accounts**,
+   then **Scan with this Mac's camera**. Hold the QR code up to the camera. With
+   several QR codes, tap **Next** on the phone after each one. Android does not
+   allow screenshots of this screen. Images from another device also work with
+   **Choose QR images instead**. Never send an image, setup key or code in chat.
+3. Check which website each key belongs to and click **Connect these keys**. Every
+   website with a saved login is offered. A clear match is already selected.
+
+You do this once for all your websites. A website that was waiting for a code
+continues when your AI asks again or while its request is still open.
+
+Before build 145 this step offered only websites whose authenticator was prepared
+one by one, and needed image files.
 
 For a new website that gives you its own setup QR, use its individual setup.
 
@@ -316,7 +323,7 @@ If you have neither a usable transfer nor the original setup QR, use the
 website's own recovery process. Keep your existing method active until the
 website confirms that the replacement works.
 
-The published 0.7.4 preview accepts a website's standard `otpauth://totp/` setup QR/key: six digits, a 30-second period and SHA-1. Its importer does not accept Google Authenticator's different “Transfer codes / Export codes” format. **The 0.8 candidate adds local transfer-QR import:** choose **Import authenticator QR images** and select all images from one Google Authenticator export together. Select the matching account before importing. Up to 16 QR parts and 100 six-digit SHA-1 TOTP entries are supported; their batch identity, size and every part index must match. Missing parts, duplicates and mixed exports are rejected without changing enrollment. Only your selected account is enrolled; the other keys are discarded. Previews are encrypted, expire after ten minutes and become invalid if you replace or disable that source. Importing the selected key and consuming its preview commit together. The app does not read your phone screen or retrieve keys from Google's Authenticator cloud sync. Never send a private setup QR/key in chat.
+The published 0.7.4 preview accepts a website's standard `otpauth://totp/` setup QR/key: six digits, a 30-second period and SHA-1. Its importer does not accept Google Authenticator's different “Transfer codes / Export codes” format. **The 0.8 candidate adds local transfer-QR import:** scan the export with the camera, or select all images from one Google Authenticator export together. Review the matching websites before connecting. Up to 16 QR parts and 100 six-digit SHA-1 TOTP entries are supported; their batch identity, size and every part index must match. Missing parts, duplicates and mixed exports are rejected without changing enrollment. Only the keys you approve are connected; the others are discarded. Keys with other settings are named and left out. Previews are encrypted, expire after ten minutes and become invalid if you replace or disable that source. Importing the selected key and consuming its preview commit together. The app does not read your phone screen or retrieve keys from Google's Authenticator cloud sync. Never send a private setup QR/key in chat.
 
 Fingerprint, passkey, push, device and administrator approvals remain owner actions; they cannot be replaced by generating an authenticator code.
 

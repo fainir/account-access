@@ -10,7 +10,7 @@ import pytest
 from account_access import authenticator_import, browser_diagnostics, password_import, phone, website as sites, website_login
 from account_access.broker import Broker
 from account_access.demo import DEMO_PASSWORD
-from account_access.models import Configuration
+from account_access.models import Configuration, TaskRequest
 from account_access.owner import make_owner_server
 from account_access.storage import Store, load_key
 from test_authenticator_import import uri
@@ -112,6 +112,28 @@ def test_authenticator_code_completes_the_sign_in(broker, kind, path):
         broker.tick()
         assert not broker.store.pending(account)
         assert sign_in(broker, account, again=True)["status"] == "COMPLETED"
+        assert (site.logins, site.codes) == (2, 1)
+
+
+@pytest.mark.parametrize("method,reason", [("totp", "browser_totp_required"), ("unnamed", "website_code_method_unknown")])
+def test_one_authenticator_import_finishes_a_request_that_waits_for_a_code(broker, method, reason):
+    """The owner imports their authenticator once. No website is opened, prepared or checked by hand."""
+    with website("native", method=method) as site:
+        account = add(broker, site)
+        task = broker.submit("test", TaskRequest.model_validate(
+            {"key": "one", "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+        broker.advance(task)
+        waiting = broker.task("test", task)
+        assert (waiting["status"], waiting["blocked"]["reason"]) == ("NEEDS_USER", reason), waiting
+        assert (site.logins, site.codes) == (1, 0)
+        review = authenticator_import.batch_preview(broker.store, [uri()])
+        assert [source["accounts"] for source in review["sources"]] == [[account]]
+        authenticator_import.batch_apply(broker.store, review["id"], [{"source": review["sources"][0]["id"], "index": 0}])
+        broker.store.put("login-attempt:" + account, 0)
+        for _ in range(3):
+            broker.tick()
+            broker.advance(task)
+        assert broker.task("test", task)["status"] == "COMPLETED", broker.task("test", task)
         assert (site.logins, site.codes) == (2, 1)
 
 
@@ -269,6 +291,16 @@ def test_unsafe_or_unknown_pages_stop_without_sharing_the_password(broker, kind,
         assert not any(DEMO_PASSWORD in query for *_, query in site.paths)
         # A stopped sign-in is never tried again by itself.
         assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == attempts
+
+
+@pytest.mark.parametrize("kind,reason,checks", [("captcha", "browser_captcha_required", ["widget"]),
+    ("guarded", "browser_captcha_required", ["answer"]), ("checked-login", "website_refused_automatic_login", ["background"]),
+    ("passkey", "browser_passkey_required", [])])
+def test_the_saved_details_say_where_a_check_for_humans_was_seen(broker, kind, reason, checks):
+    with website(kind) as site:
+        account = add(broker, site)
+        stopped(broker, account, reason)
+        assert broker.store.get(browser_diagnostics.PREFIX + account)["diagnostics"]["checks"] == checks
 
 
 def test_a_login_page_that_moved_to_another_website_receives_nothing(broker):

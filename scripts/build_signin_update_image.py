@@ -432,6 +432,11 @@ def native_decision(options, expected):
     return True
 
 
+def app_permissions(build):
+    """From 145 the app may use the camera, to read an authenticator export that its owner holds up."""
+    return ['--entitlements', ROOT / 'macos/AccountAccess.entitlements'] if build >= 145 else []
+
+
 def sign_image(image, revision, build=132, *, reuse_baseline=False):
     expected = candidate(build)
     _, dependency = dependency_image(build, reuse_baseline)
@@ -440,7 +445,7 @@ def sign_image(image, revision, build=132, *, reuse_baseline=False):
     checked_app(app, build)
     sign = ['/usr/bin/codesign', '--force', '--options', 'runtime', '--timestamp', '--sign', IDENTITY]
     command([*sign, '--identifier', IDENTIFIER + '.background', app / 'Contents/MacOS/AccountAccessBackground'])
-    command([*sign, app])
+    command([*sign, *app_permissions(build), app])
     command(['/usr/bin/codesign', '--verify', '--deep', '--strict', '--all-architectures', app])
     identity_path = payload / 'package-identity.json'
     identity = json.loads(identity_path.read_bytes())
