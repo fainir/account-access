@@ -86,9 +86,9 @@ def candidate(build):
                          'fa7e283b38de87e87f431ad1de2b71e2e3d34bd7d5e3f44e2241d62129c0210b',
                          '5437750a4cd32598413f18d91ef87ec2afd533e346897b1a77f53dac25856c17')
     if build == 145:
-        return Candidate('962116b1ce555e3b2c8302582d7490cf297879b9',
-                         '43486c4673df17da6013cb04e167998038f99ea69ffca0792e84f9b955e03efa',
-                         '838e9b0373a402bc256e14f9257c172724cf99afb9dbf22a96cb2a439aa72e03')
+        return Candidate('35220ad9f96e7b17c8b098b6056d623e0e0c26e6',
+                         '8b3e1745a2381601c27af7b166a4dffa241fd06286c6ea29c3719ef20cec24c5',
+                         'ae43364831efe2388dbe563bc646d94bd88b14ea6e4a9696b0d72f342d7b3ee0')
     raise ValueError('unknown_signin_build')
 
 # Load the test decorator separately. No development package directory is on
