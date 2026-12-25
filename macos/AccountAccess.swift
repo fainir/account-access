@@ -335,7 +335,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     var authenticatorBatchMenus: [(Int, NSPopUpButton)] = []
     var authenticatorBatchButton: NSButton?
     var authenticatorBatchNotice: NSTextField?
+    var pageGeneration = 0
+    var authenticatorCameraObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    var authenticatorCameraLimit: Timer?
     var authenticatorBatchPreviewID: String?
+    var authenticatorBatchReview: [String: Any] = [:]
     var authenticatorBatchTargets: [[String: Any]] = []
     var authenticatorBatchGeneration = 0
     var authenticatorCamera: QRCodeCamera?
@@ -600,6 +604,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         phonePairingAdvertiser = nil
         phonePairingPayload = nil
         stopAuthenticatorCamera()
+        pageGeneration += 1
         ownerSetupContext.invalidate()
         systemApprovalProgress = nil
         if !preservingDeviceEmailReview { clearDeviceEmailReview() }
@@ -1225,8 +1230,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             "authenticator_export_incomplete": "Choose all QR images from the same Google Authenticator export together. No account was changed.",
             "authenticator_export_mismatch": "These QR images are duplicated or come from different exports. Choose each image from one complete export.",
             "unsupported_authenticator_settings": "This authenticator uses settings that are not supported yet. Six-digit SHA-1 TOTP is required.",
-            "authenticator_preview_expired": "The import review expired after 10 minutes. Read the QR codes again.",
-            "authenticator_selection_changed": "A website changed during the review. Nothing was saved. Read the QR codes again.",
+            "authenticator_preview_expired": Self.authenticatorReviewEnded[0],
+            "authenticator_selection_changed": Self.authenticatorReviewEnded[1],
             "password_sync_requires_https_origin": "Enter only the HTTPS server address, without a path or query.",
             "invalid_password_sync_link": "Check the password source details and replacement token. Reopen Password sync if this form is out of date.",
             "password_sync_not_connected": "This password source was removed. Refresh Password sync before connecting it again.",
@@ -4711,14 +4716,18 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized: showAuthenticatorCamera()
         case .notDetermined:
+            let asked = pageGeneration
             AVCaptureDevice.requestAccess(for: .video) { allowed in
-                DispatchQueue.main.async {
-                    guard !self.busy, self.section == "automatic-setup" else { return }
-                    if allowed { self.showAuthenticatorCamera() } else { self.showCameraHelp() }
-                }
+                DispatchQueue.main.async { self.answerCameraRequest(allowed, page: asked) }
             }
         default: showCameraHelp()
         }
+    }
+
+    /// Someone who left this page while macOS asked does not get the camera on another page.
+    func answerCameraRequest(_ allowed: Bool, page: Int) {
+        guard !busy, page == pageGeneration else { return }
+        if allowed { showAuthenticatorCamera() } else { showCameraHelp() }
     }
 
     func showCameraHelp() {
@@ -4743,7 +4752,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             fail(Failure.message("This Mac's camera is not available. Close other apps that use it, or choose QR images instead. No account was changed."), retry: #selector(showAuthenticatorImport))
             return
         }
-        authenticatorCamera = camera
+        watchAuthenticatorCamera(camera)
         let view = NSView()
         view.wantsLayer = true
         view.setAccessibilityLabel("Camera preview")
@@ -4759,7 +4768,31 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         action("Cancel", #selector(showAuthenticatorImport))
     }
 
+    /// The camera never stays on where its owner cannot see it, or after three minutes without a complete export.
+    func watchAuthenticatorCamera(_ camera: QRCodeCamera, seconds: TimeInterval = 180) {
+        authenticatorCamera = camera
+        let leave: (Notification) -> Void = { [weak self] _ in
+            guard self?.authenticatorCamera != nil else { return }
+            self?.showAuthenticatorImport()
+        }
+        let app = NotificationCenter.default, workspace = NSWorkspace.shared.notificationCenter
+        authenticatorCameraObservers = [(app, NSWindow.didMiniaturizeNotification, window as Any?), (app, NSWindow.willCloseNotification, window),
+                                        (app, NSApplication.didHideNotification, nil), (workspace, NSWorkspace.willSleepNotification, nil),
+                                        (workspace, NSWorkspace.screensDidSleepNotification, nil),
+                                        (workspace, NSWorkspace.sessionDidResignActiveNotification, nil)].map { center, name, object in
+            (center, center.addObserver(forName: name, object: object, queue: .main, using: leave))
+        }
+        authenticatorCameraLimit = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            guard let self, self.authenticatorCamera != nil else { return }
+            self.fail(Failure.message("No complete export was read, so the camera was turned off. Hold the phone about 20 cm from the camera with its screen bright. No account was changed."), retry: #selector(self.scanAuthenticator))
+        }
+    }
+
     func stopAuthenticatorCamera() {
+        authenticatorCameraLimit?.invalidate()
+        authenticatorCameraLimit = nil
+        for (center, observer) in authenticatorCameraObservers { center.removeObserver(observer) }
+        authenticatorCameraObservers = []
         authenticatorCamera?.stop()
         authenticatorCamera = nil
         authenticatorExport = AuthenticatorExport()
@@ -4830,6 +4863,7 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         let id = authenticatorBatchPreviewID
         authenticatorBatchPreviewID = nil
         authenticatorBatchTargets = []
+        authenticatorBatchReview = [:]
         authenticatorBatchMenus = []
         authenticatorBatchButton = nil
         authenticatorBatchNotice = nil
@@ -4839,14 +4873,17 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
     @objc func authenticatorBatchChanged() {
         let chosen = authenticatorBatchMenus.compactMap { $0.1.selectedItem?.representedObject as? String }
         let duplicates = Set(chosen).count != chosen.count
+        let replaced = authenticatorBatchMenus.filter { $0.1.selectedItem?.tag == 1 }.count
         authenticatorBatchButton?.isEnabled = !chosen.isEmpty && !duplicates
         authenticatorBatchNotice?.stringValue = duplicates
             ? "Two keys use the same website. Choose one of them."
-            : chosen.count == authenticatorBatchMenus.count ? "Every key will be connected."
-            : "\(chosen.count) of \(authenticatorBatchMenus.count) keys will be connected. The others are not saved."
+            : (chosen.count == authenticatorBatchMenus.count ? "Every key will be connected."
+               : "\(chosen.count) of \(authenticatorBatchMenus.count) keys will be connected. The others are not saved.")
+                + (replaced == 0 ? "" : replaced == 1 ? " One of them replaces a key that is already connected." : " \(replaced) of them replace keys that are already connected.")
     }
 
-    func chooseAuthenticatorBatch(_ preview: [String: Any]) {
+    /// With earlier choices, shows the same review again after a step that saved nothing.
+    func chooseAuthenticatorBatch(_ preview: [String: Any], chosen: [Int: String]? = nil, problem: String = "") {
         guard let ident = preview["id"] as? String,
               ident.range(of: "^[a-f0-9]{48}$", options: .regularExpression) != nil,
               let entries = preview["accounts"] as? [[String: Any]], (1...100).contains(entries.count),
@@ -4868,8 +4905,11 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         }
         section = "automatic-setup"
         page("Check where each key belongs", "Keys are matched by their names. Correct any that is wrong. Nothing is connected until you approve.")
+        if !problem.isEmpty { card("Not connected yet", problem + " Your scan and choices are still here.") }
         authenticatorBatchPreviewID = ident
+        authenticatorBatchReview = preview
         authenticatorBatchTargets = targets
+        let connected = Set(targets.filter { $0["connected"] as? Bool == true }.compactMap { $0["id"] as? String })
         let names = targets.compactMap { target in (target["id"] as? String).map { ($0, target["label"] as? String ?? "Website") } }
             .sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }
         let known = Set(names.map(\.0))
@@ -4886,10 +4926,13 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
                 menu.addItem(NSMenuItem(title: "Do not connect", action: nil, keyEquivalent: ""))
                 var suggested = 0
                 for (id, name) in names {
-                    let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                    let same = id == entry["suggested"] as? String  // A connected website is only suggested for its own key.
+                    let title = !connected.contains(id) ? name : name + (same ? " (already connected)" : " (replaces its key)")
+                    let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                     item.representedObject = id
+                    item.tag = connected.contains(id) && !same ? 1 : 0
                     menu.addItem(item)
-                    if id == entry["suggested"] as? String { suggested = menu.numberOfItems - 1 }
+                    if chosen.map({ $0[index] == id }) ?? same { suggested = menu.numberOfItems - 1 }
                 }
                 button.menu = menu
                 button.selectItem(at: suggested)
@@ -4930,6 +4973,8 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             return
         }
         let linked = Array(Set(targets.flatMap { $0["accounts"] as? [String] ?? [] })).sorted()
+        let review = authenticatorBatchReview
+        let chosen = Dictionary(uniqueKeysWithValues: selections.map { ($0["index"] as! Int, $0["source"] as! String) })
         authenticatorBatchPreviewID = nil // The apply consumes it; navigation must not discard it first.
         busy = true
         page("Connecting your authenticators", "Existing account permissions stay unchanged.")
@@ -4938,6 +4983,15 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 _ = try self.request("owner/authenticator/batch-apply", body: ["id": ident, "selections": selections])
+            } catch {
+                DispatchQueue.main.async {
+                    self.busy = false
+                    guard generation == self.authenticatorBatchGeneration else { self.discardAuthenticatorBatchID(ident); return }
+                    self.keepAuthenticatorBatch(review, chosen: chosen, after: error)
+                }
+                return
+            }
+            do {
                 let issues = self.verifyLinkedAccounts(linked)
                 let state = try self.request("owner/state")
                 DispatchQueue.main.async {
@@ -4949,10 +5003,23 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             } catch {
                 DispatchQueue.main.async {
                     guard generation == self.authenticatorBatchGeneration else { self.busy = false; return }
-                    self.fail(error, retry: #selector(self.showAuthenticatorImport))
+                    self.fail(Failure.message("Your keys were saved. Their status could not be refreshed. Reconnect to see it."), retry: #selector(self.reopen), retryTitle: "Reconnect")
                 }
             }
         }
+    }
+
+    static let authenticatorReviewEnded = ["The import review expired after 10 minutes. Read the QR codes again.",
+                                           "A website changed during the review. Nothing was saved. Read the QR codes again."]
+
+    /// A step that saved nothing must not cost a second scan, unless the review itself is over.
+    func keepAuthenticatorBatch(_ review: [String: Any], chosen: [Int: String], after error: Error) {
+        guard case Failure.message(let problem) = error, !Self.authenticatorReviewEnded.contains(problem) else {
+            if let id = review["id"] as? String { discardAuthenticatorBatchID(id) }
+            fail(error, retry: #selector(showAuthenticatorImport))
+            return
+        }
+        chooseAuthenticatorBatch(review, chosen: chosen, problem: problem)
     }
 
     static func authenticatorQRText(_ messages: [String]) -> String? {

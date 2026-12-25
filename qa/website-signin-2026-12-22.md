@@ -817,5 +817,16 @@ where a check for humans was seen.
 | 484 websites and 100 keys | review and approval take under half a second in the service; the review screen opens in under 3 seconds |
 | Camera | a rendered phone screen with ten keys, turned, blurred and darker, is read from a 1920 x 1080 picture. Three QR codes are collected in any order, and a second export never mixes with the first |
 
+An independent review tried to break the change and confirmed five defects. It found no way to type a password with
+an unknown outcome again, no new agent access and no deadlock. All five are fixed and have a test:
+
+| Defect | Now |
+|---|---|
+| A website that already had a working key was preselected for another key of the same service | it is only preselected for its own key. Another key is marked "replaces its key" and needs the owner's choice |
+| A website that was signing in at that moment, or a declined approval, cost the whole scan | the same review comes back with every choice |
+| The camera stayed on while the window was hidden | it stops when the window is minimised, hidden or closed, when the Mac sleeps, and after three minutes |
+| The camera could open on another page after a late answer to the macOS question | only the page that asked can open it |
+| A key of an unusual length refused the whole export | it is named and left out |
+
 Not proven yet: a real phone in front of the camera of a signed app, and a real website that asks for the
 owner's authenticator. Both need build 145.

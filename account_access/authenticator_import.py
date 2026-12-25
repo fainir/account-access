@@ -145,10 +145,10 @@ def _parse_part(uri):
         for parameter in parameters:
             item = _fields(parameter)
             secret = _one(item, 1)
-            if not isinstance(secret, bytes) or not 10 <= len(secret) <= 128:
+            if not isinstance(secret, bytes) or not secret:
                 raise ValueError()
-            supported = (_one(item, 4) == 1 and _one(item, 5) == 1 and _one(item, 6) == 2
-                         and _one(item, 7, 0) == 0)
+            supported = (10 <= len(secret) <= 128 and _one(item, 4) == 1 and _one(item, 5) == 1
+                         and _one(item, 6) == 2 and _one(item, 7, 0) == 0)
             seed = base64.b32encode(secret).decode().rstrip("=")
             issuer, name = (_label(_one(item, field, b""), seed) for field in (3, 2))
             result.append({"seed": seed, "label": " · ".join(dict.fromkeys(filter(None, [issuer, name]))) or "Authenticator account",
@@ -292,20 +292,30 @@ def _names(login_url):
     return names | {_plain(host.partition(".")[0])}
 
 
-def _suggest(items, targets):
+def _suggest(items, targets, saved):
     """The one website that each key's own label names. A suggestion only: the owner reviews every match.
 
     When several logins or keys fit, the saved username decides. Without exactly one answer there is no suggestion.
+    A website that already has a key is only suggested for that same key. Only the owner replaces a working one.
     """
+    owners = {}
+    for target, seed in saved.items():
+        owners.setdefault(seed, []).append(target)
+    result = {}
+    for index, item in enumerate(items):
+        if len(owners.get(item["seed"], [])) == 1:
+            result.setdefault(index, owners.pop(item["seed"])[0])
+    targets = {target: value for target, value in targets.items() if target not in saved}
     found = {}
     for index, item in enumerate(items):
+        if index in result:
+            continue
         service, separator, user = item["name"].partition(":")
         service, user = item["issuer"] or (service if separator else ""), (user if separator else item["name"]).strip().casefold()
         fits = [target for target, (names, _) in targets.items() if service and _plain(service) in names]
         same = [target for target in fits if user and targets[target][1] == user]
         for target in same if len(same) == 1 else fits if len(fits) == 1 else []:
             found.setdefault(target, []).append((index, targets[target][1] == user))
-    result = {}
     for target, keys in found.items():
         keys = keys if len(keys) == 1 else [key for key in keys if key[1]]
         if len(keys) == 1:
@@ -348,17 +358,19 @@ def batch_preview(store, uris):
             for key, account in websites.items():
                 snapshots[key] = {"website": account, "bindings": {account: config.fingerprint(account)},
                                   "source_generation": None}
-            targets = {}
+            targets, saved = {}, {}
             with store.reading():
                 for key, snapshot in snapshots.items():
                     accounts = list(snapshot["bindings"])
-                    public_sources.append({"id": key, "accounts": accounts,
+                    if seed := (store.get("source:" + key) or {}).get("seed"):
+                        saved[key] = seed
+                    public_sources.append({"id": key, "accounts": accounts, "connected": key in saved,
                                            "label": ", ".join(config.accounts[account].label for account in accounts)})
-                    saved = store.get("credential:" + accounts[0]) or {}
-                    targets[key] = (_names(config.accounts[accounts[0]].login_url), str(saved.get("username", "")).casefold())
+                    credential = store.get("credential:" + accounts[0]) or {}
+                    targets[key] = (_names(config.accounts[accounts[0]].login_url), str(credential.get("username", "")).casefold())
                     if "website" in snapshot:
                         snapshot["source_generation"] = store.get("source-generation:" + key)
-            suggested = _suggest([item for item in parsed if item["supported"]], targets)
+            suggested = _suggest([item for item in parsed if item["supported"]], targets, saved)
             with store.db() as db:
                 db.execute("BEGIN IMMEDIATE")
                 live = 0

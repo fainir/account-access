@@ -1058,9 +1058,65 @@ final class AuthenticatorBatchPreviewAction: NSObject {
         precondition(owner.authenticatorBatchNotice?.stringValue == "59 of 100 keys will be connected. The others are not saved.")
         let texts = descendants(owner.stack).compactMap { ($0 as? NSTextField)?.stringValue }
         precondition(texts.contains("Not supported yet") && texts.contains { $0.hasPrefix("Bank · owner") })
+        // Website 3 already has another key, and website 4 has this same key.
+        var linked = offered
+        linked[3]["connected"] = true
+        linked[4]["connected"] = true
+        let review: [String: Any] = ["id": String(repeating: "c", count: 48), "sources": linked, "unsupported": [],
+            "accounts": [["index": 0, "label": "Service 3 · other"], ["index": 1, "label": "Service 4 · owner", "suggested": sites[4] + "-totp"]]]
         owner.authenticatorBatchPreviewID = nil
+        owner.chooseAuthenticatorBatch(review)
+        var rows: [Int: NSPopUpButton] { Dictionary(uniqueKeysWithValues: owner.authenticatorBatchMenus) }
+        precondition(rows[0]!.titleOfSelectedItem == "Do not connect" && rows[1]!.titleOfSelectedItem == "service-4.com (already connected)")
+        precondition(owner.authenticatorBatchNotice?.stringValue == "1 of 2 keys will be connected. The others are not saved.")
+        rows[0]!.selectItem(withTitle: "service-3.com (replaces its key)")
+        owner.authenticatorBatchChanged()
+        precondition(owner.authenticatorBatchNotice?.stringValue == "Every key will be connected. One of them replaces a key that is already connected.")
+        // A busy website or a declined approval keeps the scan and every choice. An ended review does not.
+        owner.authenticatorBatchPreviewID = nil
+        owner.keepAuthenticatorBatch(review, chosen: [0: sites[9] + "-totp"], after: AccountAccess.Failure.message("Fictional busy website."))
+        precondition(owner.authenticatorBatchPreviewID == review["id"] as? String)
+        precondition(rows[0]!.titleOfSelectedItem == "service-9.com" && rows[1]!.titleOfSelectedItem == "Do not connect")
+        precondition(descendants(owner.stack).contains { ($0 as? NSTextField)?.stringValue.contains("Fictional busy website. Your scan and choices are still here.") == true })
+        for ended in AccountAccess.authenticatorReviewEnded {
+            owner.authenticatorBatchPreviewID = nil
+            owner.keepAuthenticatorBatch(review, chosen: [:], after: AccountAccess.Failure.message(ended))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            precondition(owner.authenticatorBatchPreviewID == nil && owner.authenticatorBatchMenus.isEmpty)
+        }
         owner.showAutomaticSetup()
-        print("PASS: one authenticator review offers every saved website, preselects clear matches and stays fast")
+        print("PASS: one authenticator review offers every saved website, preselects clear matches, names replaced keys and keeps the scan after an error")
+        checkAuthenticatorCamera(owner)
+    }
+
+    static func checkAuthenticatorCamera(_ owner: AccountAccess) {
+        // No real camera is opened: a camera that was never started has no input.
+        let hidden: [(NotificationCenter, Notification.Name, Any?)] = [
+            (.default, NSWindow.didMiniaturizeNotification, owner.window), (.default, NSWindow.willCloseNotification, owner.window),
+            (.default, NSApplication.didHideNotification, NSApp), (NSWorkspace.shared.notificationCenter, NSWorkspace.willSleepNotification, nil),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidSleepNotification, nil),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.sessionDidResignActiveNotification, nil)]
+        for (center, name, object) in hidden {
+            owner.showAuthenticatorImport()
+            owner.watchAuthenticatorCamera(QRCodeCamera { _ in })
+            center.post(name: name, object: object)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            precondition(owner.authenticatorCamera == nil && owner.authenticatorCameraObservers.isEmpty && owner.authenticatorCameraLimit == nil, "\(name.rawValue) left the camera on")
+        }
+        owner.watchAuthenticatorCamera(QRCodeCamera { _ in }, seconds: 0.05)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        precondition(owner.authenticatorCamera == nil && owner.authenticatorCameraLimit == nil)
+        // macOS may answer after the owner went to another page.
+        owner.showAuthenticatorImport()
+        let asked = owner.pageGeneration
+        owner.showAutomaticSetup()
+        let current = owner.pageGeneration
+        owner.answerCameraRequest(true, page: asked)
+        precondition(owner.pageGeneration == current && owner.authenticatorCamera == nil)
+        owner.answerCameraRequest(false, page: current)
+        precondition(owner.pageGeneration == current + 1)
+        owner.showAutomaticSetup()
+        print("PASS: the camera stops when its window is hidden, the Mac sleeps or no export is read, and never opens on another page")
     }
 
     static func checkAuthenticatorExport() {

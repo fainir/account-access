@@ -536,8 +536,58 @@ def test_a_suggestion_needs_one_clear_answer(names, expected):
                "work": (transfer._names("https://accounts.google.com/"), "work@example.test"),
                "home": (transfer._names("https://mail.google.com/"), "home@example.test"),
                "shop": (transfer._names("https://www.fictional.co.uk/"), "owner")}
-    items = [{"name": name, "issuer": issuer} for name, issuer in names]
-    assert transfer._suggest(items, targets) == expected
+    items = [{"name": name, "issuer": issuer, "seed": f"SEED{index}"} for index, (name, issuer) in enumerate(names)]
+    assert transfer._suggest(items, targets, {}) == expected
+    # A website that already has a key keeps it, unless the export holds that same key.
+    assert "hub" not in transfer._suggest(items, targets, {"hub": "OTHER"}).values()
+    assert transfer._suggest(items, targets, {"hub": "SEED0"})[0] == "hub"
+
+
+def test_a_second_export_never_preselects_another_key_over_a_working_one(websites):
+    store, accounts = websites
+    hub = accounts["github.com"] + "-totp"
+    review = transfer.batch_preview(store, [uri(KEYS[:1])])
+    assert not any(source["connected"] for source in review["sources"])
+    transfer.batch_apply(store, review["id"], [{"source": hub, "index": 0}])
+    saved = store.get("source:" + hub)
+    # The same key again is recognised by the key itself, whatever its label says now.
+    again = [key(b"fictional-key-0001", "renamed"), key(b"fictional-key-0009", "other-person", "GitHub")]
+    review = transfer.batch_preview(store, [uri(again)])
+    assert [source["id"] for source in review["sources"] if source["connected"]] == [hub]
+    assert [item.get("suggested") for item in review["accounts"]] == [hub, None]
+    assert saved["seed"] not in json.dumps(review) and store.get("source:" + hub) == saved
+    # Its owner can still choose to replace it.
+    transfer.batch_apply(store, review["id"], [{"source": hub, "index": 1}])
+    assert store.get("source:" + hub)["seed"] != saved["seed"]
+
+
+def test_a_busy_website_saves_nothing_and_the_same_review_works_afterwards(websites, monkeypatch):
+    store, accounts = websites
+    hub, google = accounts["github.com"], accounts["accounts.google.com"]
+    review = transfer.batch_preview(store, [uri(KEYS)])
+    chosen = [{"source": hub + "-totp", "index": 0}, {"source": google + "-totp", "index": 1}]
+    before, wait = store.config(), store.lock
+    signing_in = [google]
+
+    def lock(name, *args, **kwargs):
+        if name.removeprefix("account:") in signing_in:
+            raise AccessError("RETRYABLE", "account_busy")
+        return wait(name, *args, **kwargs)
+
+    monkeypatch.setattr(store, "lock", lock)
+    with pytest.raises(AccessError, match="account_busy"):
+        transfer.batch_apply(store, review["id"], chosen)
+    assert store.config() == before and not store.get("source:" + hub + "-totp")
+    signing_in.clear()
+    assert len(transfer.batch_apply(store, review["id"], chosen)["sources"]) == 2
+
+
+@pytest.mark.parametrize("secret", [b"short", b"x" * 129])
+def test_a_key_of_an_unusual_length_does_not_block_the_others(websites, secret):
+    store, _ = websites
+    review = transfer.batch_preview(store, [uri([key(secret, "owner", "Bank"), KEYS[0]])])
+    assert review["unsupported"] == ["Bank · owner"] and [item["index"] for item in review["accounts"]] == [0]
+    assert "suggested" in review["accounts"][0]
 
 
 def test_one_unusual_key_does_not_block_the_others_and_later_fields_are_skipped(websites):
