@@ -196,7 +196,7 @@ FIND = r"""() => {
 
     // Words that a website uses when it says no, locks a login or waits for its owner. A page that only mentions
     // them reads the same way. Then nothing is tried again without the owner.
-    const refuses = /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|failure|denied|not allowed|try again|too many|expired|unusual|suspicious|(?<!un)lock(ed|out)|block(ed)?\b|suspend|disabled|deactivated|restricted|attention|not (find|found)|(confirm|verify|check) your (e-?mail|inbox|identity|account)|sent (you|an? )|שגוי|לא נכונ|נסה שוב|נסו שוב|נעול|ננעל|חסו[םמ]|נחס[םמ]|הושעה|יותר מדי|שלחנו|אמת את|אשר את/.test(page);
+    const refuses = /incorrect|invalid|wrong|not match|doesn.t match|don.t match|not recogni|failed|failure|unsuccessful|exceeded|frozen|denied|not allowed|try again|too many|expired|unusual|suspicious|(?<!un)lock(ed|out)|block(ed)?\b|suspend|disabled|deactivated|restricted|attention|not (find|found)|(confirm|verify|check) your (e-?mail|inbox|identity|account)|(sent|emailed|texted) (you|an? )|approve|שגוי|לא נכונ|אינ[םוה] נכונ|נכשל|נסה שוב|נסו שוב|נעול|ננעל|חסו[םמ]|נחס[םמ]|הושעה|יותר מדי|שלחנו|אמת את|אשר את/.test(page);
 
     const result = {kind: 'none', username: null, password: null, code: [], submit: null, link: null,
                     methods: [], error: alerts, captcha, signature: '', asks: false, member: false, menu: null, size: page.length,

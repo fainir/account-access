@@ -46,7 +46,7 @@ Open the website from your accounts to see the reason and the next step:
 | It continues at another address | Allow that address only if you know the company uses it. The screen says when it is a different website. |
 | The password was not accepted | Import the current password. |
 | It needs a passkey, a CAPTCHA or approval on another device | Sign in yourself. Account Access does not get past these checks. |
-| The result could not be confirmed | Nothing at first. Account Access tries once more by itself after about a minute, unless the page or its server may have said no. After that it waits for you. |
+| The result could not be confirmed | Nothing at first. If the website did not refuse, for example because it never answered, Account Access tries once more by itself after about a minute. Otherwise, and after that, it waits for you. |
 | No known sign-in form | The saved login is kept. This website needs its own support. |
 | Its page did not finish loading twice in a row | Check the website in your own browser, then choose **Check this sign-in now**. |
 

@@ -17,12 +17,12 @@ from playwright.sync_api import sync_playwright
 from .errors import AccessError
 from .models import origin
 from .website_form import LOADING, SIGN_IN, Form, find
-from .website_network import WebsiteNetwork, public
+from .website_network import NO, WebsiteNetwork, public
 
 LOAD_SECONDS = 15
 RESULT_SECONDS = 20
 LIMIT_SECONDS = 300  # Above every ordinary wait, including two minutes for a code.
-IN_DOUBT = "website-attempt:"  # The last try without a known outcome, and whether it was already the repeat.
+IN_DOUBT = "website-attempt:"  # The tries since the last confirmed sign-in or step of the owner.
 UNCLEAR = "website_sign_in_unclear"
 SLOW = "website-unresponsive:"
 # Every connection must pass the gate, also from parts of the browser that page rules do not see.
@@ -58,8 +58,11 @@ class WebsiteLogin:
         self.before = 0, 0
         self.refusal = None      # Whether the browser kept the last form because of its username.
         self.asked = 0           # Requests before the last form was sent.
-        self.checks = self.answered = self.refusals = 0  # Checks for humans and the website's own answers before the last value.
-        self.repeats = False     # This try may be repeated once, if nobody can tell how it ended.
+        self.checks = self.answered = 0  # Checks for humans and the website's own answers before the last value.
+        self.replies = self.refusals = 0  # The same for answers that count, and those that say no.
+        self.said_no = False     # A page that was opened to confirm the sign-in said no.
+        self.tries = 0           # Earlier tries without a confirmed sign-in or a step of the owner.
+        self.repeat = False      # This try repeats one that nobody could tell the end of.
         self.next = None         # Where the website continues after sign-in, if not approved yet.
         self.submitted = False   # The last typed value was sent.
         self.typed = False       # A password or code was typed, so the outcome matters.
@@ -119,6 +122,7 @@ class WebsiteLogin:
         try:
             anonymous, waited, settled = self.visit(network, page, address)
             self.gate(network, anonymous)
+            self.said_no |= anonymous.error or anonymous.refuses or network.checking or network.status in NO
             if not anonymous.asks and (anonymous.link is None or anonymous.member) or (network.status or 0) >= 500:
                 return None
             asked_at, files = plain(page.url), network.files
@@ -132,6 +136,7 @@ class WebsiteLogin:
             form, _, finished = self.visit(network, page, address, settle=settle,
                                            seconds=LOAD_SECONDS + (settle if settled else 0))
             self.gate(network, form)
+            self.said_no |= form.error or form.refuses or network.checks > 0 or network.checking or network.status in NO
             if (not finished or form.kind != "none" or form.asks or form.link is not None or network.checking
                     or (network.status or 0) >= 400 or origin(page.url) not in self.approved):
                 return None
@@ -222,7 +227,9 @@ class WebsiteLogin:
         self.network.seal(*values)
 
     def count(self):
-        self.checks, self.answered, self.refusals = self.network.checks, self.network.answered, self.network.refusals
+        network = self.network
+        self.checks, self.answered, self.replies, self.refusals = network.checks, network.answered, network.replies, network.refusals
+        self.said_no = False
 
     def submitted_itself(self, form):
         """Many pages send a code as soon as its last digit is typed."""
@@ -281,24 +288,41 @@ class WebsiteLogin:
 
     def unclear(self):
         """Nobody can tell how this ended. Its owner allowed one more try, unless the website may have said no."""
-        if not self.repeats or self.refuses():
+        if self.tries or self.may_refuse():
             stop("website_sign_in_unconfirmed")
-        self.store.put(IN_DOUBT + self.account, {"started": time.time(), "repeated": False})
+        self.attempt(1)
         raise AccessError("RETRYABLE", UNCLEAR)
 
-    def refuses(self):
+    def attempt(self, tries):
+        self.store.put(IN_DOUBT + self.account, {"started": time.time(), "tries": tries, "repeated": self.repeat})
+
+    def may_refuse(self):
+        """Whether the website may have said no. Words alone cannot tell, so anything not known to be harmless counts."""
         network = self.network
-        if network.checks > self.checks or network.verification or network.refusals > self.refusals:
+        if self.said_no or network.checks > self.checks or network.refusals > self.refusals:
             return True
+        replied = network.replies > self.replies
+        form = LOADING
         try:
             for _ in range(10):
                 form = find(self.page)
                 if form is not LOADING:
-                    return form.error or form.captcha or form.refuses
+                    break
                 self.page.wait_for_timeout(200)
         except PlaywrightError:
-            pass  # A page that ended said nothing.
-        return False
+            pass  # The page is gone.
+        if form is LOADING:
+            return replied  # It cannot be read, so only silence is known to be harmless.
+        if form.error or form.captcha:
+            return True
+        if form.kind == "code":
+            return bool(self.completed)  # It accepted the password, and no code was sent yet.
+        if form.refuses:
+            return True
+        if form.kind in SIGN_IN:
+            return replied  # The same page, and the website never answered.
+        # It let this session in, or its server failed. Any other page can say no in words nobody here knows.
+        return form.kind != "none" or not form.member and (network.status or 0) < 500
 
     def blame(self, reason, kind):
         """Name a saved value only when the website itself, and not a check for humans, can have answered it."""
@@ -630,19 +654,17 @@ class WebsiteLogin:
         return details
 
     def settled(self):
-        """Repeat an unclear sign-in once by itself. After that its owner must see how the last one ended."""
+        """Repeat an unclear sign-in once. After that its owner must see how the last one ended."""
         doubt = self.store.get(IN_DOUBT + self.account)
         if not doubt:
-            self.repeats = True
             return
         with self.store.db() as db:
-            seen = db.execute("SELECT 1 FROM challenges WHERE account=? AND created>=? AND resolved IS NOT NULL LIMIT 1",
-                              (self.account, doubt["started"])).fetchone()
-        repeated = doubt.get("repeated", False)
-        if repeated and not seen:
+            # The service can end some stops itself, such as one for a phone that is now connected.
+            ended = db.execute("SELECT 1 FROM challenges WHERE account=? AND created>=? AND resolved IS NOT NULL LIMIT 1",
+                               (self.account, doubt["started"])).fetchone()
+        self.tries, self.repeat = doubt.get("tries", 1), not ended
+        if doubt.get("repeated") or self.repeat and self.tries > 1:
             stop("website_sign_in_unconfirmed")
-        # A used repeat comes back only with a confirmed sign-in, also when the owner allows another try.
-        self.repeats = bool(seen) and not repeated
 
     def password(self, form, credential, *, named):
         if form.username is None and not named:
@@ -656,7 +678,7 @@ class WebsiteLogin:
         if current.captcha:
             stop("browser_captcha_required", "captcha")
         self.store.put("login-attempt:" + self.account, time.time())
-        self.store.put(IN_DOUBT + self.account, {"started": time.time(), "repeated": not self.repeats})
+        self.attempt(self.tries + 1)
         self.type(current.password, credential["password"])
         self.submit(current, current.password)
 

@@ -25,6 +25,7 @@ from .website_gate import Gate
 
 POLL_SECONDS = 4
 READS = frozenset({"GET", "HEAD", "OPTIONS"})
+NO = frozenset({401, 403, 423, 429})  # A page with this status says no, or not now.
 FILES = frozenset({"script", "stylesheet"})
 KINDS = frozenset({"document", "script", "stylesheet", "xhr", "fetch"})
 MAX_FILES, MAX_FILE_BYTES = 400, 48_000_000
@@ -131,7 +132,8 @@ class WebsiteNetwork:
         self.checking = False       # A documented automatic check that replaces its own page.
         self.checks = 0             # Times the same check answered a background request instead of the website.
         self.answered = 0           # Data the page sent that the website itself answered.
-        self.refusals = 0           # Those answers, and pages, whose HTTP status says no.
+        self.replies = 0            # Those answers, and answers to a password or code, unless the server failed.
+        self.refusals = 0           # Answers and pages whose HTTP status says no, or that check for humans.
         self.gate = Gate(self.allows, test_mode=test_mode)
         try:
             context = self.context = chromium.new_context(
@@ -311,7 +313,8 @@ class WebsiteNetwork:
                 own = (request.method not in READS and origin(request.url) in self.approved
                        and not urlsplit(request.url).path.startswith("/cdn-cgi/"))
                 self.answered += own
-                self.refusals += own and 400 <= response.status < 500 or main and response.status in {401, 403, 423, 429}
+                self.replies += (own or carries) and response.status < 500
+                self.refusals += own and 400 <= response.status < 500 or main and (response.status in NO or human or bool(check))
             if main and response.status not in {301, 302, 303, 307, 308}:
                 self.status = response.status
                 self.verification = human

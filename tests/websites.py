@@ -348,7 +348,7 @@ def server(handle):
 @contextmanager
 def website(kind="native", *, method=None):
     """One website, its file host and an unrelated host that records what reaches it."""
-    state = SimpleNamespace(kind=kind, method=method, sessions=set(), pending={}, logins=0, codes=0, elsewhere=[],
+    state = SimpleNamespace(kind=kind, method=method, answer=None, sessions=set(), pending={}, logins=0, codes=0, elsewhere=[],
                             paths=[], user=USER, password=DEMO_PASSWORD, deliver=lambda code: None, down=False, posts=[], asked=[], closing=threading.Event())
 
     def session(request, *, home, extra=()):
@@ -420,6 +420,8 @@ def website(kind="native", *, method=None):
         if path in {"/", "/app", "/account"} and token in state.sessions:
             busy = f'<script src="{state.files}/{state.kind}.js"></script>' if state.kind in {"busy", "keeps"} else ""
             return request.reply(OUT + busy if state.kind != "script" else f'<main id="app"></main><script src="{state.files}/app.js"></script>')
+        if state.answer and state.answer(request, path, body):  # One test's own pages.
+            return None
         if state.kind in {"script", "api"}:
             return request.reply(f'<main id="app"></main><script src="{state.files}/app.js"></script>')
         if path == "/lookup":

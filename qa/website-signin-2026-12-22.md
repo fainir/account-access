@@ -845,14 +845,24 @@ owner's authenticator. Both need build 145.
 On December 25 the owner allowed one automatic repeat, so that an unclear answer needs no click for one website.
 The request itself waits a minute and signs in once more. The second unclear end waits for the owner.
 
-| What happens | Second try by itself |
+| What happened to the first try | Second try by itself |
 |---|---|
-| Nobody can tell how the sign-in ended, the page hangs, or the service ends after typing | one |
-| The page has words such as locked, wrong, too many or "check your inbox", in English or Hebrew | none |
-| The website's own answer has a status that says no (4xx) | none |
-| A check for humans took part | none |
-| The repeat was used, also after the owner allowed another try | none, until a sign-in is confirmed |
-| An unclear stop from an earlier version | one |
+| The website never answered the login, or its server failed (5xx) | one |
+| The page offers to sign out, but the check after it could not confirm the session | one |
+| The website asked for a code, and the code could not be fetched | one |
+| The page hung or the service ended before any answer was seen | one |
+| Any other page, also one with words that nobody here knows | none |
+| Words such as locked, wrong or "we emailed you", a status that says no, or a check for humans | none |
+| An unclear stop from an earlier version, which cannot say why it stopped | none |
+
+The service types a password at most twice in a row for an unclear sign-in. Only a confirmed sign-in or a step of the
+owner starts again: a new login, an approved address, a connected method or **Check this sign-in now**. A phone or
+mailbox that connects by itself does not.
+
+An independent review of the first version confirmed three faults, all fixed with tests: a third password after a phone
+connected by itself, a second one after a refusal the page rules did not know, and a repeat of earlier stops without a
+known reason. The first version listed what looks like a no. This one lists what is known to be harmless.
+If the service ends after a refusal and before it is saved, one repeat still follows.
 
 ## Build 145
 

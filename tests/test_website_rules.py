@@ -909,7 +909,9 @@ def test_one_mailbox_choice_covers_every_website_that_emails_a_code(store, mailb
     assert (source.sender, source.recipient) == (store.config().accounts[first].label, "owner@example.org")
     assert set(store.config().code_sources) == {first + "-email"}  # The others stay untouched until they ask.
     pending_mail_code(store, second)
+    store.put("website-attempt:" + second, {"started": 1.0, "tries": 1, "repeated": False})
     assert website.connect_chosen_mailbox(store, second) and not store.pending(second)
+    assert store.get("website-attempt:" + second)["tries"] == 1  # No step of the owner, so this is no new start.
     assert not website.connect_chosen_mailbox(store, second)  # A configured method is never replaced.
     assert broker.permit("test", second, "session")
     assert website.choose_mailbox(store, {"mailbox": None, "consent": True}) == {"status": "DISCONNECTED"}

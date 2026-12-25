@@ -314,7 +314,9 @@ def test_a_code_nobody_scanned_is_not_a_connected_phone(store):  # noqa: F811
         send(store, "x" * 43, phone.READY, "ready")
     assert not phone.connected(store)
     send(store, payload["token"], phone.READY, "ready")
+    store.put("website-attempt:" + account, {"started": 1.0, "tries": 1, "repeated": False})
     assert phone.connected(store) and website.connect_phone(store, account)
+    assert store.get("website-attempt:" + account)["tries"] == 1  # No step of the owner, so this is no new start.
     pair(store, answered=False)  # A new QR waits for its own phone.
     assert not phone.connected(store)
 

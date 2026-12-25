@@ -341,6 +341,8 @@ def connect_method(store, data, *, choice=None):
                 # A changed SMS filter needs a phone again. Saving it is also the owner's yes after an earlier no.
                 replace_source(store, source_id, None if method == "sms" else {"enabled": False}, db=db)
                 store.put("phone-pair:" + source_id, None, db=db)
+            if choice is None:
+                new_start(account, db)
     if method == "sms" and choice is None:
         from .phone import serve_approved
         serve_approved(store)
@@ -373,6 +375,7 @@ def authenticator_ready(store, accounts):
                 db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL AND created>=? "
                            "AND reason IN ('website_code_method_unknown','browser_totp_required','website_sign_in_unconfirmed')",
                            (time.time(), account, asked))
+                new_start(account, db)
     methods_ready(store)
 
 
@@ -526,6 +529,7 @@ def approve_address(store, data):
             _publish(store, previous, updated, account, db)
             store.put("website-review:" + account, None, db=db)
             store.resolve_login(account, db=db)
+            new_start(account, db)
     store.audit("owner", account, "", "website_address_approved")
     return {"status": "APPROVED", "account": account, "address": address}
 
@@ -583,17 +587,25 @@ def count_removal(store, account, db):
     store.put("website-removed:" + account, (store.get("website-removed:" + account) or 0) + 1, db=db)
 
 
+def new_start(account, db):
+    """The owner acted on this website, so earlier tries no longer count. The service never calls this by itself."""
+    db.execute("DELETE FROM records WHERE id=?", ("website-attempt:" + account,))
+
+
 def password_changed(account, db, now):
     """A different saved login repairs only a refused username or password."""
     db.execute("UPDATE challenges SET resolved=? WHERE account=? AND resolved IS NULL "
                "AND kind='login' AND reason IN ('website_sign_in_rejected','website_username_not_accepted')", (now, account))
+    new_start(account, db)
 
 
 def reviewed(store, account, stops):
     """The owner saw these stops and wants one more sign-in. A newer stop stays, with its own reason."""
     with store.db() as db:
-        db.executemany("UPDATE challenges SET resolved=? WHERE id=? AND account=? AND resolved IS NULL",
-                       [(time.time(), stop, account) for stop in stops])
+        # The app asks again with the same stops while it waits. Only the first time is the owner's.
+        if db.executemany("UPDATE challenges SET resolved=? WHERE id=? AND account=? AND resolved IS NULL",
+                          [(time.time(), stop, account) for stop in stops]).rowcount > 0:
+            new_start(account, db)
     for stop in store.pending(account):
         raise AccessError("NEEDS_USER", stop["reason"], stop["kind"])
 
@@ -623,25 +635,6 @@ def methods_ready(store, *, phone=False, only=None):
         with store.db() as db:
             db.execute("UPDATE challenges SET resolved=? WHERE id=? AND resolved IS NULL", (time.time(), challenge["id"]))
         store.audit("service", challenge["account"], "", "website_method_ready", challenge["kind"])
-
-
-def repeat_unclear(store):
-    """Give the unclear stops of an earlier version their one repeat. Later stops have already used it, or may not."""
-    from .website_login import IN_DOUBT
-    with store.db() as db:
-        waiting = db.execute("SELECT id, account FROM challenges WHERE resolved IS NULL AND account LIKE 'website-%' "
-                             "AND reason='website_sign_in_unconfirmed'").fetchall()
-    for ident, account in waiting:
-        doubt = store.get(IN_DOUBT + account)
-        if not doubt or "repeated" in doubt:
-            continue
-        try:
-            with store.lock("account:" + account, timeout=0), store.db() as db:
-                if store.get(IN_DOUBT + account) == doubt:
-                    store.put(IN_DOUBT + account, {**doubt, "repeated": True}, db=db)
-                    db.execute("UPDATE challenges SET resolved=? WHERE id=? AND resolved IS NULL", (time.time(), ident))
-        except AccessError:
-            continue  # This website is in use. Look again later.
 
 
 def mailboxes(store):
