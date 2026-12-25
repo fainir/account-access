@@ -833,5 +833,9 @@ preselected for the key of a connected one, and a lost answer after a successful
 Both are fixed: connected websites still count when names are compared, and the scan is only kept after an answer
 that proves nothing was saved.
 
+The full local run on `262885b` passed 6,739 tests, every native check and both Mac processor types. One test failed: it
+looks for an explanation next to every refusal, and two of them had moved into shared texts. The app was right. The
+test now follows a shared text and still fails when one is missing.
+
 Not proven yet: a real phone in front of the camera of a signed app, and a real website that asks for the
 owner's authenticator. Both need build 145.

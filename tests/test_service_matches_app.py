@@ -46,4 +46,8 @@ def test_the_app_explains_every_refusal_of_the_service():
     app = (ROOT / "macos/AccountAccess.swift").read_text()
     reasons = set(re.findall(r'failure\("([a-z_]+)"\)', service))
     assert {"trusted_owner_route_required", "owner_request_in_progress"} <= reasons
-    assert {reason for reason in reasons if f'"{reason}": "' not in app} == set()
+    # An explanation is written next to its reason, or is a shared text that other steps recognise.
+    shared = dict(re.findall(r'^        static let (\w+) = "([^"]{20,})"$', app.partition("enum NothingSaved {")[2].partition("\n    }")[0], re.M))
+    named = {reason: shared.get(name) for reason, name in re.findall(r'^            "([a-z_]+)": NothingSaved\.(\w+),$', app, re.M)}
+    assert {reason for reason in reasons if f'"{reason}": "' not in app and not named.get(reason)} == set()
+    assert "owner_request_in_progress" in named and all(named.values())
