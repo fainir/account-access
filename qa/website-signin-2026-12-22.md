@@ -839,3 +839,17 @@ test now follows a shared text and still fails when one is missing.
 
 Not proven yet: a real phone in front of the camera of a signed app, and a real website that asks for the
 owner's authenticator. Both need build 145.
+
+## Build 145
+
+Build 145 connects one authenticator export to every imported website (D111), reads it with the Mac's camera (D112)
+and saves where a check for humans was seen (D109). It is built from `a7b6aea` and not signed yet.
+
+| Check | Result |
+|---|---|
+| Packaged build with its own Python and browser | sign-in, restart and both launchers; 15 SMS recovery, 45 setup and 734 website and authenticator checks passed |
+| Permissions of the app | the camera only, with its reason. The background helper has none |
+| Changed files since 144 | 18, in 14 steps |
+
+It waits for one answer from the owner (D113): whether an agent may try an unclear sign-in once more by itself.
+A yes changes the program, so the build is repeated before the owner signs it.
