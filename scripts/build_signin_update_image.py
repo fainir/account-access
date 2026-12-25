@@ -7,6 +7,7 @@ installer nor submits anything for notarization.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -324,25 +325,39 @@ def check_websites(payload, scratch, build=139):
     program = f"NAMES = {names!r}" + """
 from pathlib import Path
 import sys, account_access, playwright
-runtime, tests, deps = map(Path, sys.argv[1:])
+runtime, tests, deps = map(Path, sys.argv[1:4])
+part, parts = map(int, sys.argv[4:])
 assert __debug__ and Path(sys.executable).resolve().is_relative_to(runtime)
 sys.path.extend([str(deps), str(tests), str(tests.parent)])
 import pytest
+class Share:
+    def pytest_collection_modifyitems(self, items):
+        items[:] = items[part::parts]
 status = pytest.main(['-q', '-p', 'no:cacheprovider', '-c', '/dev/null', '--import-mode=importlib',
-                      *(str(tests / name) for name in NAMES)])
+                      *(str(tests / name) for name in NAMES)], plugins=[Share()])
 for name, module in list(sys.modules.items()):
     if name.split('.')[0] in ('account_access', 'playwright') and getattr(module, '__file__', None):
         assert Path(module.__file__).resolve().is_relative_to(runtime)
 sys.exit(status)
 """
-    result = command([runtime / 'bin/python', '-I', '-B', '-c', program, runtime, ROOT / 'tests',
-                      Path(pytest.__file__).resolve().parents[1]], cwd=home, timeout=3000 if build >= 143 else 1200,
-                     env={'HOME': str(home), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
-                          'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
-    summary = result.stdout.splitlines()
+    parts = 4 if build >= 145 else 1  # One after another takes about 40 minutes.
+
+    def check(part):
+        own = home / str(part) if parts > 1 else home
+        own.mkdir(mode=0o700, exist_ok=parts == 1)
+        result = command([runtime / 'bin/python', '-I', '-B', '-c', program, runtime, ROOT / 'tests',
+                          Path(pytest.__file__).resolve().parents[1], part, parts],
+                         cwd=own, timeout=3000 if build >= 143 else 1200,
+                         env={'HOME': str(own), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'LANG': 'en_US.UTF-8',
+                              'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(payload / 'browsers')})
+        summary = re.fullmatch(rb'([0-9]+) passed in [0-9.]+s(?: \([0-9:]+\))?', (result.stdout.splitlines() or [b''])[-1])
+        require(summary, 'incomplete_website_checks')
+        return int(summary[1])
+
+    with ThreadPoolExecutor(parts) as pool:
+        passed = sum(pool.map(check, range(parts)))
     expected = {139: 120, 140: 171, 141: 575, 142: 582, 143: 638, 144: 649, 145: 794}[build]
-    require(summary and re.fullmatch(rb'%d passed in [0-9.]+s(?: \([0-9:]+\))?' % expected, summary[-1]),
-            'incomplete_website_checks')
+    require(passed == expected, 'incomplete_website_checks')
     print(f'Passed {expected} packaged website sign-in, code and refusal checks with temporary accounts.', flush=True)
 
 

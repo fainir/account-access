@@ -1,6 +1,7 @@
 """Builds 141 to 145 replace the background service together with the app. Nothing is signed here."""
 
 import plistlib
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -85,13 +86,18 @@ def test_the_packaged_checks_include_one_phone_for_every_website(tmp_path, monke
     def fixture(command, **kwargs):
         assert all(name in command[4] for name in ("test_website_login.py", "test_website_rules.py", "test_website_phone.py"))
         assert ("test_authenticator_import.py" in command[4]) == (build >= 145)
-        return SimpleNamespace(stdout=b"%d passed in 300.01s (0:05:00)\n" % passed)
+        part, parts = command[-2:]
+        shares.append(range(part, passed, parts))
+        homes.add(kwargs["cwd"])
+        return SimpleNamespace(stdout=b"%d passed in 300.01s (0:05:00)\n" % len(shares[-1]))
 
     monkeypatch.setattr(publisher, "command", fixture)
-    passed = count[build]
+    passed, shares, homes = count[build], [], set()
     publisher.check_websites(tmp_path / "payload", tmp_path, build)
+    assert sorted(number for share in shares for number in share) == list(range(count[build]))  # Each test runs once.
+    assert len(shares) == len(homes) == (4 if build >= 145 else 1)
     for passed in (171, count[build] - 1):
-        (tmp_path / "website-home").rmdir()
+        shutil.rmtree(tmp_path / "website-home")
         with pytest.raises(ValueError, match="incomplete_website_checks"):
             publisher.check_websites(tmp_path / "payload", tmp_path, build)
 
