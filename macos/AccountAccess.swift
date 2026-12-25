@@ -2346,12 +2346,16 @@ final class AccountAccess: NSObject, NSApplicationDelegate, NSTextFieldDelegate 
             if let result = jobs[id], let outcome = result["status"] as? String, outcome != "RUNNING" {
                 if outcome == "CONNECTED" { return state }
                 if outcome == "RETRYABLE" {
-                    Thread.sleep(forTimeInterval: 3)
+                    // The service waits a minute before its one repeat. Asking more often only starts more browsers.
+                    let pauses = ["website_sign_in_unclear": "The website's answer was not clear. Trying once more in about a minute…",
+                                  "login_retry_cooldown": "Waiting a minute before the next try…"]
+                    let pause = account.hasPrefix("website-") ? pauses[result["reason"] as? String ?? ""] : nil
+                    DispatchQueue.main.async { self.status.stringValue = pause ?? "The website is taking longer. Retrying safely…" }
+                    Thread.sleep(forTimeInterval: pause == nil ? 3 : 15)
                     let retry = try request("owner/verify", body: reviewed.isEmpty ? ["account": account, "visible": visible]
                                             : ["account": account, "reviewed": reviewed])
                     guard let next = retry["id"] as? String else { break }
                     id = next
-                    DispatchQueue.main.async { self.status.stringValue = "The website is taking longer. Retrying safely…" }
                     continue
                 }
                 if visible, outcome == "NEEDS_USER", result["attention"] != nil {

@@ -745,6 +745,26 @@ def test_forms_are_found_by_meaning():
         browser.close()
 
 
+def test_words_that_can_mean_no_or_wait_for_the_owner_are_noticed(store):
+    """After an unclear answer such a page gets no second password."""
+    from playwright.sync_api import sync_playwright
+    clear = ["Your workspace. Everything your team needs is in one place.", "Welcome back. Unlock more storage for your team.",
+             "Dashboard. 3 projects. Account settings", "החשבון שלך. ברוכים הבאים", ""]
+    no = ["Your account has been locked", "You are locked out", "Too many requests", "Access denied", "We noticed unusual activity",
+          "This account is suspended", "Your account is blocked", "Check your inbox", "We sent you a link", "Wrong password",
+          "Your session has expired", "Please try again later", "Your account needs attention", "Confirm your identity",
+          "החשבון נחסם", "החשבון חסום", "סיסמה שגויה", "יותר מדי ניסיונות", "שלחנו לך הודעה"]
+    with sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True, chromium_sandbox=True)
+        page = browser.new_page()
+        for text in clear + no:
+            page.set_content("<main><h1>" + text + "</h1></main>")
+            assert find(page).refuses is (text in no), text
+        page.set_content('<h1>Your workspace</h1><p style="display:none">Wrong password</p>')
+        assert not find(page).refuses
+        browser.close()
+
+
 def test_other_ways_to_confirm_a_sign_in_are_read_only_from_one_clear_control(store):
     from playwright.sync_api import sync_playwright
     from websites import WAYS

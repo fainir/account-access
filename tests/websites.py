@@ -93,6 +93,11 @@ ENCODED = """<script>document.querySelector('[type=submit]').onclick = async eve
     await fetch('/encoded', {method: 'POST', body: [...form.querySelector('[type=password]').value].map(item => item.charCodeAt()).join()});
     form.insertAdjacentHTML('beforeend', '<p role="alert">Incorrect login</p>');
 };</script>"""
+# The answer to this login shows nothing, so only its HTTP status says whether it was a no.
+SILENT = """<script>document.querySelector('[type=submit]').onclick = event => {
+    event.preventDefault();
+    fetch('/silent', {method: 'POST', body: [...event.target.form.querySelector('[type=password]').value].reverse().join('')});
+};</script>"""
 # The whole app has one address, and its way out exists only while the account menu is open.
 ONE_ADDRESS = """<main></main><script>(async () => {
     const main = document.querySelector('main'), kind = KIND.slice(12);
@@ -422,6 +427,8 @@ def website(kind="native", *, method=None):
             return request.reply("{}", kind="application/json")
         if path == "/checked" or state.kind == "guarded":
             return request.reply("Just a moment...", 403, headers=[("cf-mitigated", "challenge")])
+        if path == "/silent":
+            return request.reply("{}", int(state.kind.partition("-")[2]), kind="application/json")
         if path == "/encoded":
             return request.reply("{}", 401, kind="application/json")
         if path in {"/poll", "/live"}:
@@ -499,6 +506,7 @@ def website(kind="native", *, method=None):
                     "own-button": form().replace(native, '<button type="button" onclick="this.form.submit()">Log in</button>'),
                     "own-handler": form().replace(native, '<button onclick="event.preventDefault(); this.form.submit()">Log in</button>'),
                     "slow-name": SLOW_NAME, "encoded": form() + ENCODED,
+                    **({state.kind: form() + SILENT} if state.kind.startswith("silent-") else {}),
                     "short-name": form().replace('type="email"', 'type="text" maxlength="12"'),
                     **({state.kind: form() + CHECKED.replace("KIND", json.dumps(state.kind))} if state.kind.startswith("checked-") and not state.kind.endswith("code") else {}),
                     "query-form": form(method="get"), "elsewhere-form": form(state.outside + "/taken"),

@@ -37,8 +37,8 @@ website**, enter the address of its sign-in page, then import its login.
 
 ### When a website stops
 
-A stopped sign-in is never repeated by itself. Open the website from your
-accounts to see the reason and the next step:
+A stopped sign-in waits for you, except for one unclear answer (see the table).
+Open the website from your accounts to see the reason and the next step:
 
 | Reason | What you can do |
 | --- | --- |
@@ -46,7 +46,8 @@ accounts to see the reason and the next step:
 | It continues at another address | Allow that address only if you know the company uses it. The screen says when it is a different website. |
 | The password was not accepted | Import the current password. |
 | It needs a passkey, a CAPTCHA or approval on another device | Sign in yourself. Account Access does not get past these checks. |
-| No known sign-in form, or the result could not be confirmed | The saved login is kept. This website needs its own support. |
+| The result could not be confirmed | Nothing at first. Account Access tries once more by itself after about a minute, unless the page or its server may have said no. After that it waits for you. |
+| No known sign-in form | The saved login is kept. This website needs its own support. |
 | Its page did not finish loading twice in a row | Check the website in your own browser, then choose **Check this sign-in now**. |
 
 For email codes you name the sender's domain. Only a new message from that domain,

@@ -131,6 +131,7 @@ class WebsiteNetwork:
         self.checking = False       # A documented automatic check that replaces its own page.
         self.checks = 0             # Times the same check answered a background request instead of the website.
         self.answered = 0           # Data the page sent that the website itself answered.
+        self.refusals = 0           # Those answers, and pages, whose HTTP status says no.
         self.gate = Gate(self.allows, test_mode=test_mode)
         try:
             context = self.context = chromium.new_context(
@@ -307,8 +308,10 @@ class WebsiteNetwork:
             else:
                 self.sent += carries
                 # The protection service's own reports go to the same address, under this reserved path.
-                self.answered += (request.method not in READS and origin(request.url) in self.approved
-                                  and not urlsplit(request.url).path.startswith("/cdn-cgi/"))
+                own = (request.method not in READS and origin(request.url) in self.approved
+                       and not urlsplit(request.url).path.startswith("/cdn-cgi/"))
+                self.answered += own
+                self.refusals += own and 400 <= response.status < 500 or main and response.status in {401, 403, 423, 429}
             if main and response.status not in {301, 302, 303, 307, 308}:
                 self.status = response.status
                 self.verification = human

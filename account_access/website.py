@@ -625,6 +625,25 @@ def methods_ready(store, *, phone=False, only=None):
         store.audit("service", challenge["account"], "", "website_method_ready", challenge["kind"])
 
 
+def repeat_unclear(store):
+    """Give the unclear stops of an earlier version their one repeat. Later stops have already used it, or may not."""
+    from .website_login import IN_DOUBT
+    with store.db() as db:
+        waiting = db.execute("SELECT id, account FROM challenges WHERE resolved IS NULL AND account LIKE 'website-%' "
+                             "AND reason='website_sign_in_unconfirmed'").fetchall()
+    for ident, account in waiting:
+        doubt = store.get(IN_DOUBT + account)
+        if not doubt or "repeated" in doubt:
+            continue
+        try:
+            with store.lock("account:" + account, timeout=0), store.db() as db:
+                if store.get(IN_DOUBT + account) == doubt:
+                    store.put(IN_DOUBT + account, {**doubt, "repeated": True}, db=db)
+                    db.execute("UPDATE challenges SET resolved=? WHERE id=? AND resolved IS NULL", (time.time(), ident))
+        except AccessError:
+            continue  # This website is in use. Look again later.
+
+
 def mailboxes(store):
     """Mailboxes the owner already connected and checked, for one website's codes."""
     from .harel_setup import available

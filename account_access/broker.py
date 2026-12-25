@@ -445,9 +445,10 @@ class Broker:
         if not 0 <= time.monotonic() - self._staged_checked < 30:
             from .password_import import discard_expired
             discard_expired(self.store)
-            from .website import connect_waiting, finish_move
+            from .website import connect_waiting, finish_move, repeat_unclear
             finish_move(self.store)
             connect_waiting(self.store)
+            repeat_unclear(self.store)
             self._staged_checked = time.monotonic()
         self.tick_schedules()
         with self.store.db() as db:

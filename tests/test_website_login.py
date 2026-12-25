@@ -51,6 +51,21 @@ def stopped(broker, account, reason):
     return result
 
 
+def repeated_once(broker, account, task=None):
+    """An unclear end is tried once more by itself. The second one waits for its owner, whatever else asks."""
+    first = sign_in(broker, account)
+    assert (first["status"], first["reason"]) == ("RETRYABLE", "website_sign_in_unclear") and "challenge" not in first, first
+    assert not broker.store.pending(account)
+    soon = sign_in(broker, account)
+    assert (soon["status"], soon["reason"]) == ("RETRYABLE", "login_retry_cooldown"), soon
+    second = sign_in(broker, account, again=True)
+    assert (second["status"], second["reason"]) == ("NEEDS_USER", "website_sign_in_unconfirmed"), second
+    broker.tick()
+    assert sign_in(broker, account, again=True)["challenge"]["id"] == second["challenge"]["id"]
+    assert not broker.store.get("connection:" + account)
+    return second
+
+
 def carried(site):
     return [item for item in site.elsewhere if DEMO_PASSWORD in "".join(item)]
 
@@ -90,12 +105,18 @@ def test_the_account_menu_is_read_on_other_pages_too(broker, kind):
         assert sign_in(broker, add(broker, site, "/"))["status"] == "COMPLETED" and site.logins == 1
 
 
-@pytest.mark.parametrize("kind,opened", [("locked", set()), ("failed", set()), ("mailed", set()),
-                                         ("twice", set()), ("other", {"/menu/Account"}), ("guest", {"/menu/Account"})])
-def test_a_page_that_only_stops_asking_for_a_login_is_not_a_sign_in(broker, kind, opened):
+@pytest.mark.parametrize("kind,opened,tries", [("locked", set(), 1), ("failed", set(), 1), ("mailed", set(), 1),
+                                               ("twice", set(), 2), ("other", {"/menu/Account"}, 2), ("guest", {"/menu/Account"}, 2)])
+def test_a_page_that_only_stops_asking_for_a_login_is_not_a_sign_in(broker, kind, opened, tries):
+    """A page that says no, or waits for its owner, gets no second password."""
     with website("one-address-" + kind) as site:
-        stopped(broker, add(broker, site, "/"), "website_sign_in_unconfirmed")
-        assert site.logins == 1 and menus(site) == opened
+        account = add(broker, site, "/")
+        if tries == 1:
+            stopped(broker, account, "website_sign_in_unconfirmed")
+            assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER"
+        else:
+            repeated_once(broker, account)
+        assert site.logins == tries and menus(site) == opened
 
 
 @pytest.mark.parametrize("kind,path", [("native", "/users/sign_in"), ("script", "/login")])
@@ -168,7 +189,7 @@ def test_a_copy_kept_by_a_script_cannot_leave_later(broker):
 
 
 @pytest.mark.parametrize("kind,status,reason", [("stuck", "RETRYABLE", "browser_execution_failed"),
-                                                ("stuck-later", "NEEDS_USER", "website_sign_in_unconfirmed")])
+                                                ("stuck-later", "RETRYABLE", "website_sign_in_unclear")])
 def test_a_page_that_never_stops_cannot_hold_the_shared_worker(broker, monkeypatch, kind, status, reason):
     monkeypatch.setattr(website_login, "LIMIT_SECONDS", 12)
     with website(kind) as site:
@@ -177,23 +198,108 @@ def test_a_page_that_never_stops_cannot_hold_the_shared_worker(broker, monkeypat
         result = sign_in(broker, account)
         assert (result["status"], result["reason"]) == (status, reason), result
         assert time.monotonic() - started < 40 and site.logins == 0
-        if status == "RETRYABLE":  # One more try for a slow Mac, then its owner decides.
-            again = sign_in(broker, account, again=True)
-            assert (again["status"], again["reason"]) == ("NEEDS_USER", "website_page_unresponsive"), again
-            assert broker.store.pending(account)
+        # One more try for a slow Mac, then its owner decides.
+        again = sign_in(broker, account, again=True)
+        assert again["status"] == "NEEDS_USER" and again["reason"] in {
+            "website_page_unresponsive", "website_sign_in_unconfirmed"}, again
+        assert broker.store.pending(account)
 
 
-def test_a_sign_in_cut_off_after_typing_is_never_repeated_by_itself(broker):
+@pytest.mark.parametrize("used", [False, True])
+def test_a_sign_in_cut_off_after_typing_is_repeated_once(broker, used):
     with website() as site:
         account = add(broker, site)
         # The service ended before it could record why this attempt stopped.
-        broker.store.put(website_login.IN_DOUBT + account, {"started": time.time()})
-        stopped(broker, account, "website_sign_in_unconfirmed")
-        assert site.logins == 0
-        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 0
-        broker.store.resolve_login(account)  # The owner reviewed it.
-        assert sign_in(broker, account, again=True)["status"] == "COMPLETED"
+        broker.store.put(website_login.IN_DOUBT + account, {"started": time.time(), "repeated": used})
+        if used:  # That was already the second try.
+            stopped(broker, account, "website_sign_in_unconfirmed")
+            broker.tick()
+            assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 0
+            broker.store.resolve_login(account)  # The owner reviewed it.
+        assert sign_in(broker, account, again=True)["status"] == "COMPLETED" and site.logins == 1
         assert not broker.store.get(website_login.IN_DOUBT + account)
+
+
+def test_a_waiting_request_finishes_after_one_unclear_answer(broker, monkeypatch):
+    """Nobody clicks anything. The same request goes on, and a confirmed sign-in allows one repeat again."""
+    with website() as site:
+        account = add(broker, site)
+        finish, lost = website_login.WebsiteLogin.finish, []
+
+        def unclear_once(login, completed):
+            if len(lost) < 1:
+                lost.append(site.logins)
+                login.unconfirmed()
+            finish(login, completed)
+        monkeypatch.setattr(website_login.WebsiteLogin, "finish", unclear_once)
+        for turn in (1, 2):
+            lost.clear()
+            site.sessions.clear()
+            broker.store.put("login-attempt:" + account, 0)
+            task = broker.submit("test", TaskRequest.model_validate(
+                {"key": f"turn-{turn}", "steps": [{"account": account, "operation": "session"}]}))["task_id"]
+            broker.advance(task)
+            waiting = broker.task("test", task)
+            assert (waiting["status"], waiting["blocked"]["reason"]) == ("RETRYABLE", "website_sign_in_unclear"), waiting
+            assert not broker.store.pending(account) and lost == [2 * turn - 1]
+            broker.advance(task)
+            assert broker.task("test", task)["blocked"]["reason"] == "login_retry_cooldown" and site.logins == 2 * turn - 1
+            broker.store.put("login-attempt:" + account, 0)
+            broker.advance(task)
+            assert broker.task("test", task)["status"] == "COMPLETED", broker.task("test", task)
+            assert site.logins == 2 * turn and not broker.store.get(website_login.IN_DOUBT + account)
+
+
+def test_a_page_that_never_finishes_loading_is_tried_twice(broker):
+    with website("halfway") as site:
+        repeated_once(broker, add(broker, site))
+        assert site.logins == 2 and not carried(site)
+
+
+def test_the_owner_allows_one_more_try_after_the_repeat_and_not_two(broker, monkeypatch):
+    with website() as site:
+        account = add(broker, site)
+        monkeypatch.setattr(website_login.WebsiteLogin, "finish", lambda login, completed: login.unconfirmed())
+        stop = repeated_once(broker, account)["challenge"]
+        assert site.logins == 2
+        job, _ = owner_check(broker, account, reviewed=[stop["id"]])
+        assert (job["status"], job["reason"]) == ("NEEDS_USER", "website_sign_in_unconfirmed") and site.logins == 3, job
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 3
+
+
+def test_a_stop_from_an_earlier_version_gets_its_one_repeat(broker, monkeypatch):
+    with website() as site:
+        account = add(broker, site)
+        started = time.time()
+        broker.store.put(website_login.IN_DOUBT + account, {"started": started})
+        old = broker.store.challenge(account, "unknown", "website_sign_in_unconfirmed")
+        other = "website-" + "0" * 24
+        broker.store.challenge(other, "unknown", "website_sign_in_unconfirmed")  # Nothing says that this one was tried.
+        with broker.store.lock("account:" + account):
+            sites.repeat_unclear(broker.store)
+        assert [stop["id"] for stop in broker.store.pending(account)] == [old["id"]]  # In use, so it waits.
+        sites.repeat_unclear(broker.store)
+        assert not broker.store.pending(account) and broker.store.pending(other)
+        assert broker.store.get(website_login.IN_DOUBT + account) == {"started": started, "repeated": True}
+        monkeypatch.setattr(website_login.WebsiteLogin, "finish", lambda login, completed: login.unconfirmed())
+        stopped(broker, account, "website_sign_in_unconfirmed")
+        for _ in range(2):
+            sites.repeat_unclear(broker.store)
+            assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER" and site.logins == 1
+
+
+@pytest.mark.parametrize("status,tries", [(200, 2), (400, 1), (401, 1), (403, 1), (422, 1), (429, 1), (500, 2)])
+def test_an_answer_whose_status_says_no_gets_no_second_password(broker, monkeypatch, status, tries):
+    """The page shows nothing and changed the password first, so only the status tells."""
+    monkeypatch.setattr(website_login, "RESULT_SECONDS", 6)
+    with website("silent-" + str(status)) as site:
+        account = add(broker, site)
+        if tries == 1:
+            stopped(broker, account, "website_sign_in_unconfirmed")
+        else:
+            repeated_once(broker, account)
+        assert sign_in(broker, account, again=True)["status"] == "NEEDS_USER"
+        assert [path for method, path, _ in site.paths if method == "POST"] == ["/silent"] * tries
 
 
 def owner_check(broker, account, **body):
@@ -278,7 +384,6 @@ def test_a_separate_login_server_needs_the_owners_approval(broker):
     ("device", "browser_device_required", 1),
     ("new-password", "browser_recovery_required", 1),
     ("locked", "website_sign_in_unconfirmed", 1),
-    ("halfway", "website_sign_in_unconfirmed", 1),
     ("choice", "browser_sms_required", 1),  # It offers "Text me", and no phone is connected.
     ("empty", "website_address_not_approved", 1),  # Its scripts come from an address the owner may review.
 ])
@@ -366,7 +471,7 @@ CHECK, REJECTED, UNSURE = "website_refused_automatic_login", "website_sign_in_re
     ("checked-mixed", CHECK, 1),   # The same, with a password the page changed first.
     ("checked-name", CHECK, 1),    # It answered the name. No password was typed.
     ("checked-next", CHECK, 0),    # The password form after the name waits for it.
-    ("checked-silent", UNSURE, 0),   # The website answered the login without a word.
+    ("checked-silent", UNSURE, 0),   # The website refused the login without a word.
     ("checked-both", UNSURE, 1),     # Nobody can tell which answer was for the login.
     ("checked-spoken", REJECTED, 0),  # The website said so, and the check was about something else.
 ])

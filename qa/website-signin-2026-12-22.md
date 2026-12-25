@@ -840,6 +840,20 @@ test now follows a shared text and still fails when one is missing.
 Not proven yet: a real phone in front of the camera of a signed app, and a real website that asks for the
 owner's authenticator. Both need build 145.
 
+## One repeat after an unclear answer
+
+On December 25 the owner allowed one automatic repeat, so that an unclear answer needs no click for one website.
+The request itself waits a minute and signs in once more. The second unclear end waits for the owner.
+
+| What happens | Second try by itself |
+|---|---|
+| Nobody can tell how the sign-in ended, the page hangs, or the service ends after typing | one |
+| The page has words such as locked, wrong, too many or "check your inbox", in English or Hebrew | none |
+| The website's own answer has a status that says no (4xx) | none |
+| A check for humans took part | none |
+| The repeat was used, also after the owner allowed another try | none, until a sign-in is confirmed |
+| An unclear stop from an earlier version | one |
+
 ## Build 145
 
 Build 145 connects one authenticator export to every imported website (D111), reads it with the Mac's camera (D112)
