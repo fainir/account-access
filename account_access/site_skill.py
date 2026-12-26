@@ -48,6 +48,11 @@ MANY_WEBSITES = {
     "SKILL.md": "3ef122ceb051645f4d7a557b6e4b2fa9ea963493f843e0d83d3ca49a93040927",
     "scripts/signin.py": "20b698fd7caebd01020beffc3ab5fd4d1066e4415f9e9dbacb1e45456037d767",
 }
+STOP_REASONS = {
+    **PREVIOUS,
+    "SKILL.md": "1c9eaec990fab04c45f7dfe779b5e17b6b794762d552d1b7317ecc08c70a11ea",
+    "scripts/signin.py": "c01873153bf81986b88680f4b4a88789ce4038cbcf184e6b8d9fd4086b45a396",
+}
 
 
 def owned(path, *, directory=False):
@@ -97,7 +102,8 @@ def _version(base, *, require_launcher=True):
         digests[name] = hashlib.sha256(data).hexdigest()
     if current and missing <= 1:
         return "partial" if missing else "current"
-    if not missing and digests in (PREVIOUS, DISCOVERY, POLLING, RESUMABLE, RECOVERY, SHORT_CALLS, ON_REQUEST, MANY_WEBSITES):
+    if not missing and digests in (PREVIOUS, DISCOVERY, POLLING, RESUMABLE, RECOVERY, SHORT_CALLS, ON_REQUEST, MANY_WEBSITES,
+                                   STOP_REASONS):
         return "previous"
     raise ValueError("Existing skill left unchanged")
 

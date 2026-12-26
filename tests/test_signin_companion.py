@@ -17,6 +17,7 @@ from account_access import integration, site_skill
 from account_access.install import install_skill, sync_skill
 from account_access.service import create_app
 from scripts import build_signin_companion as companion
+from scripts.build_direct_runtime_upgrade_candidate import LOCAL_SIGNIN_RELEASES, RELEASES
 
 
 @pytest.fixture
@@ -108,6 +109,22 @@ def test_offline_update_without_site_packages_or_checkout(tmp_path, package, nam
             assert path.read_text().count(integration.SITE_START) == 1
         assert not list(home.rglob(".signin-*"))
         assert not (home / "unexpected-launch").exists()
+
+
+@pytest.mark.parametrize("number", sorted(LOCAL_SIGNIN_RELEASES))
+def test_files_of_every_released_build_are_updated(tmp_path, package, number):
+    # Build 145 changed one sentence and refused the files of 142 to 144.
+    skills = [host(tmp_path, name) for name in (".agents", ".claude")]
+    for name, mode in site_skill.FILES.items():
+        source = f"{RELEASES[number].target_source}:integrations/account-signin/{name}"
+        released = subprocess.run(["git", "show", source], cwd=companion.ROOT, check=True, capture_output=True).stdout
+        for root in skills:
+            file = root / "account-signin" / name
+            file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            file.write_bytes(released)
+            file.chmod(mode)
+    assert launch(package, tmp_path).count("Verified website sign-in command files") == 2
+    assert all(site_skill.check(root) for root in skills)
 
 
 def test_no_connection_modified_files_and_arguments_fail_closed(tmp_path, package):
