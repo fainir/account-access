@@ -247,9 +247,9 @@ Apple accepted the [138 first installer](qa/first-install-138.md#notarized-deliv
 
 ## Next run
 
-The Mac runs [build 144](qa/website-signin-2026-12-22.md#installed-144). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-144`, next to `release-138` below. No reinstall or repeat approval.
+The Mac runs [build 144](qa/website-signin-2026-12-22.md#installed-144). Preserve the signed updates, baselines, after-restart checks and source in `release-139` to `release-145`, next to `release-138` below. No reinstall or repeat approval.
 
-1. [Build 144 is installed](qa/website-signin-2026-12-22.md#installed-144). On December 25 the owner asked for no step per website. Do not ask for **Check this sign-in now** again. D111 and D112 fix the authenticator setup. Build 145 brings them, D109 and D113.
+1. [Build 144 is installed](qa/website-signin-2026-12-22.md#installed-144). On December 25 the owner asked for no step per website. Do not ask for **Check this sign-in now** again. D111 and D112 fix the authenticator setup. Build 145 brings them, D109, D113 and D114. Next: the owner installs `release-145/Account-Access-0.8.0-build-145-update-from-144.pkg` and restarts the Mac. The values for the check after the restart are in `baseline-144.txt` next to it.
 2. After build 145 the owner scans the authenticator export once. GitHub's waiting request should then finish without a click (D104, D108). D91 is verified when one website completes. When one stops, read its saved details first. Do not try other accounts one after another.
 3. F10: the [144 package for new Macs](qa/first-install-144.md) passed in an empty folder. The owner signs it once, after a real website sign-in has completed. Do not sign the 142 one.
 
@@ -265,7 +265,8 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 
 ## Log (last 10)
 
-- 2026-12-26 - The owner signed [build 145](qa/website-signin-2026-12-22.md#build-145) at 08:34. The signed copy matches the tested one, and the installer tests and four native update probes for the update from 144 passed. Next: the owner approves the installer, and Apple checks it.
+- 2026-12-26 - Apple accepted the [build 145 update](qa/website-signin-2026-12-22.md#build-145) at 08:42. Its contents and the installed build 144 were checked. It is ready to install.
+- 2026-12-26 - The owner signed [build 145](qa/website-signin-2026-12-22.md#build-145) at 08:34. The signed copy matches the tested one, and the installer tests and four native update probes for the update from 144 passed.
 - 2026-12-25 - The owner allowed one automatic repeat (D113). [Unsigned build 145](qa/website-signin-2026-12-22.md#build-145) has it and passed all 807 packaged website checks.
 - 2026-12-25 - The owner asked why single websites need a step. The authenticator import [never covered imported websites](qa/website-signin-2026-12-22.md#one-authenticator-import-for-every-website) and could not read an Android export. Both are fixed in the source (D111, D112), with D109.
 - 2026-12-24 - [Build 144 is installed](qa/website-signin-2026-12-22.md#installed-144). Its files match the release, both agents are ready and the setup screen is right (D107). The [package for new Macs](qa/first-install-144.md) passed in an empty folder.
@@ -274,4 +275,3 @@ No Namecheap retry, third-party account, credential/Chrome-file access, codes in
 - 2026-12-24 - Build 144 is ready for its signature: the full local run passed (6,669 tests and the native source checks), and all 649 packaged website checks passed on the exact unsigned app.
 - 2026-12-24 - A sixth real website very likely signed in, but build 143 [did not recognise it](qa/website-signin-2026-12-22.md#a-login-that-worked-was-not-recognised). Reproduced and fixed in the source (D110). The full run for build 144 was stopped to include it.
 - 2026-12-24 - The fifth real website [stopped at a check for humans](qa/website-signin-2026-12-22.md#the-fifth-real-website-asks-for-a-human) after its password. No ordinary website has completed a real sign-in yet. The first full run for build 144 had two time limits exceeded on an overloaded Mac and is repeated alone.
-- 2026-12-24 - The owner's check of GitHub on build 143 [never started](qa/website-signin-2026-12-22.md#the-owners-check-never-started): the button did not count as a review of the earlier stop (D108). GitHub got no second password.

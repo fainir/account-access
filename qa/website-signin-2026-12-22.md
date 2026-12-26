@@ -926,4 +926,6 @@ It is built from `35220ad`. The owner signed it on December 26 at 08:34.
 | Signed copy | matches the tested one, manifest `17ad7d71905b`. 11 programs have the publisher's signature |
 | Changed files since 144 | 22, in 15 steps |
 | Update from 144, rehearsed on copies with temporary accounts | 152 installer tests and four native update probes passed |
+| Update package | approved by the owner and accepted by Apple on December 26 at 08:42, stapled, accepted by Gatekeeper, SHA-256 `f7e103f028ee`. Its contents passed the update check once more |
+| Installed build 144 before the update | files, signatures and running service match the release |
 | Not tested | a real phone in front of the camera, and a real website with the owner's authenticator |
