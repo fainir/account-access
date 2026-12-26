@@ -18,6 +18,16 @@ from test_payload_audit import thin
     "d1f74db86890b306f989b65a8c521ce3b0879f261ded122dd409be2ca2fbe317",
     "05553235819dd43d76d8f1d506f3da16a57617e63c5f8c49bf58c298e11b55da",
     "5a732de4623ba50aefa6d31c54e7b1eae660b2921341f95042c5675d922d808b",
+    "630e77605faac2dfdace9faaa5da55e671335c6b18e62114d7f0224a8574f24c",
+    "6ab5f90fa72dfed84c295d5df4741d3cb9aaf6a0fa89ed155b4cb76400570874",
+    "0eb9a5bfab615f23f9d3d6e98f7895f7bf46e6196ef8a1e5e07115906f4d443c",
+    "b6537a7617db5a53540adca82023fdbf50ef45e9ca9e9dd1ae46dd682639832d",
+    "5f3390496afaa436c64e3629cc125cbb4017e9deec8f70e4f5eb06c16e790930",
+    "37cadaf59502657983f6cdb4a3bec0a755eb5e0dd041b625151ee51608ab2d8f",
+    "8abffd8078832752aa13c59e58834b0a9b669656758dab47d4418ae663c41bcd",
+    "0e1c1f3a2b05f3eb5f9acd32b7a55bea28d775411519d41be0401b43d852d20f",
+    "82b953e0698ee73468c2cff8aa546c5b94368fbf1fe24036e2623d039fee2f06",
+    "7b1eccdab5c75cf80963ee005ecb5dca66e64041acc9f50aa65aa3dc2b8131ba",
 ])
 def test_reviewed_images_reach_manifest_validation(tmp_path, digest):
     # Review admits exact image hashes; all manifest, inventory and peer checks remain.
@@ -27,7 +37,11 @@ def test_reviewed_images_reach_manifest_validation(tmp_path, digest):
 
 @pytest.mark.parametrize("digest", [None, True, "f" * 64,
     "05553235819dd43d76d8f1d506f3da16a57617e63c5f8c49bf58c298e11b55db",
-    "5a732de4623ba50aefa6d31c54e7b1eae660b2921341f95042c5675d922d808a"])
+    "5a732de4623ba50aefa6d31c54e7b1eae660b2921341f95042c5675d922d808a",
+    "630e77605faac2dfdace9faaa5da55e671335c6b18e62114d7f0224a8574f24d",
+    "6ab5f90fa72dfed84c295d5df4741d3cb9aaf6a0fa89ed155b4cb76400570875",
+    "38f593c6a4d87114ba61eb8e782ae2da104224a8ef09e4a92fe9eee6feabee88",
+    "1917cff3a29b8306549287f4e6ac4fcc393dc4445f21a3ab0019c55e457b2054"])
 def test_unreviewed_images_refuse_before_manifest_paths(tmp_path, digest):
     with pytest.raises(ValueError, match="reviewed_preassembled_image_required"):
         package.preassembled_manifest(tmp_path / "missing-manifest", digest)
@@ -86,6 +100,9 @@ def fixture_image(tmp_path, monkeypatch):
 def setup_commands(monkeypatch, args, peers, *, reject=None, on_audit=None):
     calls, checks = [], []
     monkeypatch.setattr(package, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(package, "package_source_provenance", lambda *, require_clean: {
+        "source_commit": "d" * 40, "source_tree_clean": True,
+    })
 
     def signature(path, identifier, *, fixture):
         assert fixture is False
@@ -155,6 +172,8 @@ def test_preassembled_image_reuses_production_envelope_without_runtime_or_native
     assert {"com.fainir.accountaccess", "com.fainir.accountaccess.broker", "com.fainir.accountaccess.bootstrap",
             "com.fainir.accountaccess.installerverify"} <= set(checks)
     assert result["preassembled_source_unchanged"] and result["native_manifest_preflight"]
+    assert result["source_commit"] == "d" * 40 and result["source_tree_clean"] is True
+    assert result["fresh_install_only"] is True
     assert not any(result[name] for name in ["production_ready", "notarized", "installed", "runtime_transformed"])
     if unsigned:
         assert result["unsigned_package"] and result["installer_signed"] is False
@@ -194,6 +213,22 @@ def test_preassembled_source_or_manifest_changes_refuse_before_native_commands(t
     assert not calls and not args.output.exists()
 
 
+def test_private_image_copy_is_independent_and_keeps_modes_and_times(tmp_path):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_bytes(b"public program")
+    source.chmod(0o755)
+    package.os.utime(source, (1, 1))
+    assert package.clone_file(source, target) == target
+    assert target.read_bytes() == b"public program"
+    assert (target.stat().st_mode, target.stat().st_mtime) == (source.stat().st_mode, 1)
+    target.write_bytes(b"changed copy")
+    assert source.read_bytes() == b"public program"
+    with pytest.raises(FileExistsError):
+        package.clone_file(source, target)
+    with pytest.raises(FileNotFoundError):
+        package.clone_file(tmp_path / "missing", tmp_path / "other")
+
+
 @pytest.mark.parametrize("fault", ["copy", "source"])
 def test_preassembled_copy_and_late_source_drift_refuse_without_package_tools(tmp_path, monkeypatch, fault):
     args, peers, repin = fixture_image(tmp_path, monkeypatch)
@@ -203,6 +238,7 @@ def test_preassembled_copy_and_late_source_drift_refuse_without_package_tools(tm
     def copy(source, destination, *positional, **options):
         result = original_copy(source, destination, *positional, **options)
         if Path(source) == args.preassembled_image:
+            assert options["copy_function"] is package.clone_file
             selected = Path(destination) if fault == "copy" else source
             (selected / package.BASE / "browsers/browser").write_bytes(b"fictional copy-time drift")
         return result

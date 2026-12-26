@@ -11,7 +11,7 @@ import time
 import pytest
 import uvicorn
 
-from account_access.agent_setup import RELATIVE, UPGRADE_SLOT, install, prepare, status
+from account_access.agent_setup import RELATIVE, UPGRADE_SLOT, install, prepare, setup_failure_payload, status
 from account_access.errors import AccessError
 from account_access.managed_client import enroll
 from account_access.service import create_app
@@ -25,6 +25,35 @@ def home_at(tmp_path):
     (home / ".codex/AGENTS.md").write_text("Keep my Codex preferences.\n")
     (home / ".claude/CLAUDE.md").write_text("Keep my Claude preferences.\n")
     return home
+
+
+@pytest.mark.parametrize(
+    ("reason", "status"),
+    [
+        ("client_migration_requires_review", "NEEDS_USER"),
+        ("client_setup_permissions_need_review", "NEEDS_USER"),
+        ("client_upgrade_needs_repair", "NEEDS_USER"),
+        ("client_connection_not_confirmed", "NEEDS_USER"),
+        ("client_setup_busy", "RETRYABLE"),
+        ("client_setup_changed", "RETRYABLE"),
+    ],
+)
+def test_helper_reports_only_allowlisted_setup_reason(reason, status):
+    assert setup_failure_payload(AccessError(status, reason)) == {
+        "status": status,
+        "reason": reason,
+    }
+
+
+def test_helper_hides_unknown_error_details_and_private_reasons():
+    private = "fictional-token-and-private-user-path"
+    for error in [
+        AccessError("NEEDS_USER", private),
+        RuntimeError(private),
+    ]:
+        payload = setup_failure_payload(error)
+        assert payload == {"status": "NEEDS_USER", "reason": "agent_setup_not_completed"}
+        assert private not in json.dumps(payload)
 
 
 def test_prepare_is_private_idempotent_and_does_not_install_or_expose_capability(tmp_path):
@@ -380,6 +409,41 @@ def test_finalization_failure_restores_preview_connections(tmp_path, monkeypatch
         install(home, ["codex", "claude"], python=sys.executable, upgrade=True)
     assert [file_bytes(target) for target in targets] == before
     assert not (home / RELATIVE / "installed.json").exists()
+
+
+@pytest.mark.parametrize("change", ["identical", "different", "different_second", "unconfirmed"])
+def test_repeated_preview_upgrade_keeps_both_backups_and_existing_identity(tmp_path, monkeypatch, change):
+    from account_access.client import Client
+    home = home_at(tmp_path)
+    targets, _ = legacy_skills(home)
+    hosts = ["codex", "claude"]
+    kwargs = {"python": sys.executable, "socket": home / "new.sock"}
+    monkeypatch.setattr(Client, "request", lambda *_: {"accounts": []})
+    first = install(home, hosts, upgrade=True, **kwargs)
+    # An old app refreshes both launchers in place after the first upgrade.
+    for target in targets:
+        shutil.copytree(target.with_name(UPGRADE_SLOT), target, dirs_exist_ok=True)
+    slots = [target.with_name(UPGRADE_SLOT) for target in targets]
+    if change in {"different", "different_second"}:
+        slot = slots[1 if change == "different_second" else 0]
+        (slot / "SKILL.md").write_text("Personal instructions")
+    elif change == "unconfirmed":
+        monkeypatch.setattr(Client, "request", lambda *_: {"status": "DENIED"})
+    before = {slot.stat().st_ino: file_bytes(slot) for slot in slots}
+    active = [file_bytes(target) for target in targets]
+    assert status(home, hosts, **kwargs)["status"] == "MIGRATION_REQUIRED"
+    archives = home / ".local/share/account-access-retained-skills"
+    if change != "identical":
+        with pytest.raises(AccessError):
+            install(home, hosts, upgrade=True, **kwargs)
+        assert not archives.exists()
+        assert {slot.stat().st_ino: file_bytes(slot) for slot in slots} == before
+        assert [file_bytes(target) for target in targets] == active
+        return
+    assert install(home, hosts, upgrade=True, **kwargs)["client_id"] == first["client_id"]
+    assert status(home, hosts, **kwargs)["status"] == "INSTALLED"
+    assert {path.stat().st_ino: file_bytes(path) for path in archives.iterdir()} == before
+    assert [file_bytes(slot) for slot in slots] == active
 
 
 def test_unknown_upgrade_slot_is_preserved_without_replacing_preview(tmp_path, monkeypatch):

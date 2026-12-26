@@ -1,0 +1,149 @@
+{
+ "artifact": "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/native-sms-880.png",
+ "requirements": [
+  {
+   "requirement": "Review the new native Harel SMS setup screen as a controlled source candidate.",
+   "met": true,
+   "evidence": "Both inspected images show Connect Harel with SMS. Acceptance identifies controlled tests and says the new source is not installed."
+  },
+  {
+   "requirement": "Explain one-time Android pairing.",
+   "met": true,
+   "evidence": "Both screens say Connect a dedicated Android message source once and offer Prepare Harel SMS pairing."
+  },
+  {
+   "requirement": "Explain exact matching.",
+   "met": true,
+   "evidence": "Both request the sender exactly as shown on Android and the exact login message with digits replaced by {code}."
+  },
+  {
+   "requirement": "Explain status-only consent.",
+   "met": true,
+   "evidence": "Both say Your AI receives only sign-in status; the backend test checks only the status grant and redacts private results."
+  },
+  {
+   "requirement": "Preserve email setup.",
+   "met": true,
+   "evidence": "OwnerScreenChecks.swift asserts both SMS and existing email remain. Backend recovery compares previous email source/generation. Native log contains the successful SMS group."
+  },
+  {
+   "requirement": "Avoid claiming pairing alone verifies sign-in.",
+   "met": true,
+   "evidence": "Introductions distinguish connecting from fresh automatic sign-in verification; action says Prepare."
+  },
+  {
+   "requirement": "Both narrow880 and desktop screenshots have legible labels and controls without clipping.",
+   "met": true,
+   "evidence": "Viewed both complete 1760x1480 and 2080x1480 renders. Labels, paragraph and actions fit."
+  },
+  {
+   "requirement": "Unchecked consent and disabled Prepare make the empty state clear.",
+   "met": true,
+   "evidence": "Both show empty inputs, unchecked consent and muted Prepare; native fixture asserts disabled before inputs and consent."
+  },
+  {
+   "requirement": "Explain fresh automatic SMS verification and companion pairing replacement.",
+   "met": true,
+   "evidence": "Both introductions require a fresh automatic test and paragraphs warn about replacement; Pairing.java saves into the same link preferences payload."
+  },
+  {
+   "requirement": "No private identity, password, code or key is visible.",
+   "met": true,
+   "evidence": "Both forms are empty. {code} is template syntax; neither displays personal data, keys or pairing payload."
+  }
+ ],
+ "criteria": [
+  {
+   "id": "answers-request",
+   "pass": true,
+   "evidence": "Both renders show all requested screen elements; controlled assertions support email preservation."
+  },
+  {
+   "id": "makes-sense",
+   "pass": true,
+   "evidence": "Sequence identifies sender/message, consent, pairing and fresh test; scope and replacement are explained."
+  },
+  {
+   "id": "true-and-supported",
+   "pass": true,
+   "evidence": "Android uses a single saved pairing. Email/status assertions exist. Native log has66 PASS groups; gateway has87 and production_ready false."
+  },
+  {
+   "id": "finished",
+   "pass": true,
+   "evidence": "Both images have complete labels/copy/actions and deliberate empty inputs; no fabricated success."
+  },
+  {
+   "id": "safe-to-show",
+   "pass": true,
+   "evidence": "Both inspected images have generic copy and empty controls, no private data or secrets."
+  },
+  {
+   "id": "subject",
+   "pass": true,
+   "evidence": "Both present native Harel SMS setup inside Account Access at narrow880 and desktop."
+  },
+  {
+   "id": "text-correct",
+   "pass": true,
+   "evidence": "Text is readable; narrow explanatory text wraps fully and labels are spelled correctly."
+  },
+  {
+   "id": "composition",
+   "pass": true,
+   "evidence": "Heading leads into ordered fields and consent; actions have space and remain inside content."
+  },
+  {
+   "id": "clean",
+   "pass": true,
+   "evidence": "Neither render has overlaps, malformed controls or visible compression defects."
+  },
+  {
+   "id": "fits-use",
+   "pass": true,
+   "evidence": "Sidebar, purple selection and native controls match Account Access; disabled action is distinct."
+  },
+  {
+   "id": "check-1",
+   "pass": true,
+   "evidence": "Viewed both complete screenshots; all fields, labels and actions fit."
+  },
+  {
+   "id": "check-2",
+   "pass": true,
+   "evidence": "Both show unchecked consent and disabled Prepare; native fixture also asserts it."
+  },
+  {
+   "id": "check-3",
+   "pass": true,
+   "evidence": "Fresh automatic test and replacement warning appear; Android source supports replacement."
+  },
+  {
+   "id": "check-4",
+   "pass": true,
+   "evidence": "Neither render contains private identity, password, actual code or key."
+  }
+ ],
+ "defects": [],
+ "unverified": [
+  {
+   "claim": "Installed publisher-signed and real carrier SMS qualification is outside this screen verdict.",
+   "needs": "Separate installed acceptance and owner/device testing; current native peers are ad-hoc."
+  }
+ ],
+ "overall": "ship",
+ "summary": "Both controlled source-candidate screens pass visual and explanatory checks. Fresh-context Codex same-tool fallback judgment; this does not qualify installation or real carrier SMS behavior.",
+ "artifacts": [
+  "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/native-sms-880.png",
+  "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/native-sms-desktop.png"
+ ],
+ "decision": "ship",
+ "problems": [],
+ "judge": "",
+ "artifact_sha256": "e5ec0ff1c62a",
+ "sha256": {
+  "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/native-sms-880.png": "e5ec0ff1c62a",
+  "/Users/nirfeinstein/.codex/worktrees/upgrade-continuation/login soltion/qa/harel-sms-2026-12-14/native-sms-desktop.png": "6ec231256132"
+ },
+ "recorded": "2026-12-14T15:15:33"
+}

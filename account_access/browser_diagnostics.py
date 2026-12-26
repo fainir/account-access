@@ -21,6 +21,8 @@ FIELDS = {
 }
 MARKERS = frozenset({"login", "sms", "email", "totp", "device", "passkey", "captcha",
                      "admin", "action", "recovery", "unknown", "method"})
+# Where a check for humans was seen, so a wrong detection can be found.
+CHECKS = frozenset({"answer", "automatic", "background", "widget", "words"})
 PROGRESS = frozenset({"password_submit_attempted", "identity_submit_attempted", "sms_requested", "email_requested",
                       "sms_code_filled", "email_code_filled", "totp_code_filled",
                       "sms_submit_attempted", "email_submit_attempted", "totp_submit_attempted"})
@@ -33,8 +35,11 @@ def require(value):
 
 def validate(value):
     """Refuse arbitrary website strings, extra keys and coercible primitives."""
-    require(type(value) is dict and set(value) == {
+    require(type(value) is dict and set(value) - {"checks"} == {
         "schema", "page", "forms", "fields", "field_counts", "visible_field_counts", "markers", "progress"})
+    checks = value.get("checks", [])
+    require(type(checks) is list and all(type(name) is str and name in CHECKS for name in checks)
+            and checks == sorted(set(checks)))
     require(type(value["schema"]) is int and value["schema"] == 1 and valid_hint(value["page"]))
     require(type(value["forms"]) is list and len(value["forms"]) <= 8)
     for form in value["forms"]:

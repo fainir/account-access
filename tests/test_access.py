@@ -157,6 +157,103 @@ def test_task_checkpoint_and_automatic_repair_resume(env):
     assert provider.api_count == reads
 
 
+def test_pending_logins_do_not_starve_another_accounts_task(env):
+    provider, broker, _ = env
+    challenge = broker.store.challenge("demo-web", "passkey", "browser_passkey_required")
+    waiting = []
+    for index in range(20):
+        request = TaskRequest(key=f"waiting-{index}", steps=[{"account": "demo-web", "operation": "summary"}])
+        waiting.append(broker.submit("test", request)["task_id"])
+    broker.tick()
+    assert all(broker.task("test", job)["status"] == "NEEDS_USER" for job in waiting)
+    with broker.store.db() as db:
+        db.execute("UPDATE jobs SET next_at=0")
+    # Reopening with a full batch already waiting must not block new work.
+    broker = Broker(broker.store)
+    ready = broker.submit("test", TaskRequest(key="independent",
+                          steps=[{"account": "demo-api", "operation": "summary"}]))
+    broker.tick()
+    broker.tick()
+    assert broker.task("test", ready["task_id"])["status"] == "COMPLETED"
+    assert provider.api_count == 1 and provider.login_count == 0
+    assert all(broker.task("test", job)["blocked"]["challenge"]["id"] == challenge["id"] for job in waiting)
+
+
+def test_agent_wait_tracks_current_approval_before_the_next_worker_tick(env):
+    provider, broker, _ = env
+    broker.store.challenge("demo-api", "login", "login_required")
+    request = TaskRequest(key="wait-for-repair", steps=[{"account": "demo-api", "operation": "summary"}])
+    task_id = broker.submit("test", request)["task_id"]
+    broker.advance(task_id)
+    assert broker.task("test", task_id)["status"] == "NEEDS_USER"
+    broker.store.resolve_login("demo-api")
+    resumed = broker.submit("test", request)
+    assert resumed["task_id"] == task_id
+    assert resumed["status"] == "QUEUED" and resumed["blocked"] is None
+    assert provider.api_count == 0
+    replacement = broker.store.challenge("demo-api", "passkey", "browser_passkey_required")
+    blocked = broker.task("test", task_id)
+    assert blocked["status"] == "NEEDS_USER"
+    assert blocked["blocked"]["challenge"]["id"] == replacement["id"]
+    assert provider.api_count == 0
+    broker.store.resolve_login("demo-api")
+    broker.advance(task_id)
+    assert broker.task("test", task_id)["status"] == "COMPLETED"
+    assert provider.api_count == 1
+
+
+def test_restart_during_resume_never_reports_obsolete_approval(env, monkeypatch):
+    provider, broker, _ = env
+    broker.store.challenge("demo-api", "login", "login_required")
+    request = TaskRequest(key="resume-after-interruption", steps=[{"account": "demo-api", "operation": "summary"}])
+    task_id = broker.submit("test", request)["task_id"]
+    broker.advance(task_id)
+    paused = broker.store.get("job:" + task_id)
+    broker.store.resolve_login("demo-api")
+
+    # Older workers could persist an interrupted RUNNING record with the old challenge.
+    broker.save_job({**paused, "status": "RUNNING"})
+    replacement = broker.store.challenge("demo-api", "passkey", "browser_passkey_required")
+    worker = Broker(broker.store)
+    worker.tick()
+    waiting = worker.task("test", task_id)
+    assert waiting["status"] == "NEEDS_USER"
+    assert waiting["blocked"]["challenge"]["id"] == replacement["id"]
+    assert provider.api_count == 0
+    broker.store.resolve_login("demo-api")
+    run = worker.run
+
+    def check_during_resume(*args):
+        active = broker.task("test", task_id)
+        assert active["status"] == "RUNNING" and active["blocked"] is None
+        assert "blocked" not in broker.store.get("job:" + task_id)
+        return run(*args)
+
+    monkeypatch.setattr(worker, "run", check_during_resume)
+    worker.tick()
+    assert broker.task("test", task_id)["status"] == "COMPLETED"
+    assert provider.api_count == 1
+
+
+def test_second_worker_respects_retry_scheduled_after_its_queue_scan(env, monkeypatch):
+    provider, broker, _ = env
+    other = Broker(broker.store)
+    request = TaskRequest(key="two-workers", steps=[{"account": "demo-api", "operation": "summary"}])
+    task_id = broker.submit("test", request)["task_id"]
+    original_advance = broker.advance
+
+    def selected_by_both(job_id, **options):
+        other.tick()
+        assert other.task("test", job_id)["status"] == "RETRYABLE"
+        original_advance(job_id, **options)
+
+    monkeypatch.setattr(other, "run", lambda *_: {"status": "RETRYABLE", "reason": "account_busy"})
+    monkeypatch.setattr(broker, "advance", selected_by_both)
+    broker.tick()
+    assert broker.task("test", task_id)["status"] == "RETRYABLE"
+    assert provider.api_count == 0
+
+
 def test_idempotency_and_identity_isolation(env):
     provider, broker, _ = env
     request = TaskRequest(key="stable", steps=[{"account": "demo-api", "operation": "summary"}])

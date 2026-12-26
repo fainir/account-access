@@ -172,21 +172,83 @@ struct OwnerGatewayRoute {
     let path: String
     let body: Data?
     let requiresSetup: Bool
-    var requestTimeout: TimeInterval { path == "/owner/bitwarden/connect" ? 70 : 35 }
+    // A whole browser export takes about a second, or most of a minute on a very busy Mac.
+    static let slow: Set<String> = ["/owner/bitwarden/connect", "/owner/import/preview", "/owner/import/apply"]
+    var requestTimeout: TimeInterval { Self.slow.contains(path) ? 70 : 35 }
 
     static let writes: Set<String> = [
         "owner/credential", "owner/grant", "owner/revoke", "owner/add", "owner/verify",
+        "owner/standard-site", "owner/standard-site/remove",
+        "owner/website", "owner/website/method", "owner/website/address", "owner/website/remove", "owner/website/mailbox",
+        "owner/website/phone",
         "owner/import/preview", "owner/import/apply", "owner/authenticator/preview",
-        "owner/authenticator/apply", "owner/authenticator/discard", "owner/source",
+        "owner/authenticator/apply", "owner/authenticator/batch-preview", "owner/authenticator/batch-apply",
+        "owner/authenticator/discard", "owner/source",
         "owner/source/check", "owner/source/revoke", "owner/mailbox/connect", "owner/mailbox/check",
         "owner/mailbox/password", "owner/mailbox/remove", "owner/password-sync", "owner/bitwarden/connect", "owner/bitwarden/disconnect",
         "owner/mailbox/oauth/begin", "owner/mailbox/oauth/finish", "owner/mailbox/oauth/cancel", "owner/mailbox/oauth/check",
         "owner/device-email/preview", "owner/device-email/apply", "owner/device-email/discard", "owner/device-email/remove",
-        "owner/password-sync/reconnect", "owner/password-sync/disconnect", "owner/phone/pair", "owner/stop", "owner/vault/enroll", "owner/client/enroll", "owner/client/installed", "owner/browser-message"
+        "owner/password-sync/reconnect", "owner/password-sync/disconnect", "owner/phone/pair", "owner/stop", "owner/vault/enroll", "owner/client/enroll", "owner/client/installed", "owner/browser-message",
+        "owner/account/export", "owner/account/forget", "owner/browser-update",
+        "owner/phone/test/configure", "owner/phone/test/start", "owner/phone/test/check", "owner/phone/test/cancel",
+        "owner/harel/start", "owner/harel/code", "owner/harel/check", "owner/harel/approve", "owner/harel/cancel",
+        "owner/harel/sms/prepare", "owner/harel/sms/start", "owner/harel/sms/check", "owner/harel/sms/cancel"
     ]
     static let restrictions: Set<String> = ["owner/stop", "owner/revoke", "owner/source/revoke",
         "owner/mailbox/remove", "owner/mailbox/oauth/cancel", "owner/password-sync/disconnect", "owner/authenticator/discard",
-        "owner/device-email/discard", "owner/device-email/remove", "owner/bitwarden/disconnect"]
+        "owner/device-email/discard", "owner/device-email/remove", "owner/bitwarden/disconnect", "owner/account/forget",
+        "owner/website/remove", "owner/website/phone", "owner/phone/test/cancel", "owner/harel/cancel", "owner/harel/sms/cancel"]
+
+    private static func approved(_ value: [String: Any]) -> Bool {
+        guard let consent = value["consent"] as? NSNumber else { return false }
+        return CFGetTypeID(consent) == CFBooleanGetTypeID() && consent.boolValue
+    }
+
+    private static func loginMessage(_ value: [String: Any]) -> Bool {
+        guard let sender = value["sender"] as? String, (1...100).contains(sender.unicodeScalars.count),
+              let template = value["template"] as? String, (10...500).contains(template.unicodeScalars.count) else { return false }
+        return [sender, template].allSatisfy({ $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                && $0.rangeOfCharacter(from: .controlCharacters) == nil })
+            && template.components(separatedBy: "{code}").count == 2
+            && template.replacingOccurrences(of: "{code}", with: "")
+                .range(of: #"[{}]|\d{4}"#, options: .regularExpression) == nil
+    }
+
+    // One public HTTPS address, one website, and only the fields its step needs.
+    private static func website(_ route: String, _ value: [String: Any]) -> Bool {
+        func matches(_ field: String, _ pattern: String) -> Bool {
+            guard let text = value[field] as? String, text.utf8.count <= 600 else { return false }
+            return text.range(of: "^" + pattern + "\\z", options: .regularExpression) != nil
+        }
+        let host = #"(?:(?!xn--)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z]{2,63}"#
+        guard approved(value) else { return false }
+        if route == "owner/website" {
+            // Only an earlier fixed connection named here may bring its saved login.
+            let earlier = value["earlier"] == nil || value["earlier"] as? String == "personal-namecheap"
+            return earlier && Set(value.keys).subtracting(["earlier"]) == ["login_url", "consent"]
+                && matches("login_url", "https://" + host + "/[A-Za-z0-9/._~%:+-]{0,300}")
+        }
+        if route == "owner/website/mailbox" {
+            return Set(value.keys) == ["mailbox", "consent"]
+                && (value["mailbox"] is NSNull || matches("mailbox", "(?:gmail-)?mailbox-[a-f0-9]{24}"))
+        }
+        if route == "owner/website/phone" { // It can only end the phone's access. Pairing has its own route.
+            guard Set(value.keys) == ["stop", "consent"], let stop = value["stop"] as? NSNumber else { return false }
+            return CFGetTypeID(stop) == CFBooleanGetTypeID() && stop.boolValue
+        }
+        guard matches("account", "website-[a-f0-9]{24}") else { return false }
+        if route == "owner/website/remove" { return Set(value.keys) == ["account", "consent"] }
+        if route == "owner/website/address" {
+            return Set(value.keys) == ["account", "address", "consent"] && matches("address", "https://" + host)
+        }
+        switch value["method"] as? String {
+        case "totp": return Set(value.keys) == ["account", "method", "consent"]
+        case "sms": return Set(value.keys) == ["account", "method", "consent", "sender", "template"] && loginMessage(value)
+        case "email": return Set(value.keys) == ["account", "method", "consent", "sender", "mailbox"]
+            && matches("sender", host) && matches("mailbox", "(?:gmail-)?mailbox-[a-f0-9]{24}")
+        default: return false
+        }
+    }
 
     init(_ route: String, body: Data?) throws {
         var browserNeedsSetup: Bool?
@@ -194,14 +256,118 @@ struct OwnerGatewayRoute {
             guard ["owner/state", "owner/health"].contains(route) else { throw OwnerGatewayError.invalidPolicy }
         } else {
             guard Self.writes.contains(route), let body,
-                  body.count <= (route == "owner/import/preview" ? 8_000_000 : 65536),
+                  body.count <= (["owner/import/preview": 8_000_000, "owner/import/apply": 1_000_000][route] ?? 65536),
                   let value = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
                 throw OwnerGatewayError.invalidPolicy
             }
             if route == "owner/verify", (value["visible"] as? Bool) == true {
                 throw OwnerGatewayError.invalidPolicy // Requires a future trusted host handoff.
             }
+            if route == "owner/standard-site/remove" {
+                guard Set(value.keys) == ["account", "consent"],
+                      let account = value["account"] as? String,
+                      account.range(of: #"^(?:standard|website)-[a-f0-9]{24}\z"#, options: .regularExpression) != nil,
+                      let consent = value["consent"] as? NSNumber,
+                      CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+            }
+            if route == "owner/website" || route.hasPrefix("owner/website/") {
+                guard Self.website(route, value) else { throw OwnerGatewayError.invalidPolicy }
+                // Turning the shared mailbox off only reduces access.
+                if route == "owner/website/mailbox" && value["mailbox"] is NSNull { browserNeedsSetup = false }
+            }
+            if route == "owner/standard-site" {
+                guard let method = value["method"] as? String, ["password", "sms", "totp"].contains(method),
+                      let website = value["website"] as? String, website.utf8.count <= 108,
+                      website.range(of: #"^https://(?:(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z"#,
+                                    options: .regularExpression) != nil,
+                      Self.approved(value) else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+                if method == "sms" {
+                    guard Set(value.keys) == ["website", "method", "consent", "sender", "template"],
+                          Self.loginMessage(value) else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if Set(value.keys) != ["website", "method", "consent"] {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+            }
+            if route.hasPrefix("owner/harel/") {
+                guard let id = value["id"] as? String,
+                      id.range(of: "^[a-f0-9]{32}\\z", options: .regularExpression) != nil else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+                if route == "owner/harel/sms/prepare" {
+                    guard Set(value.keys) == ["id", "sender", "template", "consent"],
+                          let sender = value["sender"] as? String, !sender.isEmpty, sender.utf8.count <= 200,
+                          sender.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }),
+                          let template = value["template"] as? String, !template.isEmpty, template.utf8.count <= 2000,
+                          template.components(separatedBy: "{code}").count == 2,
+                          let consent = value["consent"] as? NSNumber,
+                          CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if route == "owner/harel/start" {
+                    guard Set(value.keys) == ["id", "mailbox", "identity", "phone", "consent"],
+                          let mailbox = value["mailbox"] as? String,
+                          mailbox.range(of: "^mailbox-[a-f0-9]{24}\\z", options: .regularExpression) != nil,
+                          let identity = value["identity"] as? String,
+                          identity.range(of: "^[0-9]{5,9}\\z", options: .regularExpression) != nil,
+                          let phone = value["phone"] as? String,
+                          phone.range(of: "^05[0-9]{8}\\z", options: .regularExpression) != nil,
+                          let consent = value["consent"] as? NSNumber,
+                          CFGetTypeID(consent) == CFBooleanGetTypeID(), consent.boolValue else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if route == "owner/harel/code" {
+                    guard Set(value.keys) == ["id", "code"], let code = value["code"] as? String,
+                          code.range(of: "^[0-9]{6}\\z", options: .regularExpression) != nil else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if route == "owner/harel/approve" {
+                    guard Set(value.keys) == ["id", "candidate"], let candidate = value["candidate"] as? String,
+                          candidate.range(of: "^[a-f0-9]{32}\\z", options: .regularExpression) != nil else {
+                        throw OwnerGatewayError.invalidPolicy
+                    }
+                } else if Set(value.keys) != ["id"] {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+                // Only start can create a request or new authority. Later
+                // steps consume that exact native, owner-approved attempt.
+                browserNeedsSetup = ["owner/harel/start", "owner/harel/sms/prepare", "owner/harel/sms/start"].contains(route)
+            }
             if route == "owner/vault/enroll", !value.isEmpty { throw OwnerGatewayError.invalidPolicy }
+            if route == "owner/browser-update" {
+                guard Set(value.keys) == ["account", "fingerprint"],
+                      let account = value["account"] as? String,
+                      account.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil,
+                      let fingerprint = value["fingerprint"] as? String,
+                      fingerprint.range(of: "^[a-f0-9]{64}$", options: .regularExpression) != nil else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+            }
+            if route == "owner/phone/test/configure" {
+                guard Set(value.keys) == ["sender"], let sender = value["sender"] as? String,
+                      (1...200).contains(sender.unicodeScalars.count),
+                      sender == sender.trimmingCharacters(in: .whitespacesAndNewlines),
+                      sender.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value != 127 }) else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+            }
+            if ["owner/phone/test/start", "owner/phone/test/check", "owner/phone/test/cancel"].contains(route) {
+                guard value.isEmpty else { throw OwnerGatewayError.invalidPolicy }
+                // Polling an already approved test can consume/discard a local
+                // test value but never starts a window or returns its contents.
+                if route == "owner/phone/test/check" { browserNeedsSetup = false }
+            }
+            if route == "owner/account/export" || route == "owner/account/forget" {
+                guard Set(value.keys) == ["account"], let account = value["account"] as? String,
+                      account.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil else {
+                    throw OwnerGatewayError.invalidPolicy
+                }
+            }
             if route == "owner/bitwarden/connect" {
                 guard Set(value.keys) == ["region", "client_id", "client_secret", "master_password", "consent_vault_access"],
                       let region = value["region"] as? String, ["us", "eu"].contains(region),

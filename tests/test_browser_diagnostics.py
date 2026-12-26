@@ -106,7 +106,7 @@ def test_named_controls_cannot_shadow_native_form_diagnostics():
     assert "private" not in json.dumps(result)
 
 
-@pytest.mark.parametrize("change", ["url", "extra", "count", "bool-count", "form", "phase", "marker"])
+@pytest.mark.parametrize("change", ["url", "extra", "count", "bool-count", "form", "phase", "marker", "check", "checks"])
 def test_arbitrary_or_malformed_metadata_is_refused(change):
     value = structural()
     if change == "url":
@@ -121,6 +121,10 @@ def test_arbitrary_or_malformed_metadata_is_refused(change):
         value["forms"][0]["method"] = "private-method"
     elif change == "phase":
         value["progress"]["password_submit_attempted"] = "private-value"
+    elif change == "check":
+        value["checks"] = ["private-words"]
+    elif change == "checks":
+        value["checks"] = ["words", "widget"]  # Fixed names in one fixed order.
     else:
         value["markers"]["private-selector"] = True
     with pytest.raises(ValueError, match="invalid_browser_diagnostics"):

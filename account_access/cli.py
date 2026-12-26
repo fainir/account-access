@@ -38,7 +38,21 @@ def owner_store(args, create=False):
     if key_file and not args.development:
         raise AccessError("DENIED", "file_key_requires_development_mode")
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    return Store(root, load_key(root, key_file, create=create))
+    return Store(root, load_key(root, key_file, create=create), key_file=key_file)
+
+
+def brief(result, limit=20):
+    """Hundreds of imported websites would fill an AI's context. Their exact names are enough to ask for a sign-in."""
+    rows = result.get("accounts")
+    websites = [row for row in rows if row["account"].startswith("website-")] if isinstance(rows, list) else []
+    if len(websites) <= limit:
+        return result
+    names = {}
+    for row in websites:
+        names.setdefault(row.get("connection_state", "unknown"), []).append(row["label"])
+    return {**result, "accounts": [row for row in rows if not row["account"].startswith("website-")],
+            "websites": {"count": len(websites), "operation": "session", "sign_in_with": "account-signin",
+                         "names_by_state": {state: sorted(found) for state, found in sorted(names.items())}}}
 
 
 def steps(text):
@@ -92,7 +106,8 @@ def parser():
     p.add_argument("--key-file", help="Development only; production uses the OS keyring")
     p.add_argument("--development", action="store_true", help="Explicitly allow development file-key custody")
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("accounts")
+    accounts = sub.add_parser("accounts")
+    accounts.add_argument("--brief", action="store_true", help="List many imported websites by name only")
     sub.add_parser("doctor")
     sub.add_parser("audit")
     status = sub.add_parser("status")
@@ -105,6 +120,7 @@ def parser():
     submit = task.add_parser("submit")
     submit.add_argument("--key", required=True)
     submit.add_argument("--steps", required=True, help="Comma-separated ACCOUNT:OPERATION steps")
+    submit.add_argument("--session-site", help="Check sign-in only on one approved browser page")
     wait = task.add_parser("wait", help="Wait for a task to finish or require owner action")
     wait.add_argument("id")
     wait.add_argument("--timeout", type=int, default=60, help="Polling window, 1 to 120 seconds")
@@ -155,6 +171,10 @@ def parser():
     session = sub.add_parser("import-session")
     session.add_argument("account")
     session.add_argument("--file", required=True)
+    backup = sub.add_parser("backup", help="Create a password-protected local vault backup")
+    backup.add_argument("--file", required=True, help="New backup file path; existing files are never replaced")
+    restore = sub.add_parser("restore", help="Restore a portable encrypted vault backup")
+    restore.add_argument("--file", required=True, help="Password-protected Account Access backup")
     demo = sub.add_parser("demo")
     demo.add_argument("--install", action="store_true", help="Install test-only skill connections into Codex and Claude Code")
     demo.add_argument("--public-sites", action="store_true", help="Also enroll published SauceDemo and The Internet demo identities")
@@ -172,6 +192,8 @@ def main(argv=None):
                 result = client.request("GET", "/v1/accounts")
                 if args.command == "doctor" and result.get("status") == "OK":
                     result["service_reachable"] = True
+                if getattr(args, "brief", False):
+                    result = brief(result)
             elif args.command == "audit":
                 result = client.request("GET", "/v1/audit")
             elif args.command == "status":
@@ -179,8 +201,10 @@ def main(argv=None):
             elif args.command == "run":
                 result = client.request("POST", "/v1/run", {"account": args.account, "operation": args.operation})
             elif args.action == "submit":
-                request = TaskRequest.model_validate({"key": args.key, "steps": steps(args.steps)})
-                result = client.request("POST", "/v1/tasks", request.model_dump())
+                from .account_context import AgentTaskRequest
+                request = AgentTaskRequest.model_validate({"key": args.key, "steps": steps(args.steps),
+                                                            "session_site": args.session_site})
+                result = client.request("POST", "/v1/tasks", request.model_dump(exclude_none=True))
             else:
                 result = client.request("GET", "/v1/tasks/" + quote(args.id, safe=""))
                 if args.action == "wait":
@@ -223,6 +247,22 @@ def main(argv=None):
             runner(Path(args.root), args.generation,
                    key_file=Path(args.key_file).expanduser() if args.key_file else None)
             return 0
+        if args.command in {"backup", "restore"}:
+            store = owner_store(args, create=args.command == "restore")
+            from .vault_backup import create_backup, restore_backup
+            if args.command == "backup":
+                passphrase = getpass.getpass("New backup passphrase (12+ characters): ")
+                confirmation = getpass.getpass("Confirm backup passphrase: ")
+                if passphrase != confirmation:
+                    raise AccessError("DENIED", "backup_passphrase_mismatch")
+                print_json(create_backup(store, args.file, passphrase))
+                return 0
+            if input("This replaces the current local vault. Type RESTORE to continue: ") != "RESTORE":
+                raise AccessError("DENIED", "backup_restore_not_confirmed")
+            passphrase = getpass.getpass("Backup passphrase: ")
+            print_json(restore_backup(store, args.file, passphrase))
+            return 0
+
         from .broker import Broker
         store = owner_store(args, create=args.command == "init")
         broker = Broker(store)
@@ -307,13 +347,14 @@ def main(argv=None):
             if args.interval < 60:
                 raise AccessError("DENIED", "schedule_interval_too_short")
             request = TaskRequest.model_validate({"key": "schedule-check", "steps": steps(args.steps)})
-            for step in request.steps:
-                broker.permit(args.principal, step.account, step.operation)
             ident = secrets.token_hex(12)
-            with store.db() as db:
-                store.put("schedule:" + ident, {"steps": [s.model_dump() for s in request.steps]}, db=db)
-                db.execute("INSERT INTO schedules VALUES (?,?,?,?,1)",
-                           (ident, args.principal, args.interval, time.time()))
+            with store.lock("schedules"):
+                for step in request.steps:
+                    broker.permit(args.principal, step.account, step.operation)
+                with store.db() as db:
+                    store.put("schedule:" + ident, {"steps": [s.model_dump() for s in request.steps]}, db=db)
+                    db.execute("INSERT INTO schedules VALUES (?,?,?,?,1)",
+                               (ident, args.principal, args.interval, time.time()))
             print_json({"status": "SCHEDULED", "schedule_id": ident})
         elif args.command == "disable-schedule":
             with store.db() as db:

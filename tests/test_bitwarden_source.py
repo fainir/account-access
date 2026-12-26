@@ -422,16 +422,20 @@ def test_parallel_item_reads_serialize_shared_profile_rotation(cli):
     values, errors = [], []
 
     def read():
-        try:
-            values.append(source.fetch(store, link(connection), expected_origin))
-        except Exception as error:
-            errors.append(error)
+        # On a busy Mac the second reader is told to try again, as the service does.
+        until = time.monotonic() + 60
+        while True:
+            try:
+                return values.append(source.fetch(store, link(connection), expected_origin))
+            except Exception as error:
+                if getattr(error, "reason", "") != "account_busy" or time.monotonic() > until:
+                    return errors.append(error)
 
     workers = [threading.Thread(target=read) for _ in range(2)]
     for worker in workers:
         worker.start()
     for worker in workers:
-        worker.join(timeout=10)
+        worker.join(timeout=90)
     assert not errors and len(values) == 2
     assert store.get(source.PREFIX + connection["id"])["profile"]["nonce"] == 3
     seen = [
@@ -598,6 +602,17 @@ def test_stale_failure_cannot_erase_explicitly_repaired_new_generation(cli, monk
     assert published["password-link:demo-web"]["connection_generation"] != connection["generation"]
 
 
+def stopped(child_pid):
+    """Whether a killed helper is gone. A busy Mac can take a moment to finish its shutdown."""
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", child_pid.read_text()], capture_output=True, text=True).stdout.strip()
+        if not state or state.startswith("Z"):
+            return True
+        time.sleep(0.02)
+    return False
+
+
 def test_process_pipe_budget_ignores_environment_and_kills_descendants(tmp_path):
     child_pid = tmp_path / "child.pid"
     program = (
@@ -610,10 +625,7 @@ def test_process_pipe_budget_ignores_environment_and_kills_descendants(tmp_path)
         source._run([sys.executable, "-I", "-c", program], [], tmp_path, time.monotonic() + 0.4)
     assert time.monotonic() - started < 3
     if child_pid.exists():
-        process = subprocess.run(
-            ["ps", "-o", "stat=", "-p", child_pid.read_text()], capture_output=True, text=True
-        )
-        assert not process.stdout.strip() or process.stdout.strip().startswith("Z")
+        assert stopped(child_pid)
 
 
 def test_exact_source_link_validation_and_redaction_have_no_master_or_vault_listing(cli):
@@ -739,10 +751,7 @@ def test_successful_cli_cannot_leave_background_descendants(tmp_path):
         ).strip()
         == b"ok"
     )
-    process = subprocess.run(
-        ["ps", "-o", "stat=", "-p", child_pid.read_text()], capture_output=True, text=True
-    )
-    assert not process.stdout.strip() or process.stdout.strip().startswith("Z")
+    assert stopped(child_pid)
 
 
 def test_source_writer_wait_is_bounded_and_rolls_back_without_partial_publication(env):

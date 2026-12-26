@@ -167,17 +167,26 @@ def _run(command, args, directory, expires, *, secret_environment=None):
             # Cleanup must not mask an earlier source/identity error: refresh
             # needs that AccessError to invalidate the approved cached login.
             cleaned = True
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            except Exception:
-                cleaned = False
-                if process.returncode is None:
-                    try:
-                        process.kill()  # Best effort for the direct child only.
-                    except Exception:
-                        pass
+            for attempt in range(201):
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    # macOS also answers this while the last helper is still shutting down.
+                    if attempt < 200:
+                        process.poll()
+                        time.sleep(0.01)
+                        continue
+                    cleaned = False
+                except Exception:
+                    cleaned = False
+                break
+            if not cleaned and process.returncode is None:
+                try:
+                    process.kill()  # Best effort for the direct child only.
+                except Exception:
+                    pass
             try:
                 if process.returncode is None:
                     process.wait(timeout=2)

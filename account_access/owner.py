@@ -45,11 +45,12 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
             check_private(reader_key)
     from .phone import PhoneRelay
     phone = PhoneRelay(broker.store)
+    broker.codes.phone_ready = phone.ensure_ready
     try:
         phone.restore()
     except (AccessError, OSError, ValueError):
-        # A changed Wi-Fi address or busy port requires re-pairing, not a failed local app.
-        phone.server = None
+        # A login will recheck the original pairing once the network is up.
+        pass
     token = owner_token or secrets.token_urlsafe(32)
     instance_key = instance_key or secrets.token_bytes(32)
     jobs = {}
@@ -57,18 +58,25 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
     sms_setups = {}
     guard = threading.Lock()
     verification_slots = threading.BoundedSemaphore(4)
+    from .harel_setup import HarelSetup
+    harel_setup = HarelSetup(broker)
+    from .harel_sms_setup import HarelSmsSetup
+    harel_sms_setup = HarelSmsSetup(broker)
 
-    def verify(account, job_id, visible=False, setup_method=None, review_stop=None):
+    def verify(account, job_id, visible=False, setup_method=None, review_stop=None, reviewed=()):
         with verification_slots:
             if review_stop and review_stop.is_set():
                 with guard:
                     jobs[job_id] = {"status": "CANCELLED", "account": account}
                 return
-            _verify(account, job_id, visible, setup_method, review_stop)
+            _verify(account, job_id, visible, setup_method, review_stop, reviewed)
 
-    def _verify(account, job_id, visible=False, setup_method=None, review_stop=None):
+    def _verify(account, job_id, visible=False, setup_method=None, review_stop=None, reviewed=()):
+        website = account.startswith("website-")
+        fingerprint = None
         try:
-            config = broker.store.config().accounts[account]
+            current = broker.store.config()
+            config, fingerprint = current.accounts[account], current.fingerprint(account)
             def requested(kind, at, http_status, diagnostics):
                 with guard:
                     jobs[job_id]["code_requested"] = {"kind": kind, "at": at, "http_status": http_status,
@@ -78,6 +86,9 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     jobs[job_id]["attention"] = {"status": status, "reason": reason, "kind": kind,
                                                  "diagnostics": diagnostics}
             with broker.store.lock("account:" + account, timeout=5):
+                if website:
+                    from .website import reviewed as review
+                    review(broker.store, account, reviewed)
                 broker.browser.read(account, next(iter(config.operations.values())), config,
                                     secret_values=set(), visible=visible, setup_method=setup_method,
                                     review_stop=review_stop,
@@ -93,7 +104,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     raise
             result = {"status": "CONNECTED", "account": account}
         except AccessError as exc:
-            result = broker.error(exc, account)
+            result = (broker.after_stop(exc, account, next(iter(config.operations)), fingerprint, jobs[job_id].get("attention"))
+                      if website and fingerprint else broker.error(exc, account))
         except Exception:
             result = {"status": "NEEDS_USER", "reason": "connection_not_completed", "account": account}
         with guard:
@@ -211,198 +223,255 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 self.send(200, broker.worker_health.view())
                 return
             if self.path == "/owner/state":
-                from .account_context import aggregate, describe
-                config = broker.store.config()
-                accounts = []
-                with broker.store.db() as db:
-                    # Keep related status/permission fields coherent without
-                    # reopening SQLite for every account field. This snapshot
-                    # is only for display and ends before other setup helpers;
-                    # mutations and actual operations recheck live authority.
-                    db.execute("BEGIN")
-                    def record(key, default=None):
-                        row = db.execute("SELECT value FROM records WHERE id=?", (key,)).fetchone()
-                        return broker.store.unseal(key, row[0]) if row else default
-
-                    for account, spec in config.accounts.items():
-                        pending = [dict(row) for row in db.execute(
-                            "SELECT * FROM challenges WHERE account=? AND resolved IS NULL", (account,))]
-                        observed = (record("connection:" + account) or {},
-                                    record("credential:" + account) or {}, pending)
-                        from .browser_diagnostics import PREFIX, owner_view
-                        try:
-                            diagnostic = owner_view(config, account, pending, record(PREFIX + account))
-                        except AccessError:
-                            diagnostic = None  # Optional evidence cannot make owner state unavailable.
-                        challenges = [broker.challenge_view(item) for item in pending]
-                        if diagnostic:
-                            for item in challenges:
-                                if item["id"] == diagnostic["challenge_id"]:
-                                    item["diagnostics"] = diagnostic["diagnostics"]
-                        accounts.append({"account": account, **describe(spec, test_mode=config.test_mode), "route": spec.kind,
-                                         **broker.connection_view(account, config, display_snapshot=observed),
-                                         "operations": [{"name": name, "description": op.description} for name, op in spec.operations.items()],
-                                         "challenges": challenges})
-                    principals = [r[0] for r in db.execute("SELECT DISTINCT principal FROM clients WHERE revoked=0")]
-                    grants = [dict(r) for r in db.execute("SELECT * FROM grants")]
-                    integrations = record("agent-integrations", principals)
-                    automatic_sessions = record("session-integrations", {})
-                    failures = db.execute("""
-                        WITH checks AS (
-                            SELECT account, MAX(id) AS id FROM audit
-                            WHERE principal='service' AND event='browser_check_started'
-                            GROUP BY account
-                        )
-                        SELECT failure.account,failure.at,failure.reason FROM audit AS failure
-                        LEFT JOIN checks ON checks.account=failure.account
-                        WHERE failure.principal='service' AND failure.event='browser_navigation_failed'
-                          AND failure.id > COALESCE(checks.id,0)
-                        ORDER BY failure.id DESC LIMIT 100
-                    """).fetchall()
-                    execution_failures = db.execute("""
-                        WITH checks AS (
-                            SELECT account, MAX(id) AS id FROM audit
-                            WHERE principal='service' AND event='browser_check_started'
-                            GROUP BY account
-                        )
-                        SELECT failure.account,failure.at,failure.reason FROM audit AS failure
-                        LEFT JOIN checks ON checks.account=failure.account
-                        WHERE failure.principal='service' AND failure.event='browser_execution_failed'
-                          AND failure.id > COALESCE(checks.id,0)
-                        ORDER BY failure.id DESC LIMIT 100
-                    """).fetchall()
-                    routes = db.execute("SELECT account,at,reason FROM audit WHERE principal='service' AND event='browser_navigation_route' ORDER BY id DESC LIMIT 100").fetchall()
-                from .navigation import valid_hint
-                route_views = {}
-                for route in routes:
-                    if route["account"] not in route_views and valid_hint(route["reason"]):
-                        route_views[route["account"]] = route
-                navigation_failures = []
-                seen_failures = set()
-                pattern = r"(?:request|redirect):(?:destination|method|http_[1-5][0-9]{2}|missing_location|response_size|redirect_limit|transport):(?:configured_path_[0-9]{1,3}|unreviewed_destination):(?:query|no_query)"
-                for failure in failures:
-                    if (failure["account"] in config.accounts and failure["account"] not in seen_failures
-                            and re.fullmatch(pattern, failure["reason"])):
-                        item = dict(failure)
-                        route = route_views.get(failure["account"])
-                        if route and abs(route["at"] - failure["at"]) < 1:
-                            item["route"] = route["reason"]
-                        navigation_failures.append(item)
-                        seen_failures.add(failure["account"])
-                execution_stages = {
-                    "playwright_start", "browser_launch", "context_create", "page_create",
-                    "page_navigation", "page_ready", "authentication_check", "login_transition",
-                    "login_flow", "result_read", "session_persist", "browser_close", "owner_review",
-                }
-                browser_execution_failures = []
-                seen_execution_failures = set()
-                for failure in execution_failures:
-                    if (failure["account"] in config.accounts
-                            and failure["account"] not in seen_execution_failures
-                            and failure["reason"] in execution_stages):
-                        browser_execution_failures.append({
-                            "account": failure["account"], "at": failure["at"],
-                            "stage": failure["reason"],
-                        })
-                        seen_execution_failures.add(failure["account"])
-                for item in accounts:
-                    approved = {g["operation"] for g in grants if g["principal"] == "generic" and g["account"] == item["account"]
-                        and g["fingerprint"] == config.fingerprint(item["account"])
-                        and (g["expires"] is None or g["expires"] > time.time())}
-                    item["portable_ready"] = bool(approved)
-                    item["approved_operations"] = [operation for operation in item["operations"] if operation["name"] in approved]
-                with guard:
-                    connection_jobs = dict(jobs)
-                state = {"accounts": accounts, "principals": principals, "grants": grants,
-                         "local_host_actions": local_host_actions,
-                         "background_recovery": broker.worker_health.view(),
-                         "integrations": integrations,
-                         "automatic_sessions": automatic_sessions,
-                         "connection_jobs": connection_jobs,
-                         "navigation_failures": navigation_failures,
-                         "browser_execution_failures": browser_execution_failures,
-                         "environment": aggregate(accounts, test_mode=config.test_mode)}
-                if not local_host_actions:
-                    from .managed_client import view as managed_client
-                    state["managed_client"] = managed_client(broker.store)
                 from .password_sync import view
-                state["password_sync"] = view(broker.store)
-                from .bitwarden_source import available as bitwarden_available, connections as bitwarden_connections
-                state["bitwarden_available"] = bitwarden_available(broker.store)
-                state["bitwarden_connections"] = bitwarden_connections(broker.store)
-                from .password_import import sync_suggestion
-                for item in accounts:
-                    suggestion = sync_suggestion(broker.store, item["account"], config=config)
-                    if suggestion:
-                        item["password_sync_suggestion"] = suggestion
-                from .browser_updates import view as browser_updates
-                state["browser_updates"] = browser_updates(broker.store)
-                from .sms_setup import view as sms_setup
-                state["sms_setups"] = sms_setup(broker.store)
-                from .device_email_setup import view as device_email_setups
-                state["device_email_setups"] = device_email_setups(broker.store)
-                from .browser_sessions import candidates, requests
-                state["browser_session_accounts"] = candidates(broker)
-                state["browser_session_requests"] = requests(broker, owner=True)
-                if guided:
-                    from .catalog import view
-                    state["catalog"] = view()
-                    present = {item["id"] for item in state["catalog"]}
-                    state["catalog"] += [{"id": key, **describe(spec, test_mode=config.test_mode), "url": spec.login_url,
-                                          "operations": [{"name": n, "description": op.description}
-                                                         for n, op in spec.operations.items()]}
-                                         for key, spec in config.accounts.items()
-                                         if isinstance(spec, BrowserAccount) and key not in present]
-                    state["portable_cli"] = (str(Path.home() / ".agents/skills/account-access/scripts/access")
-                                             if local_host_actions else None)
-                from .mailbox_health import view as mailbox_health
-                from .mailboxes import view as mailboxes
-                from .mailbox_oauth import view as mailbox_oauth
-                state["mailboxes"] = mailboxes(broker.store)
-                state["mailbox_oauth"] = mailbox_oauth(broker)
-                source_views = []
-                for key, source in config.code_sources.items():
-                    metadata = {}
-                    if source.kind == "totp":
-                        from .factors import totp_setup_metadata
-                        # One SQLite snapshot keeps enrollment and generation together;
-                        # state reads never wait for a source's active code operation.
-                        with broker.store.db() as db:
-                            rows = db.execute("SELECT id,value FROM records WHERE id IN (?,?)",
-                                              ("source:" + key, "source-generation:" + key)).fetchall()
-                        values = {row["id"]: broker.store.unseal(row["id"], row["value"]) for row in rows}
-                        credential = values.get("source:" + key)
-                        generation = values.get("source-generation:" + key)
-                        metadata = totp_setup_metadata(config, key, generation)
-                        if totp_setup_metadata(broker.store.config(), key, generation) != metadata:
-                            metadata = {}  # A concurrent configuration change invalidates editing.
-                    else:
-                        credential = broker.store.get("source:" + key)
-                    if source.kind == "gmail":
-                        from .mailbox_binding import metadata as mailbox_binding_metadata
-                        metadata = mailbox_binding_metadata(broker.store, key, config=config)
-                    enrolled = (credential.get("enabled") is True if source.kind == "gmail"
-                                else credential.get("enabled") is not False) if isinstance(credential, dict) else False
-                    source_views.append({"id": key, "kind": source.kind, **metadata,
-                                          "message_purpose": source.message_purpose,
-                                          "mailbox_account": source.account,
-                                          "mail_server": source.host,
-                                          "mail_port": source.port,
-                                          "recipient": source.recipient if source.kind in {"imap", "gmail"} else None,
-                                          "sender": source.sender if source.kind in {"imap", "gmail"} else None,
-                                          "subject": source.subject if source.kind in {"imap", "gmail"} else None,
-                                          "linked_mailbox": ((credential.get("gmail_mailbox") if source.kind == "gmail"
-                                                               else credential.get("mailbox"))
-                                                              if isinstance(credential, dict) else None),
-                                          "connection_check": mailbox_health(broker.store, key),
-                                          "enrolled": bool(credential) and enrolled,
-                                          "accounts": [key2 for key2, spec in config.accounts.items()
-                                                       if isinstance(spec, BrowserAccount) and spec.login
-                                                       and key in spec.login.sources()]})
-                state["code_sources"] = source_views
+                linked = view(broker.store)  # Completes older saved links, so it cannot share the read-only view.
+                with broker.store.reading():
+                    state = self.owner_state(linked)
                 self.send(200, state)
             else:
                 self.send(404, {"status": "DENIED"})
+
+        def owner_state(self, linked):
+            from .account_context import aggregate, describe
+            config = broker.store.config()
+            accounts = []
+            with broker.store.db() as db:
+                # Keep related status/permission fields coherent without
+                # reopening SQLite for every account field. This snapshot
+                # is only for display and ends before other setup helpers;
+                # mutations and actual operations recheck live authority.
+                db.execute("BEGIN")
+                def record(key, default=None):
+                    row = db.execute("SELECT value FROM records WHERE id=?", (key,)).fetchone()
+                    return broker.store.unseal(key, row[0]) if row else default
+
+                for account, spec in config.accounts.items():
+                    pending = [dict(row) for row in db.execute(
+                        "SELECT * FROM challenges WHERE account=? AND resolved IS NULL", (account,))]
+                    observed = (record("connection:" + account) or {},
+                                record("credential:" + account) or {}, pending)
+                    saved_credential = observed[1]
+                    saved_login = (isinstance(spec, BrowserAccount) and spec.login is not None
+                                   and spec.login.credential_ready(saved_credential))
+                    from .browser_diagnostics import PREFIX, owner_view
+                    try:
+                        diagnostic = owner_view(config, account, pending, record(PREFIX + account))
+                    except AccessError:
+                        diagnostic = None  # Optional evidence cannot make owner state unavailable.
+                    challenges = [broker.challenge_view(item) for item in pending]
+                    if diagnostic:
+                        for item in challenges:
+                            if item["id"] == diagnostic["challenge_id"]:
+                                item["diagnostics"] = diagnostic["diagnostics"]
+                    accounts.append({"account": account, **describe(spec, test_mode=config.test_mode), "route": spec.kind,
+                                     **broker.connection_view(account, config, display_snapshot=observed),
+                                     "saved_login_available": bool(saved_login or observed[0]),
+                                     "saved_login_exportable": bool(saved_login and not spec.login.identity_contact),
+                                     "operations": [{"name": name, "description": op.description} for name, op in spec.operations.items()],
+                                     "challenges": challenges})
+                principals = [r[0] for r in db.execute("SELECT DISTINCT principal FROM clients WHERE revoked=0")]
+                grants = [dict(r) for r in db.execute("SELECT * FROM grants")]
+                integrations = record("agent-integrations", principals)
+                automatic_sessions = record("session-integrations", {})
+                failures = db.execute("""
+                    WITH checks AS (
+                        SELECT account, MAX(id) AS id FROM audit
+                        WHERE principal='service' AND event='browser_check_started'
+                        GROUP BY account
+                    )
+                    SELECT failure.account,failure.at,failure.reason FROM audit AS failure
+                    LEFT JOIN checks ON checks.account=failure.account
+                    WHERE failure.principal='service' AND failure.event='browser_navigation_failed'
+                      AND failure.id > COALESCE(checks.id,0)
+                    ORDER BY failure.id DESC LIMIT 100
+                """).fetchall()
+                execution_failures = db.execute("""
+                    WITH checks AS (
+                        SELECT account, MAX(id) AS id FROM audit
+                        WHERE principal='service' AND event='browser_check_started'
+                        GROUP BY account
+                    )
+                    SELECT failure.account,failure.at,failure.reason FROM audit AS failure
+                    LEFT JOIN checks ON checks.account=failure.account
+                    WHERE failure.principal='service' AND failure.event='browser_execution_failed'
+                      AND failure.id > COALESCE(checks.id,0)
+                    ORDER BY failure.id DESC LIMIT 100
+                """).fetchall()
+                routes = db.execute("SELECT account,at,reason FROM audit WHERE principal='service' AND event='browser_navigation_route' ORDER BY id DESC LIMIT 100").fetchall()
+            from .navigation import valid_hint
+            route_views = {}
+            for route in routes:
+                if route["account"] not in route_views and valid_hint(route["reason"]):
+                    route_views[route["account"]] = route
+            navigation_failures = []
+            seen_failures = set()
+            pattern = r"(?:request|redirect):(?:destination|method|http_[1-5][0-9]{2}|missing_location|response_size|redirect_limit|transport):(?:configured_path_[0-9]{1,3}|unreviewed_destination):(?:query|no_query)"
+            for failure in failures:
+                if (failure["account"] in config.accounts and failure["account"] not in seen_failures
+                        and re.fullmatch(pattern, failure["reason"])):
+                    item = dict(failure)
+                    route = route_views.get(failure["account"])
+                    if route and abs(route["at"] - failure["at"]) < 1:
+                        item["route"] = route["reason"]
+                    navigation_failures.append(item)
+                    seen_failures.add(failure["account"])
+            execution_stages = {
+                "playwright_start", "browser_launch", "context_create", "page_create",
+                "page_navigation", "page_ready", "authentication_check", "login_transition",
+                "login_flow", "result_read", "session_persist", "browser_close", "owner_review",
+            }
+            browser_execution_failures = []
+            seen_execution_failures = set()
+            for failure in execution_failures:
+                if (failure["account"] in config.accounts
+                        and failure["account"] not in seen_execution_failures
+                        and failure["reason"] in execution_stages):
+                    browser_execution_failures.append({
+                        "account": failure["account"], "at": failure["at"],
+                        "stage": failure["reason"],
+                    })
+                    seen_execution_failures.add(failure["account"])
+            from .website import movable
+            for item in accounts:
+                if login_page := movable(broker.store, config, item["account"]):
+                    item["website_login"] = login_page  # The app offers to move this login to the website sign-in.
+                approved = {g["operation"] for g in grants if g["principal"] == "generic" and g["account"] == item["account"]
+                    and g["fingerprint"] == config.fingerprint(item["account"])
+                    and (g["expires"] is None or g["expires"] > time.time())}
+                item["portable_ready"] = bool(approved)
+                item["approved_operations"] = [operation for operation in item["operations"] if operation["name"] in approved]
+                # Presentation only. No saved session is required to request a
+                # fresh login. The broker checks the live grant on each use.
+                item["sign_in_on_request"] = bool(
+                    item["connection_state"] == "login_recovery_ready"
+                    and item["automatic_recovery_available"] and item["approved_operations"]
+                    and item["environment"] in {"live", "controlled-demo", "public-example"}
+                    and item["account"] not in seen_failures
+                    and item["account"] not in seen_execution_failures
+                )
+            with guard:
+                connection_jobs = dict(jobs)
+            state = {"accounts": accounts, "principals": principals, "grants": grants,
+                     "local_host_actions": local_host_actions,
+                     "background_recovery": broker.worker_health.view(),
+                     "browser_runtime": broker.browser_health.view(),
+                     "integrations": integrations,
+                     "automatic_sessions": automatic_sessions,
+                     "connection_jobs": connection_jobs,
+                     "navigation_failures": navigation_failures,
+                     "browser_execution_failures": browser_execution_failures,
+                     "environment": aggregate(accounts, test_mode=config.test_mode)}
+            if not local_host_actions:
+                from .managed_client import view as managed_client
+                state["managed_client"] = managed_client(broker.store)
+            state["password_sync"] = linked
+            from .bitwarden_source import available as bitwarden_available, connections as bitwarden_connections
+            state["bitwarden_available"] = bitwarden_available(broker.store)
+            state["bitwarden_connections"] = bitwarden_connections(broker.store)
+            from .password_import import sync_suggestion
+            for item in accounts:
+                suggestion = sync_suggestion(broker.store, item["account"], config=config)
+                if suggestion:
+                    item["password_sync_suggestion"] = suggestion
+            from .browser_updates import view as browser_updates
+            state["browser_updates"] = browser_updates(broker.store)
+            from .phone_test import view as phone_test
+            state["android_connection_test"] = phone_test(broker.store)
+            from .sms_setup import view as sms_setup
+            state["sms_setups"] = sms_setup(broker.store)
+            from .device_email_setup import view as device_email_setups
+            state["device_email_setups"] = device_email_setups(broker.store)
+            from .browser_sessions import candidates, requests
+            state["browser_session_accounts"] = candidates(broker)
+            state["browser_session_requests"] = requests(broker, owner=True)
+            if guided:
+                from .catalog import view
+                from .standard_site import ADDED, removable
+                from .website import owner_view as website_view
+                state["standard_site_available"] = True
+                state["catalog"] = view()
+                present = {item["id"] for item in state["catalog"]}
+                state["catalog"] += [{"id": key, **describe(spec, test_mode=config.test_mode), "url": spec.login_url,
+                                      **({"standard_site": True, "standard_site_removable": removable(broker.store, key, spec)}
+                                         if spec.login_challenge in ADDED else {}),
+                                      **website_view(broker.store, key, spec),
+                                      "operations": [{"name": n, "description": op.description}
+                                                     for n, op in spec.operations.items()]}
+                                     for key, spec in config.accounts.items()
+                                     if isinstance(spec, BrowserAccount) and key not in present]
+                state["portable_cli"] = (str(Path.home() / ".agents/skills/account-access/scripts/access")
+                                         if local_host_actions else None)
+            from .mailbox_health import view as mailbox_health
+            from .mailboxes import view as mailboxes
+            from .mailbox_oauth import view as mailbox_oauth
+            state["mailboxes"] = mailboxes(broker.store)
+            state["mailbox_oauth"] = mailbox_oauth(broker)
+            source_views = []
+            for key, source in config.code_sources.items():
+                metadata = {}
+                if source.kind == "totp":
+                    from .factors import totp_setup_metadata
+                    # One SQLite snapshot keeps enrollment and generation together;
+                    # state reads never wait for a source's active code operation.
+                    with broker.store.db() as db:
+                        rows = db.execute("SELECT id,value FROM records WHERE id IN (?,?)",
+                                          ("source:" + key, "source-generation:" + key)).fetchall()
+                    values = {row["id"]: broker.store.unseal(row["id"], row["value"]) for row in rows}
+                    credential = values.get("source:" + key)
+                    generation = values.get("source-generation:" + key)
+                    metadata = totp_setup_metadata(config, key, generation)
+                    if totp_setup_metadata(broker.store.config(), key, generation) != metadata:
+                        metadata = {}  # A concurrent configuration change invalidates editing.
+                elif source.kind == "phone_relay":
+                    with broker.store.db() as db:
+                        rows = db.execute("SELECT id,value FROM records WHERE id IN (?,?,?,?)",
+                                          ("source:" + key, "phone-pair:" + key, "source-generation:" + key,
+                                           "phone-delivery:" + key)).fetchall()
+                    values = {row["id"]: broker.store.unseal(row["id"], row["value"]) for row in rows}
+                    from .phone import paired as phone_paired
+                    paired = phone_paired(broker.store, key)
+                    credential = values.get("source:" + key) if paired else None
+                    generation = values.get("source-generation:" + key)
+                    metadata["delivery_verified"] = bool(credential and credential.get("enabled") is True
+                        and generation and generation == values.get("phone-delivery:" + key))
+                else:
+                    credential = broker.store.get("source:" + key)
+                if source.kind == "gmail":
+                    from .mailbox_binding import metadata as mailbox_binding_metadata
+                    metadata = mailbox_binding_metadata(broker.store, key, config=config)
+                enrolled = (credential.get("enabled") is True if source.kind in {"gmail", "phone_relay"}
+                            else credential.get("enabled") is not False) if isinstance(credential, dict) else False
+                source_views.append({"id": key, "kind": source.kind, **metadata,
+                                      "message_purpose": source.message_purpose,
+                                      "mailbox_account": source.account,
+                                      "mail_server": source.host,
+                                      "mail_port": source.port,
+                                      "recipient": source.recipient if source.kind in {"imap", "gmail"} else None,
+                                      "sender": source.sender if source.kind in {"imap", "gmail"} else None,
+                                      "subject": source.subject if source.kind in {"imap", "gmail"} else None,
+                                      "linked_mailbox": ((credential.get("gmail_mailbox") if source.kind == "gmail"
+                                                           else credential.get("mailbox"))
+                                                          if isinstance(credential, dict) else None),
+                                      "connection_check": mailbox_health(broker.store, key),
+                                      "enrolled": bool(credential) and enrolled,
+                                      "accounts": [key2 for key2, spec in config.accounts.items()
+                                                   if isinstance(spec, BrowserAccount) and spec.login
+                                                   and key in spec.login.sources()]})
+            state["code_sources"] = source_views
+            if guided:
+                from .website import chosen_mailbox, mailboxes as website_mailboxes
+                state["website_mailboxes"] = website_mailboxes(broker.store)
+                state["website_mailbox"] = chosen_mailbox(broker.store)
+                from .phone import EVERY, away as phone_away, connected as phone_connected, expires as phone_expires
+                state["website_phone"] = {"prepared": bool((broker.store.get("phone-pair:" + EVERY) or {}).get("token")),
+                                          "connected": phone_connected(broker.store), "away": phone_away(broker.store),
+                                          "expires": phone_expires(broker.store)}
+            if guided and server_socket is not None and not local_host_actions:
+                from .harel_setup import available, _vacant
+                state["harel_email_setup"] = {"available": _vacant(broker.store, config),
+                                              "mailboxes": available(broker.store)}
+                state["harel_sms_setup"] = harel_sms_setup.state()
+            return state
 
         def do_POST(self):
             if not self.authorized(mutate=True):
@@ -415,10 +484,48 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                limit = 8_000_000 if self.path == "/owner/import/preview" else 65536
+                limit = {"/owner/import/preview": 8_000_000, "/owner/import/apply": 1_000_000}.get(self.path, 65536)
                 if not 0 < length <= limit:
                     raise ValueError()
                 data = json.loads(self.rfile.read(length))
+                if self.path.startswith("/owner/harel/sms/"):
+                    if local_host_actions or server_socket is None or not guided:
+                        raise AccessError("DENIED", "trusted_owner_route_required")
+                    if self.path == "/owner/harel/sms/prepare":
+                        result = harel_sms_setup.prepare(data)
+                    elif self.path in {"/owner/harel/sms/start", "/owner/harel/sms/check", "/owner/harel/sms/cancel"}:
+                        if type(data) is not dict or set(data) != {"id"}:
+                            raise ValueError()
+                        action = {"/owner/harel/sms/start": harel_sms_setup.start,
+                                  "/owner/harel/sms/check": harel_sms_setup.check,
+                                  "/owner/harel/sms/cancel": harel_sms_setup.cancel}[self.path]
+                        result = action(data["id"])
+                    else:
+                        raise ValueError()
+                    self.send(200, result)
+                    return
+                if self.path.startswith("/owner/harel/"):
+                    if local_host_actions or server_socket is None or not guided:
+                        raise AccessError("DENIED", "trusted_owner_route_required")
+                    if self.path == "/owner/harel/start":
+                        result = harel_setup.start(data)
+                    elif self.path == "/owner/harel/code":
+                        if type(data) is not dict or set(data) != {"id", "code"}:
+                            raise ValueError()
+                        result = harel_setup.code(data["id"], data["code"])
+                    elif self.path == "/owner/harel/approve":
+                        if type(data) is not dict or set(data) != {"id", "candidate"}:
+                            raise ValueError()
+                        result = harel_setup.approve(data["id"], data["candidate"])
+                    elif self.path in {"/owner/harel/check", "/owner/harel/cancel"}:
+                        if type(data) is not dict or set(data) != {"id"}:
+                            raise ValueError()
+                        action = harel_setup.check if self.path.endswith("/check") else harel_setup.cancel
+                        result = action(data["id"])
+                    else:
+                        raise ValueError()
+                    self.send(200, result)
+                    return
                 if self.path in {"/owner/device-email/preview", "/owner/device-email/apply",
                                  "/owner/device-email/discard", "/owner/device-email/remove"}:
                     from . import device_email_setup
@@ -521,6 +628,18 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         raise ValueError()
                     self.send(200, apply(broker, data["account"], data["fingerprint"]))
                     return
+                if self.path == "/owner/authenticator/batch-preview":
+                    from .authenticator_import import batch_preview
+                    if set(data) != {"uris"}:
+                        raise ValueError()
+                    self.send(200, batch_preview(broker.store, data["uris"]))
+                    return
+                if self.path == "/owner/authenticator/batch-apply":
+                    from .authenticator_import import batch_apply
+                    if set(data) != {"id", "selections"}:
+                        raise ValueError()
+                    self.send(200, batch_apply(broker.store, data["id"], data["selections"]))
+                    return
                 if self.path == "/owner/authenticator/preview":
                     from .authenticator_import import preview
                     if set(data) not in ({"source", "uri"}, {"source", "uris"}):
@@ -574,6 +693,19 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     if set(data) != {"source"}:
                         raise ValueError()
                     self.send(200, phone.pair(data["source"]))
+                    return
+                if self.path == "/owner/phone/test/configure":
+                    from .phone_test import configure
+                    if set(data) != {"sender"}:
+                        raise ValueError()
+                    self.send(200, configure(broker, data["sender"]))
+                    return
+                if self.path in {"/owner/phone/test/start", "/owner/phone/test/check", "/owner/phone/test/cancel"}:
+                    from .phone_test import start, check
+                    if data:
+                        raise ValueError()
+                    result = start(broker) if self.path.endswith('/start') else check(broker, cancel=self.path.endswith('/cancel'))
+                    self.send(200, result)
                     return
                 if self.path == "/owner/source":
                     from .factors import enroll
@@ -666,11 +798,51 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                         principals = [r[0] for r in db.execute("SELECT DISTINCT principal FROM clients WHERE revoked=0")]
                     result = apply(broker, data["id"], data["selections"], principals)
                     result["jobs"] = []
+                    imported = broker.store.config()
                     for account in result["accounts"]:
+                        # Registered websites sign in at the agent's first request.
+                        # Import can precede phone pairing and authenticator transfer.
+                        if imported.accounts[account].login_challenge in {"standard-v1", "website-v1"}:
+                            continue
                         ident = new_job(account)
                         threading.Thread(target=verify, args=(account, ident), daemon=True).start()
                         result["jobs"].append({"account": account, "id": ident})
                     self.send(200, result)
+                    return
+                if self.path == "/owner/account/export":
+                    if type(data) is not dict or set(data) != {"account"}:
+                        raise ValueError()
+                    from .account_data import export_login
+                    self.send(200, export_login(broker.store, data["account"]))
+                    return
+                if self.path == "/owner/account/forget":
+                    if type(data) is not dict or set(data) != {"account"}:
+                        raise ValueError()
+                    from .account_data import forget_login
+                    self.send(200, forget_login(broker.store, data["account"]))
+                    return
+                if guided and self.path == "/owner/standard-site":
+                    from .standard_site import register
+                    self.send(200, register(broker.store, data))
+                    return
+                if guided and self.path in {"/owner/website", "/owner/website/method", "/owner/website/address", "/owner/website/remove",
+                                            "/owner/website/mailbox"}:
+                    from .website import (approve_address, choose_mailbox, connect_method, register as add_website,
+                                          remove as remove_website)
+                    change = {"/owner/website": add_website, "/owner/website/method": connect_method,
+                              "/owner/website/address": approve_address, "/owner/website/mailbox": choose_mailbox,
+                              "/owner/website/remove": remove_website}[self.path]
+                    self.send(200, change(broker.store, data))
+                    return
+                if guided and self.path == "/owner/website/phone":
+                    from .phone import disconnect
+                    if data != {"stop": True, "consent": True}:
+                        raise ValueError()
+                    self.send(200, disconnect(broker.store))
+                    return
+                if guided and self.path == "/owner/standard-site/remove":
+                    from .standard_site import remove
+                    self.send(200, remove(broker.store, data))
                     return
                 if guided and self.path == "/owner/add":
                     from .catalog import add, entries
@@ -745,8 +917,13 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     from .browser_sessions import cancel
                     self.send(200, cancel(broker.store, account, data["id"]))
                 elif guided and self.path == "/owner/verify":
-                    if (set(data) not in ({"account"}, {"account", "visible"})
+                    # The stops that the app showed when its owner asked for one more sign-in.
+                    reviewed = data.get("reviewed", [])
+                    if (set(data) not in ({"account"}, {"account", "visible"}, {"account", "reviewed"})
                             or not isinstance(data.get("visible", False), bool)
+                            or not isinstance(reviewed, list) or len(reviewed) > 20
+                            or not all(isinstance(stop, str) and re.fullmatch("[0-9a-f]{32}", stop) for stop in reviewed)
+                            or reviewed and not account.startswith("website-")
                             or not isinstance(config.accounts[account], BrowserAccount)):
                         raise ValueError()
                     visible = data.get("visible", False)
@@ -757,7 +934,7 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     if stop:
                         with guard:
                             reviews[ident] = stop
-                    threading.Thread(target=verify, args=(account, ident, visible, None, stop), daemon=True).start()
+                    threading.Thread(target=verify, args=(account, ident, visible, None, stop, reviewed), daemon=True).start()
                     self.send(200, {"status": "CONNECTING", "id": ident})
                 elif self.path == "/owner/credential":
                     if isinstance(config.accounts[account], OAuthAccount):
@@ -775,6 +952,9 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                     if not all(isinstance(v, str) and 0 < len(v) <= 4096 for v in value.values()):
                         raise ValueError()
                     with broker.store.lock("account:" + account):
+                        # The owner may have removed or changed this account while we waited.
+                        if broker.store.config().accounts.get(account) != config.accounts[account]:
+                            raise AccessError("DENIED", "owner_configuration_changed")
                         with broker.store.db() as db:
                             previous = broker.store.get("credential:" + account)
                             previous_link = broker.store.get("password-link:" + account)
@@ -790,6 +970,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
                                 broker.store.put("password-link:" + account, None, db=db)
                                 from .password_import import SYNC_HINT
                                 broker.store.put(SYNC_HINT + account, None, db=db)
+                                from .website import password_changed
+                                password_changed(account, db, time.time())
                                 if previous_link:
                                     # Replacing this source repairs its own
                                     # prerequisite, not website authentication.
@@ -829,6 +1011,8 @@ def make_owner_server(broker, *, guided=False, instance_key=None, owner_token=No
 
     class OwnerServer(ThreadingHTTPServer):
         def server_close(self):
+            harel_setup.close()
+            harel_sms_setup.close()
             with guard:
                 for setup in sms_setups.values():
                     setup["stop"].set()

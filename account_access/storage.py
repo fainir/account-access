@@ -2,11 +2,14 @@
 
 import base64
 import hashlib
+import hmac
 import json
 import os
+import pickle
 import secrets
 import sqlite3
 import stat
+import threading
 import time
 import tempfile
 from contextlib import contextmanager
@@ -86,22 +89,33 @@ def load_key(root: Path, key_file: Path | None = None, *, create=False) -> bytes
 
 
 class Store:
-    def __init__(self, root: Path, key: bytes):
+    def __init__(self, root: Path, key: bytes, *, key_file: Path | None = None):
         self.root = root.resolve()
         if root.is_symlink():
             raise AccessError("DENIED", "symlink_path")
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         check_private(self.root)
-        self.aes = AESGCM(key)
+        self._key = bytes(key)
+        self._view = threading.local()
+        self._checked = None
+        self.key_file = Path(key_file) if key_file else None
+        (self.root / "locks").mkdir(mode=0o700, exist_ok=True)
+        check_private(self.root / "locks")
+        from .vault_backup import recover_pending_restore
+        with self.lock("vault-restore", timeout=10):
+            recover_pending_restore(self.root, key=self._key)
+        self.aes = AESGCM(self._key)
         self.path = self.root / "state.db"
         if self.path.exists():
             check_private(self.path)
         else:
             private_file(self.path, b"")
-        (self.root / "locks").mkdir(mode=0o700, exist_ok=True)
-        check_private(self.root / "locks")
         with self.db() as db:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version not in (0, 1):
+                raise AccessError("NEEDS_USER", "unsupported_vault_schema")
             db.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, value BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS grants (
                     principal TEXT, account TEXT, operation TEXT, fingerprint TEXT, expires REAL,
@@ -121,10 +135,66 @@ class Store:
                     next_at REAL DEFAULT 0, UNIQUE(principal, request_key));
                 CREATE TABLE IF NOT EXISTS schedules (
                     id TEXT PRIMARY KEY, principal TEXT, interval REAL, next_at REAL, enabled INTEGER);
+                PRAGMA user_version=1;
+                COMMIT;
             """)
+
+    def replace_key(self, key):
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise AccessError("DENIED", "invalid_vault_key")
+        if self.key_file:
+            private_file(self.key_file, key, replace=self.key_file.exists())
+        else:
+            import base64
+            import keyring
+
+            backend = keyring.get_keyring()
+            allowed = ("keyring.backends.macOS", "keyring.backends.Windows", "keyring.backends.SecretService")
+            if not type(backend).__module__.startswith(allowed):
+                raise AccessError("NEEDS_USER", "secure_keyring_unavailable", "vault")
+            service = "account-access:" + hashlib.sha256(str(self.root.resolve()).encode()).hexdigest()[:24]
+            try:
+                keyring.set_password(service, "master", base64.b64encode(key).decode())
+            except Exception:
+                try:
+                    saved = keyring.get_password(service, "master")
+                    saved_key = base64.b64decode(saved, validate=True) if saved else b""
+                except Exception:
+                    raise AccessError("NEEDS_USER", "vault_restore_recovery_required", "vault") from None
+                if not hmac.compare_digest(saved_key, key):
+                    raise AccessError("NEEDS_USER", "vault_locked", "vault") from None
+        self._key = bytes(key)
+        self.aes = AESGCM(self._key)
+
+    @contextmanager
+    def reading(self):
+        """One connection and one parsed configuration for a screen's many reads on this thread.
+
+        A list of hundreds of websites would otherwise open the store thousands of times. SQLite
+        refuses writes here, and a changed configuration file is read again.
+        """
+        if getattr(self._view, "db", None) is not None:
+            yield
+            return
+        with self.db() as db:
+            db.execute("PRAGMA query_only=ON")
+            self._view.db, self._view.config = db, None
+            try:
+                yield
+            finally:
+                self._view.db = self._view.config = None
 
     @contextmanager
     def db(self):
+        shared = getattr(self._view, "db", None)
+        if shared is not None:
+            nested = shared.in_transaction
+            try:
+                yield shared
+            finally:
+                if shared.in_transaction and not nested:
+                    shared.rollback()  # Ends a read snapshot. Nothing can be written here.
+            return
         for path in (self.path, Path(str(self.path) + "-wal"), Path(str(self.path) + "-shm")):
             if path.is_symlink():
                 raise AccessError("DENIED", "symlink_path")
@@ -185,15 +255,63 @@ class Store:
         path = self.root / "config.json"
         check_private(path)
         try:
-            return Configuration.model_validate_json(path.read_bytes())
+            if getattr(self._view, "db", None) is None:
+                return self._parse(path.read_bytes())
+            found = path.stat()
+            version = (found.st_ino, found.st_mtime_ns, found.st_size)
+            if self._view.config is None or self._view.config[0] != version:
+                self._view.config = version, self._parse(path.read_bytes())
+            saved = self._view.config[1]
+            return saved.model_copy(update={"accounts": dict(saved.accounts), "code_sources": dict(saved.code_sources)})
         except Exception:
             raise AccessError("DENIED", "invalid_owner_configuration") from None
 
+    def _parse(self, raw):
+        """Check the same bytes only once. Hundreds of websites take most of a tenth of a second.
+
+        Every caller gets its own copy, so nothing it changes can reach another caller.
+        """
+        checked = self._checked
+        if checked is None or checked[0] != raw:
+            checked = self._checked = raw, pickle.dumps(Configuration.model_validate_json(raw), pickle.HIGHEST_PROTOCOL)
+        return pickle.loads(checked[1])  # This process made these bytes and keeps them only in memory.
+
     def configure(self, config: Configuration):
         with self.lock("configuration"):
-            temp = self.root / ("config-" + secrets.token_hex(8) + ".tmp")
-            private_file(temp, config.model_dump_json(indent=2).encode())
-            temp.replace(self.root / "config.json")
+            self._stage_config(config.model_dump_json(indent=2).encode()).replace(self.root / "config.json")
+
+    def _stage_config(self, raw):
+        temp = self.root / ("config-" + secrets.token_hex(8) + ".tmp")
+        try:
+            private_file(temp, raw)
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
+        return temp
+
+    @contextmanager
+    def configuring(self, config: Configuration):
+        """Save a configuration together with its records. After an error in either, both stay as they were."""
+        with self.lock("configuration"):
+            path = self.root / "config.json"
+            # Both files exist before anything changes, so going back needs no free space.
+            earlier = self._stage_config(path.read_bytes())
+            replaced = False
+            try:
+                later = self._stage_config(config.model_dump_json(indent=2).encode())
+                try:
+                    with self.db() as db:
+                        yield db
+                        replaced = True
+                        later.replace(path)
+                except BaseException:
+                    if replaced:
+                        earlier.replace(path)
+                    raise
+                finally:
+                    later.unlink(missing_ok=True)
+            finally:
+                earlier.unlink(missing_ok=True)
 
     def audit(self, principal, account, operation, event, reason=""):
         # No free-form website strings, credential payloads, HTTP bodies, or business data.
@@ -230,6 +348,10 @@ class Store:
                        (time.time(), account))
 
     def client(self, token):
+        if (type(token) is not str or len(token) != 43
+                or any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+                       for char in token)):
+            raise AccessError("DENIED", "invalid_client")
         digest = hashlib.sha256(token.encode()).hexdigest()
         with self.db() as db:
             row = db.execute("SELECT principal FROM clients WHERE digest=? AND revoked=0", (digest,)).fetchone()

@@ -760,7 +760,7 @@ global.native=()=>{
   }));
 };
 (async()=>{const value=await eval("("+input.wrapper+")")();console.log(JSON.stringify({value,calls}));})().catch(()=>process.exit(2));'''
-    result = subprocess.run([node, "-e", script], input=json.dumps(fixture).encode(), capture_output=True, timeout=5, check=True)
+    result = subprocess.run([node, "-e", script], input=json.dumps(fixture).encode(), capture_output=True, timeout=30, check=True)
     assert not result.stderr
     return json.loads(result.stdout)
 

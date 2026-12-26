@@ -117,6 +117,9 @@ def enroll(store, source_id, data):
             generation = replace_source(store, source_id, value, db=db)
             metadata = totp_setup_metadata(current_config, source_id, generation)
     store.audit("owner", "", "", "factor_enrolled", kind)
+    if kind == "totp" and source_id.startswith("website-"):
+        from .website import authenticator_ready
+        authenticator_ready(store, [source_id.removesuffix("-totp")])
     return {"status": "ENROLLED", "source": source_id, "kind": kind, **metadata}
 
 

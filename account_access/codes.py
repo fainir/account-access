@@ -20,7 +20,7 @@ from email.utils import parsedate_to_datetime
 import pyotp
 
 from .errors import AccessError
-from .email_codes import MAX_MESSAGE_BYTES, login_code as email_login_code
+from .email_codes import MAX_MESSAGE_BYTES, login_code as email_login_code, website_login_code
 from .factors import source_mutation
 from .mailboxes import enrollment
 from .providers import get_json
@@ -65,6 +65,8 @@ class Codes:
         self.store = store
         self.oauth = oauth
         self.native_transport = None
+        self.phone_ready = None
+        self.direct_sms = None
 
     @staticmethod
     def mailbox_account(source):
@@ -112,7 +114,7 @@ class Codes:
         source = config.code_sources.get(source_id)
         if source is None or window.get("source_config") != source.model_dump():
             raise AccessError("DENIED", "login_code_source_changed")
-        if source.message_purpose and not self.device_binding(config, source_id, window["account"]):
+        if source.message_purpose and not self.purpose_binding(config, source, source_id, window["account"]):
             raise AccessError("DENIED", "login_code_source_changed", "email")
         account = self.mailbox_account(source)
         if mailbox_locked is not None and mailbox_locked != account:
@@ -129,6 +131,10 @@ class Codes:
         if (window.get("source_enrollment") != current
                 or window.get("source_generation") != self.store.get("source-generation:" + source_id)):
             raise AccessError("DENIED", "verification_source_enrollment_changed")
+        if "phone" in window:
+            from .phone import authority
+            if window["phone"] != authority(self.store, source_id):  # Stopped or paired again since this sign-in began.
+                raise AccessError("DENIED", "verification_source_enrollment_changed", "sms")
         if account:
             # Gmail message reads already own this OAuth account lock. Other
             # callers wait for an ordinary refresh before checking its flags;
@@ -165,7 +171,7 @@ class Codes:
     def resolve(self, source_id, started, used, *, pypi_user=None):
         source, window, credentials = self.check_window(source_id, started)
         config = self.store.config()
-        if source.message_purpose or pypi_user is not None:
+        if (source.message_purpose and source.message_purpose != "website-login-code") or pypi_user is not None:
             from .pypi_device import PURPOSE, user_id
             if (source.message_purpose != PURPOSE or pypi_user is None
                     or not self.device_binding(config, source_id, window["account"])):
@@ -310,7 +316,7 @@ class Codes:
         with self.store.lock("source:" + source_id):
             config = self.store.config()
             source = config.code_sources[source_id]
-            if source.message_purpose and not self.device_binding(config, source_id, account):
+            if source.message_purpose and not self.purpose_binding(config, source, source_id, account):
                 raise AccessError("DENIED", "login_code_source_changed", "email")
             window["source_config"] = source.model_dump()
             credentials = enrollment(self.store, source_id)
@@ -333,9 +339,16 @@ class Codes:
             with self.store.lock("account:" + source.account):
                 window["gmail_baseline"] = self.gmail_ids(source, started, self.gmail_reader(source, config))
         if source.kind == "phone_relay":
-            pair = self.store.get("phone-pair:" + source_id) or {}
-            if credentials.get("enabled") is not True or not pair.get("token"):
+            from .phone import authority
+            window["phone"] = authority(self.store, source_id)
+            if credentials.get("enabled") is not True or window["phone"] is None:
                 raise AccessError("NEEDS_USER", "phone_not_paired", "sms")
+            # The local demonstration provider can deliver straight to the
+            # broker. Every real account still requires its paired listener.
+            direct = (config.test_mode and self.direct_sms is not None
+                      and self.direct_sms(config.accounts.get(account)))
+            if not direct and self.phone_ready is not None:
+                self.phone_ready()
         if source.kind == "twilio":
             window["gateway_baseline"] = [item["sid"] for item in self.gateway_messages(source, credentials, started)]
         if source.kind == "imap":
@@ -459,8 +472,21 @@ class Codes:
         return (getattr(account, "login_challenge", None) == "pypi-totp-v1"
                 and account.login and account.login.device_email_source == source_id)
 
+    @classmethod
+    def purpose_binding(cls, config, source, source_id, account_id):
+        """A special mail or phone source works only for the one account it was made for."""
+        if source.message_purpose != "website-login-code":
+            return cls.device_binding(config, source_id, account_id)
+        account = config.accounts.get(account_id)
+        return (getattr(account, "login_challenge", None) == "website-v1"
+                and account.login
+                and (factor := account.login.factor("sms" if source.kind == "phone_relay" else "email"))
+                and factor.code_source == source_id)
+
     @staticmethod
     def email_value(raw, source, started, pypi_user):
+        if source.message_purpose == "website-login-code":
+            return website_login_code(raw, source)
         if source.message_purpose:
             from .pypi_device import confirmation_link
             return confirmation_link(raw, source, pypi_user, started)
@@ -477,10 +503,11 @@ class Codes:
                 # Search values are owner-authored, but still quote IMAP metacharacters.
                 def quote(s):
                     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
-                if any("\r" in x or "\n" in x for x in [source.sender, source.recipient, source.subject]):
+                if any("\r" in x or "\n" in x for x in [source.sender, source.recipient, source.subject or ""]):
                     raise AccessError("NEEDS_USER", "invalid_mail_filter", "email")
                 status, data = mailbox.uid("SEARCH", None, "UID", str(window["UIDNEXT"]) + ":*", "FROM", quote(source.sender),
-                                           "TO", quote(source.recipient), "SUBJECT", quote(source.subject))
+                                           "TO", quote(source.recipient),
+                                           *(["SUBJECT", quote(source.subject)] if source.subject else []))
                 if status != "OK":
                     raise AccessError("RETRYABLE", "mailbox_search_failed", "email")
                 if (not isinstance(data, list) or len(data) != 1 or not isinstance(data[0], bytes)):

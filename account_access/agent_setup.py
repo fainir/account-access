@@ -22,7 +22,9 @@ import stat
 import sys
 import tempfile
 
+from . import site_skill
 from .errors import AccessError
+from .publication import rename_exclusive as _rename_directory
 from .managed_client import identity
 from .storage import private_file
 
@@ -50,6 +52,29 @@ LEGACY_AGENT_TEMPLATE = "fd20307cf6e0ff731323deccae9d4b645d16b32c5f0baf33be8c2a3
 SKILL_FILES = {".account-access-install", "installation.json", "SKILL.md",
                "agents/openai.yaml", "scripts/access", "scripts/access.py"}
 SKILL_DIRECTORIES = {"", "agents", "scripts"}
+# Only these fixed setup failures may cross the native helper boundary. In
+# particular, never serialize an exception, path, response, token or user file.
+SETUP_FAILURES = {
+    "client_migration_requires_review": "NEEDS_USER",
+    "client_migration_required": "NEEDS_USER",
+    "existing_skill_would_be_overwritten": "NEEDS_USER",
+    "client_setup_permissions_need_review": "NEEDS_USER",
+    "client_setup_needs_repair": "NEEDS_USER",
+    "client_upgrade_needs_repair": "NEEDS_USER",
+    "client_upgrade_not_supported": "NEEDS_USER",
+    "client_connection_not_confirmed": "NEEDS_USER",
+    "client_setup_busy": "RETRYABLE",
+    "client_setup_changed": "RETRYABLE",
+}
+
+
+def setup_failure_payload(error):
+    """Return fixed, non-sensitive diagnostics for the native owner UI."""
+    reason = error.reason if isinstance(error, AccessError) else None
+    status = SETUP_FAILURES.get(reason) if type(reason) is str else None
+    if status is None:
+        return {"status": "NEEDS_USER", "reason": "agent_setup_not_completed"}
+    return {"status": status, "reason": reason}
 
 
 def _no_acl(fd):
@@ -173,7 +198,7 @@ def _skill_snapshot(target):
         before = path.lstat()
         _checked(path, directory=True, private=True)
         expected = {Path(item).name for item in SKILL_FILES | SKILL_DIRECTORIES
-                    if item and str(Path(item).parent) == (name or ".")}
+                    if item and Path(item).parent == Path(name or ".")}
         if (stat.S_IMODE(before.st_mode) != 0o700 or set(os.listdir(path)) != expected
                 or _stamp(path.lstat()) != _stamp(before)):
             raise AccessError("NEEDS_USER", "client_migration_requires_review")
@@ -291,6 +316,7 @@ def _preflight(home, hosts, *, upgrade=False, codex_home=None):
             file = home / directory / name
             if file.exists() or file.is_symlink():
                 _checked(file)
+    site_skill.prepare([target.parent for target in _targets(home, hosts)])
     return expected, legacy
 
 
@@ -332,22 +358,6 @@ def _prepare(home, hosts, *, python, socket, upgrade, codex_home):
     return {"status": "PREPARED", "client_id": client_id}
 
 
-def _rename_directory(source, destination, *, exchange=False):
-    """No missing-directory interval, and no replacement of an unknown name."""
-    libc = ctypes.CDLL(None, use_errno=True)
-    if sys.platform == "darwin":
-        operation, at, flag = libc.renameatx_np, -2, 2 if exchange else 4
-    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
-        operation, at, flag = libc.renameat2, -100, 2 if exchange else 1
-    else:
-        raise AccessError("NEEDS_USER", "client_upgrade_not_supported")
-    operation.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                          ctypes.c_char_p, ctypes.c_uint]
-    operation.restype = ctypes.c_int
-    if operation(at, os.fsencode(source), at, os.fsencode(destination), flag) != 0:
-        raise OSError(ctypes.get_errno(), "client_upgrade_publication_failed")
-
-
 def _sync_directory(path):
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -371,8 +381,37 @@ def _current_skill(path, target, config, python):
     return snapshot
 
 
+def _retain_repeated_previews(home, legacy, config, python):
+    """Free an occupied upgrade slot only for a verified duplicate public skill."""
+    duplicates = []
+    for target, reviewed in legacy.items():
+        slot = target.with_name(UPGRADE_SLOT)
+        if not os.path.lexists(slot):
+            continue
+        active, payload = _skill_snapshot(target)
+        if active != reviewed:
+            raise AccessError("RETRYABLE", "client_setup_changed")
+        stamp, saved = _skill_snapshot(slot)
+        if saved != payload:
+            # Only an interrupted, fully staged upgrade may differ.
+            _current_skill(slot, target, config, python)
+            continue
+        duplicates.append((target, slot, stamp))
+    if not duplicates:
+        return
+    archive = _directories(home, ".local/share/account-access-retained-skills", create=True)
+    _checked(archive, directory=True, private=True)
+    for target, slot, stamp in duplicates:
+        if _skill_snapshot(target)[0] != legacy[target] or _skill_snapshot(slot)[0] != stamp:
+            raise AccessError("RETRYABLE", "client_setup_changed")
+        destination = archive / (target.parent.parent.name.lstrip(".") + "-" + secrets.token_hex(12))
+        _rename_directory(slot, destination)  # Exclusive. Never execute or overwrite a backup.
+        _sync_directory(archive)
+        _sync_directory(slot.parent)
+
+
 def _upgrade_skills(home, hosts, config, python, finish, codex_home):
-    """Publish only after enrollment; keep at most one credential-free backup.
+    """Publish only after enrollment; keep one credential-free backup in the slot.
 
     Atomic exchange means an interrupted alias is always either the complete
     preview skill or the complete new skill. A subsequent explicit upgrade can
@@ -392,6 +431,7 @@ def _upgrade_skills(home, hosts, config, python, finish, codex_home):
         except BlockingIOError:
             raise AccessError("RETRYABLE", "client_setup_busy") from None
         _, legacy = _preflight(home, hosts, upgrade=True, codex_home=codex_home)
+        _retain_repeated_previews(home, legacy, config, python)
         staged, published = [], []
         try:
             for target in _targets(home, hosts):
@@ -463,7 +503,7 @@ def install(home, hosts, *, python=RUNTIME, socket=SOCKET, upgrade=False, codex_
         raise AccessError("NEEDS_USER", "client_connection_not_confirmed")
     from .install import sync_skill
 
-    from .integration import install_session_guidance
+    from .integration import session_setup
 
     marker = home / RELATIVE / "installed.json"
     receipt = {
@@ -478,8 +518,9 @@ def install(home, hosts, *, python=RUNTIME, socket=SOCKET, upgrade=False, codex_
     automatic = None
     def finish():
         nonlocal automatic
-        automatic = install_session_guidance(home, hosts, codex_home)
-        private_file(marker, json.dumps(receipt).encode(), replace=marker.exists())
+        with site_skill.publish([target.parent for target in _targets(home, hosts)]):
+            with session_setup(home, hosts, codex_home) as automatic:
+                private_file(marker, json.dumps(receipt).encode(), replace=marker.exists())
     if upgrade:
         _upgrade_skills(home, hosts, config, python, finish, codex_home)
     else:
@@ -535,7 +576,7 @@ def status(home, hosts, *, python=RUNTIME, socket=SOCKET, codex_home=None):
             "python": str(python),
         }:
             return {"status": "NOT_INSTALLED"}
-    from .install import launcher_text
+    from .install import SKILL_TEMPLATE_FILES, launcher_text
     from .integration import codex_rule_block, session_guidance
 
     source = Path(__file__).resolve().parent / "skills/account-access"
@@ -544,16 +585,13 @@ def status(home, hosts, *, python=RUNTIME, socket=SOCKET, codex_home=None):
         *([Path(".claude/skills")] if "claude" in hosts else []),
     ]:
         target = Path(home) / relative / "account-access"
-        for template in source.rglob("*"):
-            if template.is_file():
-                destination = target / template.relative_to(source)
-                expected = (
-                    launcher_text(target, python).encode()
-                    if template.relative_to(source) == Path("scripts/access")
-                    else template.read_bytes()
-                )
-                if _checked(destination, private=True) != expected:
-                    return {"status": "NOT_INSTALLED"}
+        for relative in SKILL_TEMPLATE_FILES:
+            if _checked(target / relative, private=True) != (source / relative).read_bytes():
+                return {"status": "NOT_INSTALLED"}
+        if _checked(target / "scripts/access", private=True) != launcher_text(target, python).encode():
+            return {"status": "NOT_INSTALLED"}
+        if not site_skill.check(target.parent):
+            return {"status": "NOT_INSTALLED"}
     for host in hosts:
         directory = codex_home if host == "codex" else home / ".claude"
         skill = Path(home) / (
@@ -598,9 +636,10 @@ def main(argv=None):
             home, hosts, codex_home=codex_home, **options)
         print(json.dumps(result))
         return 0
-    except Exception:
-        # Never stringify input, token, filesystem contents or an exception.
-        print('{"status":"NEEDS_USER","reason":"agent_setup_not_completed"}')
+    except Exception as error:
+        # Serialize only an explicitly allowlisted reason. Never stringify an
+        # exception or include input, token, filesystem contents or response data.
+        print(json.dumps(setup_failure_payload(error)))
         return 78
 
 

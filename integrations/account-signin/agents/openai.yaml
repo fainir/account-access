@@ -1,0 +1,5 @@
+interface:
+  display_name: "Account Sign-in"
+  short_description: "Sign in to a connected website by name"
+policy:
+  allow_implicit_invocation: true

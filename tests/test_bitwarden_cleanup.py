@@ -48,6 +48,9 @@ class Process:
         self.returncode = self.exit_code
         return self.returncode
 
+    def poll(self):
+        return self.returncode
+
     def kill(self):
         self.kills += 1
         if self.kill_error:
@@ -82,14 +85,16 @@ class Selector:
 
 
 class Fixture:
-    def __init__(self, *, body=b"ok", group_error=None, read_error=None,
+    def __init__(self, *, body=b"ok", group_error=None, group_errors=1000, read_error=None,
                  select_timeout=False, **process_options):
         self.body = body
         self.group_error = group_error
+        self.group_errors = group_errors
         self.read_error = read_error
         self.select_timeout = select_timeout
         self.process = Process(**process_options)
         self.groups = []
+        self.sleeps = []
         self.selects = []
         self.set_blocking_calls = []
         self.selector_closed = False
@@ -104,8 +109,10 @@ class Fixture:
 
     def killpg(self, pid, sig):
         self.groups.append((pid, sig))
-        if self.group_error:
+        if self.group_error and len(self.groups) <= self.group_errors:
             raise self.group_error("not exposed")
+        if self.group_errors < 1000:
+            raise ProcessLookupError()
 
     def popen(self, argv, **kwargs):
         self.spawned.append((argv, kwargs))
@@ -123,7 +130,7 @@ class Fixture:
         assert len(functions) == 2
         namespace = {
             "AccessError": AccessError, "Path": Path, "CLI_DEADLINE": 20, "MAX_OUTPUT": 262144,
-            "time": SimpleNamespace(monotonic=lambda: 0),
+            "time": SimpleNamespace(monotonic=lambda: 0, sleep=self.sleeps.append),
             "signal": SimpleNamespace(SIGKILL="SIGKILL"),
             "os": SimpleNamespace(read=self.read, killpg=self.killpg,
                                   set_blocking=lambda *args: self.set_blocking_calls.append(args)),
@@ -137,7 +144,10 @@ class Fixture:
 
 
 def assert_clean_attempt(fixture):
-    assert fixture.groups == [(4242, "SIGKILL")]
+    # A denied signal is repeated for at most two seconds. Every other answer is final.
+    denied = fixture.group_error is PermissionError
+    assert fixture.groups == [(4242, "SIGKILL")] * (201 if denied else 1)
+    assert sum(fixture.sleeps) == pytest.approx(2 if denied else 0)
     assert fixture.process.stdout.closed and fixture.selector_closed
     assert fixture.set_blocking_calls == [(4243, False)]
     assert fixture.spawned[0][1]["env"] == {}  # Cleared even on failures.
@@ -150,6 +160,12 @@ def test_success_still_kills_background_group_or_accepts_absent_group(tmp_path, 
     assert fixture.run(tmp_path) == b"ok"
     assert fixture.process.kills == 0
     assert_clean_attempt(fixture)
+
+
+def test_a_helper_that_is_still_shutting_down_does_not_undo_a_successful_sync(tmp_path):
+    fixture = Fixture(group_error=PermissionError, group_errors=3)
+    assert fixture.run(tmp_path) == b"ok"
+    assert len(fixture.groups) == 4 and fixture.process.kills == 0 and fixture.process.stdout.closed
 
 
 @pytest.mark.parametrize("options", [{"group_error": PermissionError}, {"close_error": True}])

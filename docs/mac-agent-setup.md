@@ -5,6 +5,92 @@ There is one `generic` client identity and no Claude/Codex selector. This is par
 of the development candidate; the published preview does not provision the
 system runtime or enable this path.
 
+## Update the commands on an existing Mac
+
+On a connected Mac, ask **“Which websites can you sign in to?”** first.
+If the agent lists your approved connections, you can use them. A paused
+connection needs its own local review. Reimporting all passwords will not
+resolve a verification prompt.
+
+**For maintainers of builds 130, 132, 136 and 137.** Earlier signed builds already
+contain the Account Access launcher and interpreter. The offline update adds
+the website sign-in command to the connected host or hosts. It needs no
+administrator access, new Python installation, external drive or account
+enrollment. It cannot update the protected service or enable new sites.
+
+Build the archive from the reviewed source on the development machine.
+Use a new destination for each build.
+
+```sh
+python3 -I scripts/build_signin_companion.py Account-Access-agent-update.pyz
+```
+
+Only run your own verified local build. This archive has no separate Apple
+signature and is not a customer download. From its directory, run the following
+as the connected Mac user. Do not use sudo.
+
+```sh
+"/Library/Application Support/Account Access/runtime/bin/python" -I -B -S ./Account-Access-agent-update.pyz
+```
+
+The installer checks both destinations before replacing any recognized command
+files. It adds website instructions beside a matching older block and preserves
+custom text. If a destination has unknown content, it stops. It leaves the
+native Account Access launchers and command permissions in place.
+
+On builds 136 through 140, maintainers can place the matching reviewed archive in a
+private, permanent location to enable the startup check. With an existing
+user-owned `~/.local/bin` directory and no earlier file at this path, run
+these two commands from the checkout instead of running the temporary copy.
+
+```sh
+python3 -I scripts/build_signin_companion.py "$HOME/.local/bin/account-access-agent.pyz"
+"/Library/Application Support/Account Access/runtime/bin/python" -I -B -S "$HOME/.local/bin/account-access-agent.pyz"
+```
+
+Before updating an existing Mac to a new build, such as from 138 to 139, update the
+startup archive first. The older archive cannot recognize the new program. Confirm that the
+installed archive matches the saved release copy, keep that copy, and replace
+only the matching user-owned file with the reviewed new archive in the same
+private location. Keep its mode at 0600. Then run it once without arguments, as in the
+second command above. A new build can bring new sign-in command files, and until they
+are updated the new archive answers `UNAVAILABLE`. Leave custom files and the agents'
+permissions alone. Check both clients before the update and again after it.
+
+```sh
+for client in codex claude; do
+  "/Library/Application Support/Account Access/runtime/bin/python" -I -B -S "$HOME/.local/bin/account-access-agent.pyz" --wait-ready "$client"
+done
+```
+
+After a restart or outage, the updated agent instructions call the archive
+with `--wait-ready codex` or `--wait-ready claude`. The service gets up to 15
+minutes to respond. If the worker is running and only its browser is still
+starting, the same check can wait up to 25 minutes total. A denial or a
+request for owner confirmation ends the wait. It prints only a status and
+`verified_now: false`. It cannot start a login. Continue on `READY` by checking
+the approved sites. If an earlier task exists, follow that same task.
+Keep the archive in place while the agents reference it.
+
+Start a fresh agent session and ask for a specific approved website.
+The agent can use `signin --available` to list eligible real websites without
+starting a login. Use `signin --sites` for the full approved directory,
+including examples and paused accounts. An idle website marked
+`login_recovery_ready` supports a sign-in attempt with its saved setup.
+Leave unrelated challenges paused. File verification and
+discovery alone do not prove a sign-in. A fresh result must say
+`COMPLETED` with `authenticated` true in the expected environment.
+If the agent loses a reply, it can check the same task. A resumed result
+confirms only what happened during that earlier task.
+
+For short tool calls, `signin HOST --start` submits one request and returns
+the task ID before waiting for the result. Keep that ID. The agent can use
+`signin HOST --poll TASK_ID` to read the status once, or
+`signin HOST --resume TASK_ID` for a longer wait. Only `--start` exits
+successfully while a task is pending. A pending poll returns exit code 2.
+Read the status before deciding what to do. Never resubmit an unconfirmed
+request or switch verification methods after a challenge.
+
 ## First connection
 
 After first-vault setup, the desktop can continue automatically into agent setup.
@@ -13,6 +99,15 @@ automatically**. Opening an already connected store checks its local installatio
 and the broker's public client ID without enrolling again or requesting setup
 approval. A manual reopen after a lost response checks state; it does not repeat
 a write automatically.
+
+### Approve setup on this Mac
+
+When Account Access asks for setup approval, macOS opens a separate dialog named
+**Authorize Account Access setup**. Approve it with Touch ID or your Mac login
+password. This is the password used to sign in to this Mac, not an Apple ID or
+Developer account password. Keep the Account Access window open; it continues
+after macOS accepts the approval. Never enter this password in Account Access,
+an agent conversation, or a website.
 
 The native app invokes the immutable system runtime as the ordinary owner user:
 
@@ -31,6 +126,14 @@ settings and authentication files are not read or changed. Instructions and the
 narrow client rule use that namespace; the shared skill remains in `.agents`.
 
 ## Upgrade a preview connection
+
+Open **Account Access** from the system Applications folder. A previous preview
+in your home Applications folder can still point your AI tools at demo accounts.
+If you see only examples after opening that copy, quit it and reopen the system
+app. Choose **Upgrade AI connection** there. The app checks the protected
+connection before it changes either launcher. If the preview recreated an
+identical public backup, the new upgrader keeps the extra copy outside the
+skills folders. It stops if the backup contains unfamiliar files.
 
 A recognized preview skill shows **Upgrade AI connection**. Choose it once to
 connect both detected agents to the new protected store. The helper first

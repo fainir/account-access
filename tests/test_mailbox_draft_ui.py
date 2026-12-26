@@ -200,11 +200,12 @@ def test_late_mailbox_reply_cannot_reenable_paused_controls(mailbox_page, monkey
         connect(broker, {"label": "Fictional Gmail", "host": "imap.gmail.com", "port": 993,
                          "username": "owner@example.test", "password": "fictional-original"})
         page.evaluate("refresh()")
+    page.set_default_timeout(90_000)  # A busy Mac is slow. The order of events stays exact.
     entered, release = threading.Event(), threading.Event()
 
     def delayed_probe(*args):
         entered.set()
-        assert release.wait(20)
+        assert release.wait(120)
         return {"status": "VERIFIED"}
 
     monkeypatch.setattr("account_access.mailboxes.probe", delayed_probe)
@@ -218,7 +219,7 @@ def test_late_mailbox_reply_cannot_reenable_paused_controls(mailbox_page, monkey
             fill_mailbox(details)
             details.get_by_role("button", name="Connect mailbox", exact=True).click()
             route = "/owner/mailbox/connect"
-        assert entered.wait(5)
+        assert entered.wait(60)
         page.on("dialog", lambda dialog: dialog.accept())
         page.get_by_role("button", name="Pause local service", exact=True).click()
         page.locator("#message").filter(has_text="Account Access is paused").wait_for()

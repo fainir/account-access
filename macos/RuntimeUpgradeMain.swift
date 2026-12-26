@@ -20,7 +20,9 @@ import Darwin
     static func refusal(_ error: Error, checkpoint: FullImageInstallCheckpoint) -> String {
         let category = (error as? CompletedPredecessorDiagnostic).map { "predecessor_" + $0.checkpoint.rawValue }
             ?? checkpoint.rawValue
-        return "{\"schema\":1,\"status\":\"REFUSED\",\"reason\":\"" + reason(error)
+        // Only fixed verifier categories are safe for the public Installer log.
+        let payload = checkpoint == .preparationPayload ? error as? InstallerPayloadFailure : nil
+        return "{\"schema\":1,\"status\":\"REFUSED\",\"reason\":\"" + (payload?.rawValue ?? reason(error))
             + "\",\"checkpoint\":\"" + category + "\"}"
     }
     static func main() {

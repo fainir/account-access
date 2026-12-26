@@ -121,8 +121,8 @@ def _exchange(command, payload, directory, *, deadline=DEADLINE):
         if process.returncode is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            except (ProcessLookupError, PermissionError):
+                pass  # macOS denies this for a group that is already shutting down. The wait below decides.
             process.wait(timeout=5)
         for stream in [process.stdin, process.stdout]:
             if stream and not stream.closed:

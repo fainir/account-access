@@ -169,6 +169,158 @@ enum GatewayChecks {
             ("browser_handoff_route", "owner/browser-session/start")] {
             result["reject_" + name] = (try? OwnerGatewayRoute(route, body: grant)) == nil
         }
+        let standard: [String: Any] = ["website": "https://app.example.org", "method": "totp", "consent": true]
+        let standardSMS: [String: Any] = ["method": "sms", "sender": "Example", "template": "Example sign-in: {code}"]
+        func standardRoute(_ changes: [String: Any]) -> OwnerGatewayRoute? {
+            try? OwnerGatewayRoute("owner/standard-site", body: JSONSerialization.data(
+                withJSONObject: standard.merging(changes) { _, new in new }))
+        }
+        result["standard_site_requires_owner_setup"] = [[:], ["method": "password"], standardSMS].allSatisfy {
+            standardRoute($0)?.requiresSetup == true
+        }
+        let invalidSites: [[String: Any]] = [["method": "sms"], ["consent": false], ["consent": 1],
+            ["website": "https://app.example.org/logout"], ["website": "http://app.example.org"],
+            ["website": "https://a@app.example.org"], ["website": "https://app.example.org:80"],
+            ["website": "https://127.0.0.1"], ["website": "https://xn--example.org"],
+            ["agents": ["all"]], ["sender": "Example"], ["method": "custom"], ["selector": "form"],
+            standardSMS.merging(["template": "Example sign-in: 000000 {code}"]) { _, new in new }]
+        result["standard_site_rejects_extra_authority_and_unsafe_origins"] = invalidSites.allSatisfy {
+            standardRoute($0) == nil
+        }
+        let unusedSite: [String: Any] = ["account": "standard-" + String(repeating: "a", count: 24), "consent": true]
+        result["unused_standard_site_removal_requires_owner_consent"] = try OwnerGatewayRoute(
+            "owner/standard-site/remove", body: JSONSerialization.data(withJSONObject: unusedSite)).requiresSetup
+        result["unused_standard_site_removal_rejects_other_accounts_or_extra_fields"] = [
+            ["account": "demo-web"], ["consent": false], ["consent": 1], ["force": true]
+        ].allSatisfy { (change: [String: Any]) in
+            (try? OwnerGatewayRoute("owner/standard-site/remove",
+                body: JSONSerialization.data(withJSONObject: unusedSite.merging(change) { _, new in new }))) == nil
+        }
+        let site = "website-" + String(repeating: "a", count: 24)
+        func websiteRoute(_ route: String, _ body: [String: Any]) -> OwnerGatewayRoute? {
+            try? OwnerGatewayRoute(route, body: JSONSerialization.data(withJSONObject: body))
+        }
+        func importRoute(_ count: Int, padding: Int = 0) -> OwnerGatewayRoute? {
+            websiteRoute("owner/import/apply", ["id": String(repeating: "c", count: 48) + String(repeating: "x", count: padding),
+                "selections": (0..<count).map { ["row": String($0), "account": site, "operations": ["session"], "include_authenticator": false] as [String: Any] }])
+        }
+        result["one_import_takes_thousands_of_websites_with_owner_authorization"] =
+            importRoute(2000)?.requiresSetup == true && importRoute(2000)?.requestTimeout == 70 && importRoute(1, padding: 1_000_000) == nil
+        let address: [String: Any] = ["login_url": "https://shop.example.org/users/sign_in", "consent": true]
+        let textMethod: [String: Any] = ["account": site, "method": "sms", "consent": true, "sender": "Example",
+                                         "template": "Your Example code is {code}"]
+        let mailMethod: [String: Any] = ["account": site, "method": "email", "consent": true, "sender": "example.org",
+                                         "mailbox": "mailbox-" + String(repeating: "b", count: 24)]
+        let extra: [String: Any] = ["account": site, "address": "https://login.example.org", "consent": true]
+        let removal: [String: Any] = ["account": site, "consent": true]
+        let everyWebsite: [String: Any] = ["mailbox": "gmail-mailbox-" + String(repeating: "b", count: 24), "consent": true]
+        result["one_mailbox_for_every_website_needs_owner_authorization_and_can_be_stopped_without_it"] =
+            websiteRoute("owner/website/mailbox", everyWebsite)?.requiresSetup == true
+            && websiteRoute("owner/website/mailbox", ["mailbox": NSNull(), "consent": true])?.requiresSetup == false
+            && [["mailbox": "other", "consent": true], ["mailbox": NSNull(), "consent": 1], ["mailbox": NSNull()],
+                everyWebsite.merging(["sender": "example.org"]) { _, new in new }].allSatisfy { websiteRoute("owner/website/mailbox", $0) == nil }
+        result["stopping_the_phone_for_every_website_only_reduces_access"] =
+            websiteRoute("owner/website/phone", ["stop": true, "consent": true])?.requiresSetup == false
+            && [["stop": false, "consent": true], ["stop": 1, "consent": true], ["stop": true], ["consent": true],
+                ["stop": true, "consent": true, "account": site]].allSatisfy { websiteRoute("owner/website/phone", $0) == nil }
+        result["website_removal_only_reduces_access"] = websiteRoute("owner/website/remove", removal)?.requiresSetup == false
+        result["website_setup_requires_owner_authorization"] = [
+            ("owner/website", address), ("owner/website", address.merging(["earlier": "personal-namecheap"]) { _, new in new }),
+            ("owner/website/method", textMethod), ("owner/website/method", mailMethod),
+            ("owner/website/method", ["account": site, "method": "totp", "consent": true]), ("owner/website/address", extra),
+            ("owner/standard-site/remove", ["account": site, "consent": true])
+        ].allSatisfy { (route: String, body: [String: Any]) in websiteRoute(route, body)?.requiresSetup == true }
+        let unsafeWebsites: [(String, [String: Any], [String: Any])] = [
+            ("owner/website", address, ["login_url": "http://shop.example.org/login"]),
+            ("owner/website", address, ["login_url": "https://shop.example.org/login?token=private"]),
+            ("owner/website", address, ["login_url": "https://shop.example.org:8443/login"]),
+            ("owner/website", address, ["login_url": "https://127.0.0.1/login"]),
+            ("owner/website", address, ["login_url": "https://a@shop.example.org/login"]),
+            ("owner/website", address, ["login_url": "https://shop.example.org"]),
+            ("owner/website", address, ["consent": 1]), ("owner/website", address, ["agents": ["all"]]),
+            ("owner/website", address, ["earlier": "personal-pypi"]), ("owner/website", address, ["earlier": NSNull()]),
+            ("owner/website/method", textMethod, ["template": "Your code is 482913 {code}"]),
+            ("owner/website/method", textMethod, ["account": "demo-web"]), ("owner/website/method", textMethod, ["method": "email"]),
+            ("owner/website/method", mailMethod, ["sender": "*.example.org"]), ("owner/website/method", mailMethod, ["mailbox": "all"]),
+            ("owner/website/method", mailMethod, ["consent": false]), ("owner/website/method", mailMethod, ["method": "passkey"]),
+            ("owner/website/address", extra, ["address": "https://login.example.org/path"]),
+            ("owner/website/address", extra, ["address": "http://login.example.org"]),
+            ("owner/website/address", extra, ["account": "standard-" + String(repeating: "a", count: 24)]),
+            ("owner/website/address", extra, ["consent": false]),
+            ("owner/website/remove", removal, ["consent": 1]), ("owner/website/remove", removal, ["account": "demo-web"]),
+            ("owner/website/remove", removal, ["account": "standard-" + String(repeating: "a", count: 24)]),
+            ("owner/website/remove", removal, ["all": true])]
+        result["website_setup_rejects_unsafe_addresses_and_extra_authority"] = unsafeWebsites.allSatisfy {
+            websiteRoute($0.0, $0.1.merging($0.2) { _, new in new }) == nil
+        }
+        let loginExportBody = try JSONSerialization.data(withJSONObject: ["account": "demo-web"])
+        let loginExport = try OwnerGatewayRoute("owner/account/export", body: loginExportBody)
+        let loginForget = try OwnerGatewayRoute("owner/account/forget", body: loginExportBody)
+        result["saved_login_export_requires_owner_authorization"] = loginExport.requiresSetup
+        result["saved_login_forget_is_explicit_restricted_action"] = !loginForget.requiresSetup
+        let exampleUpdate: [String: Any] = ["account": "personal-store", "fingerprint": String(repeating: "a", count: 64)]
+        result["browser_update_requires_exact_binding_and_owner_setup"] = try OwnerGatewayRoute("owner/browser-update",
+            body: JSONSerialization.data(withJSONObject: exampleUpdate)).requiresSetup
+        result["browser_update_rejects_missing_or_extra_authority"] = [
+            [:], ["account": "../bad", "fingerprint": String(repeating: "a", count: 64)],
+            ["account": "personal-store", "fingerprint": "bad"],
+            exampleUpdate.merging(["url": "https://unreviewed.example"]) { _, new in new }
+        ].allSatisfy { (try? OwnerGatewayRoute("owner/browser-update", body: JSONSerialization.data(withJSONObject: $0))) == nil }
+        let phoneSetup = try OwnerGatewayRoute("owner/phone/test/configure", body: JSONSerialization.data(withJSONObject: ["sender": "Fixture sender"]))
+        let emptyTest = try JSONSerialization.data(withJSONObject: [:] as [String: Any])
+        let phoneStart = try OwnerGatewayRoute("owner/phone/test/start", body: emptyTest)
+        let phoneCheck = try OwnerGatewayRoute("owner/phone/test/check", body: emptyTest)
+        let phoneCancel = try OwnerGatewayRoute("owner/phone/test/cancel", body: emptyTest)
+        result["phone_test_start_and_configuration_require_owner_setup"] = phoneSetup.requiresSetup
+            && phoneStart.requiresSetup
+        result["phone_test_poll_and_cancel_keep_existing_owner_channel_without_new_approval"] =
+            !phoneCheck.requiresSetup && !phoneCancel.requiresSetup
+        result["phone_test_rejects_arbitrary_window_or_code_arguments"] = ["start", "check", "cancel"].allSatisfy { action in
+            (try? OwnerGatewayRoute("owner/phone/test/" + action,
+                body: JSONSerialization.data(withJSONObject: ["code": "123456"]))) == nil
+        }
+        result["phone_test_sender_rejects_empty_controls_and_oversize"] = ["", " ", "sender\n", "x" + String(UnicodeScalar(0)!), String(repeating: "x", count: 201)].allSatisfy {
+            (try? OwnerGatewayRoute("owner/phone/test/configure", body: JSONSerialization.data(withJSONObject: ["sender": $0]))) == nil
+        }
+        let harelID = String(repeating: "a", count: 32)
+        let harelStart: [String: Any] = ["id": harelID, "mailbox": "mailbox-" + String(repeating: "b", count: 24),
+            "identity": "000000000", "phone": "0500000000", "consent": true]
+        result["harel_start_requires_native_setup"] = try OwnerGatewayRoute("owner/harel/start", body: JSONSerialization.data(withJSONObject: harelStart)).requiresSetup
+        let smsPrepare: [String: Any] = ["id": harelID, "sender": "Harel Fixture",
+                                        "template": "Harel login: {code}", "consent": true]
+        result["harel_sms_prepare_and_start_require_native_setup"] =
+            try OwnerGatewayRoute("owner/harel/sms/prepare", body: JSONSerialization.data(withJSONObject: smsPrepare)).requiresSetup
+            && OwnerGatewayRoute("owner/harel/sms/start", body: JSONSerialization.data(withJSONObject: ["id": harelID])).requiresSetup
+        result["harel_sms_poll_cancel_consume_only_current_attempt"] = try ["check", "cancel"].allSatisfy {
+            !(try OwnerGatewayRoute("owner/harel/sms/" + $0, body: JSONSerialization.data(withJSONObject: ["id": harelID]))).requiresSetup
+        }
+        result["harel_sms_rejects_unapproved_filters_and_extra_authority"] = [
+            smsPrepare.merging(["consent": 1], uniquingKeysWith: { _, new in new }),
+            smsPrepare.merging(["sender": "Harel\n"], uniquingKeysWith: { _, new in new }),
+            smsPrepare.merging(["template": "Harel {code} {code}"], uniquingKeysWith: { _, new in new }),
+            smsPrepare.merging(["identity": "000000000"], uniquingKeysWith: { _, new in new })
+        ].allSatisfy { (try? OwnerGatewayRoute("owner/harel/sms/prepare", body: JSONSerialization.data(withJSONObject: $0))) == nil }
+        result["harel_continuations_consume_only_existing_attempt"] = try [
+            ("code", ["id": harelID, "code": "654321"]), ("approve", ["id": harelID, "candidate": harelID]),
+            ("check", ["id": harelID]), ("cancel", ["id": harelID])
+        ].allSatisfy { !((try OwnerGatewayRoute("owner/harel/" + $0.0, body: JSONSerialization.data(withJSONObject: $0.1))).requiresSetup) }
+        result["harel_rejects_extra_targets_and_unapproved_start"] = [
+            harelStart.merging(["url": "https://unreviewed.invalid"], uniquingKeysWith: { _, new in new }),
+            harelStart.merging(["consent": 1], uniquingKeysWith: { _, new in new }),
+            harelStart.merging(["mailbox": "gmail-mailbox-" + String(repeating: "b", count: 24)], uniquingKeysWith: { _, new in new })
+        ].allSatisfy { (try? OwnerGatewayRoute("owner/harel/start", body: JSONSerialization.data(withJSONObject: $0))) == nil }
+        result["harel_rejects_code_or_filter_in_check_and_approval"] = [
+            ("check", ["id": harelID, "code": "654321"]),
+            ("approve", ["id": harelID, "candidate": harelID, "sender": "unreviewed@example.test"]),
+            ("code", ["id": harelID, "code": "654321\n"])
+        ].allSatisfy { (try? OwnerGatewayRoute("owner/harel/" + $0.0, body: JSONSerialization.data(withJSONObject: $0.1))) == nil }
+        result["saved_login_routes_require_exact_account_handle"] = [
+            ["account": "../etc"], ["account": "Demo"], ["account": "demo-web", "path": "unsafe"], [:]
+        ].allSatisfy {
+            let body = (try? JSONSerialization.data(withJSONObject: $0)) ?? Data()
+            return (try? OwnerGatewayRoute("owner/account/export", body: body)) == nil
+                && (try? OwnerGatewayRoute("owner/account/forget", body: body)) == nil
+        }
         let bitwardenUUID = "12345678-1234-1234-1234-123456789abc"
         let bitwardenConnect: [String: Any] = ["region": "us", "client_id": "user." + bitwardenUUID,
             "client_secret": "synthetic-api-secret", "master_password": "  synthetic 🔐 master  ", "consent_vault_access": true]
