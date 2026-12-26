@@ -914,7 +914,7 @@ screen changes, for at most 5 seconds. The app did not change.
 
 ## Build 145
 
-Build 145 connects one authenticator export to every imported website (D111), reads it with the Mac's camera (D112)
+Build 145 connects one authenticator export to every imported website (D111), reads it with the Mac's camera (D112),
 saves where a check for humans was seen (D109) and tries an unclear sign-in once more by itself (D113).
 It is built from `35220ad`. The owner signed it on December 26 at 08:34.
 
@@ -929,3 +929,22 @@ It is built from `35220ad`. The owner signed it on December 26 at 08:34.
 | Update package | approved by the owner and accepted by Apple on December 26 at 08:42, stapled, accepted by Gatekeeper, SHA-256 `f7e103f028ee`. Its contents passed the update check once more |
 | Installed build 144 before the update | files, signatures and running service match the release |
 | Not tested | a real phone in front of the camera, and a real website with the owner's authenticator |
+
+## Installed 145
+
+The owner installed the update on December 26 at 08:54 and restarted the Mac at 09:04.
+
+| Check on the installed Mac | Result |
+|---|---|
+| Installer | its own script ended at 09:00 with `UPDATED_GUI_UNVERIFIED`, checkpoint complete; one run |
+| Files | every file and signature matches the signed 145 release, the expected broker runs, a new boot session |
+| After the restart | the Mac was very busy (load above 800). The worker started by itself and both agents were ready within 13 minutes |
+| Accounts | 485 connections; GitHub's waiting request kept its task and reason |
+| Work while idle | 1.38 s of processor time in 40 s, about 3% of one processor, as in build 144 |
+| Setup screen | both AI tools connected, the mailbox and the phone "On for all your websites", one authenticator import for all websites with the camera button |
+
+The agent helper of this release did not work at first. Build 145 changed one sentence of the sign-in instructions for
+agents, and the helper did not know the version that builds 142 to 144 had installed. It left the files unchanged and said
+so. No test had started from the files of those builds. The helper now knows that version, and a test installs the
+files of every released build and updates them. It fails for 142, 143 and 144 without the fix. The corrected helper from
+`8aa367b` updated Codex and Claude Code on this Mac. The app itself needs no new build, because its files are now current.
