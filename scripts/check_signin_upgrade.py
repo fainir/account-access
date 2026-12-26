@@ -19,11 +19,11 @@ from uuid import UUID
 from account_access.package_manifest import _file
 from scripts import build_direct_runtime_upgrade_candidate as builder
 from scripts import mac_direct_runtime_installer_probe as probe
-from scripts.build_direct_runtime_upgrade_candidate import RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140, RELEASE141, RELEASE142, RELEASE143, RELEASE144, checked, require
+from scripts.build_direct_runtime_upgrade_candidate import RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140, RELEASE141, RELEASE142, RELEASE143, RELEASE144, RELEASE145, checked, require
 
 
 def package_manifest(package, after, *, target='136'):
-    release = {'136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139, '140': RELEASE140, '141': RELEASE141, '142': RELEASE142, '143': RELEASE143, '144': RELEASE144}[target]
+    release = {'136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139, '140': RELEASE140, '141': RELEASE141, '142': RELEASE142, '143': RELEASE143, '144': RELEASE144, '145': RELEASE145}[target]
     def command(_label, argv, *, timeout):
         return checked(argv, timeout=timeout)
 
@@ -111,7 +111,7 @@ def check_owner_closed():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('package', type=Path)
-    parser.add_argument('--target', choices=('136', '137', '138', '139', '140', '141', '142', '143', '144'), default='136', help='Expected installer target build')
+    parser.add_argument('--target', choices=('136', '137', '138', '139', '140', '141', '142', '143', '144', '145'), default='136', help='Expected installer target build')
     parser.add_argument('--after', nargs=3, metavar=('BOOT_UUID', 'SUPPORT_INODE', 'APP_INODE'),
                         help='After reboot, supply the three values from the baseline check')
     args = parser.parse_args()

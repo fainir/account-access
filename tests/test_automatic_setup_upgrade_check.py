@@ -72,6 +72,12 @@ def test_owner_check_uses_only_the_143_predecessor():
     assert release.before == check.RELEASE143.after != release.after
 
 
+def test_authenticator_uses_only_the_144_predecessor():
+    release = check.builder.RELEASES['145']
+    assert release is check.RELEASE145 and release.predecessor_build == 144
+    assert release.before == check.RELEASE144.after != release.after
+
+
 def test_website_import_uses_only_the_139_predecessor():
     release = check.builder.RELEASES['140']
     assert release is check.RELEASE140 and release.predecessor_build == 139

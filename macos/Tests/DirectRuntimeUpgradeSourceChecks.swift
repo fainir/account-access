@@ -306,11 +306,12 @@ import Darwin
             let serviceResponse = source.planSHA256 == FullImageFileOperation.serviceResponsePlanSHA256
             let secondStep = source.planSHA256 == FullImageFileOperation.secondStepPlanSHA256
             let ownerCheck = source.planSHA256 == FullImageFileOperation.ownerCheckPlanSHA256
+            let authenticator = source.planSHA256 == FullImageFileOperation.authenticatorPlanSHA256
             if case .verificationSetup = selected.namespace { try verificationRecoveryChecks(source) }
             let treeCount = source.units.filter { if case .tree = $0 { return true }; return false }.count
             let fixedCount = source.units.filter { if case .file = $0 { return true }; return false }.count
-            if smsRecovery || verificationSetup || websiteSignIn || websiteImport || serviceUpdate || serviceResponse || secondStep || ownerCheck {
-                let namespace = ownerCheck ? "Account Access Owner Check" : secondStep ? "Account Access Second Step" : serviceResponse ? "Account Access Service Response" : serviceUpdate ? "Account Access Service Update" : websiteImport ? "Account Access Website Import" : websiteSignIn ? "Account Access Website Sign-In" : verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
+            if smsRecovery || verificationSetup || websiteSignIn || websiteImport || serviceUpdate || serviceResponse || secondStep || ownerCheck || authenticator {
+                let namespace = authenticator ? "Account Access Authenticator" : ownerCheck ? "Account Access Owner Check" : secondStep ? "Account Access Second Step" : serviceResponse ? "Account Access Service Response" : serviceUpdate ? "Account Access Service Update" : websiteImport ? "Account Access Website Import" : websiteSignIn ? "Account Access Website Sign-In" : verificationSetup ? "Account Access Verification Setup" : "Account Access SMS Recovery"
                 try require(selected.namespace.name == namespace)
                 try require(treeCount == 2 && fixedCount == 4)
                 try require(Set(source.units.compactMap { unit -> PublicTreeUnit? in
@@ -342,6 +343,10 @@ import Darwin
             if verificationSetup { try require(count == 12 && source.changed.count == 20 && directCount == 6) }
             if websiteSignIn { try require(count == 12 && source.changed.count == 28 && directCount == 6) }
             if websiteImport { try require(count == 12 && source.changed.count == 24 && directCount == 6) }
+            if authenticator {
+                try require(count == 15 && source.changed.count == 22 && directCount == 9)
+                for role in ["broker", "bootstrap", "installerverify"] { try require(source.changed.contains("bin/AccountAccess-" + role)) }
+            }
             if ownerCheck {
                 try require(count == 15 && source.changed.count == 19 && directCount == 9)
                 for role in ["broker", "bootstrap", "installerverify"] { try require(source.changed.contains("bin/AccountAccess-" + role)) }

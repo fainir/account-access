@@ -167,13 +167,18 @@ RELEASE144 = Release('144', '7bc571a3f214956e6531998abdc7834687fd17a150da2f2d435
     '07522a821a787478156a1560b93ec41112872cfb', 'f5f5d1163af265a1f75e86cae8e6c159aff96dc9', RELEASE143.after,
     'da2e13381ab94dd8df8301ff507fc978021a01a72c4712b3115b7cfe6c8429bd',
     'com.fainir.accountaccess.ownercheck144', 'Account-Access-Owner-Check-144', predecessor_build=143)
-LOCAL_SIGNIN_RELEASES = {'136', '137', '138', '139', '140', '141', '142', '143', '144'}
+RELEASE145 = Release('145', 'b50a39b9ab37cf5f86de2d6d2bba5c441643a004df7619f2779106ace584735e',
+    RELEASE144.after, '17ad7d71905b4a1d54ece3e5d392bea0d09894b971721eb78a1800ca2d4a020d',
+    '35220ad9f96e7b17c8b098b6056d623e0e0c26e6', 'bf6e689f85c7c2a2f2c0645b86d0bafb67a7a7f0', RELEASE144.after,
+    '08283285269ded7e9391118670aca10ce2b370dcc19e8cff5990910b2b24eb2f',
+    'com.fainir.accountaccess.authenticator145', 'Account-Access-Authenticator-145', predecessor_build=144)
+LOCAL_SIGNIN_RELEASES = {'136', '137', '138', '139', '140', '141', '142', '143', '144', '145'}
 SIGNIN_RELEASES = {'132'} | LOCAL_SIGNIN_RELEASES
 RELEASES = {'120': RELEASE120, '121': RELEASE121, '122': RELEASE122, '123': RELEASE123,
             '124': RELEASE124, '125': RELEASE125, '126': RELEASE126, '127': RELEASE127,
             '128': RELEASE128, '129': RELEASE129, '130': RELEASE130, '131': RELEASE131, '132': RELEASE132,
             '136': RELEASE136, '137': RELEASE137, '138': RELEASE138, '139': RELEASE139, '140': RELEASE140,
-            '141': RELEASE141, '142': RELEASE142, '143': RELEASE143, '144': RELEASE144}
+            '141': RELEASE141, '142': RELEASE142, '143': RELEASE143, '144': RELEASE144, '145': RELEASE145}
 
 
 def require(value: bool, reason: str) -> None:
@@ -591,7 +596,7 @@ def verify_target_qualification(report, release, plan):
     elif release.number in {'122', '123', '124', '125', '126', '127', '128', '129', '130', '131'} | SIGNIN_RELEASES:
         from scripts.build_jit_update_image import JIT_ROLES
         # From 141 the background service comes from the same commit as the app.
-        carried = release.number in SIGNIN_RELEASES - {'141', '142', '143', '144'}
+        carried = release.number in SIGNIN_RELEASES - {'141', '142', '143', '144', '145'}
         native_source = RELEASE131.target_source if carried else release.target_source
         qualified = (report.get('base_manifest_sha256') == release.image_base
             and report.get('manifest_sha256') == release.after
@@ -609,9 +614,9 @@ def verify_target_qualification(report, release, plan):
         if release.number in SIGNIN_RELEASES:
             # The recovered 136 runtime still carries the native binaries from 131.
             dependency = {'137': RELEASE136, '138': RELEASE137, '139': RELEASE138, '140': RELEASE139,
-                          '141': RELEASE140, '142': RELEASE141, '143': RELEASE142, '144': RELEASE143}.get(release.number, RELEASE131)
+                          '141': RELEASE140, '142': RELEASE141, '143': RELEASE142, '144': RELEASE143, '145': RELEASE144}.get(release.number, RELEASE131)
             qualified = qualified and report.get('dependency_manifest_sha256') == dependency.after
-            qualified = qualified and (report.get('service_programs_replaced') is True) == (release.number in {'141', '142', '143', '144'})
+            qualified = qualified and (report.get('service_programs_replaced') is True) == (release.number in {'141', '142', '143', '144', '145'})
         if release.number == '131' or release.number in SIGNIN_RELEASES:
             from scripts.build_owner_routes_update_image import FILELOCK_AFTER, FILELOCK_PATCHED
             qualified = (qualified and report.get('filelock_version') == FILELOCK_AFTER
@@ -667,7 +672,7 @@ def review_signin_installer(scripts, revision, *, release=RELEASE132):
 
     require(publisher_revision() == revision, 'publisher_revision_changed')
     tested = public_payload_inventory(scripts)
-    if release in (RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140, RELEASE141, RELEASE142, RELEASE143, RELEASE144):
+    if release in (RELEASE136, RELEASE137, RELEASE138, RELEASE139, RELEASE140, RELEASE141, RELEASE142, RELEASE143, RELEASE144, RELEASE145):
         approved = review_window(installer=True, build=int(release.number),
                                  installer_plan=scripts / 'RuntimeUpgradePlan.json')
     else:

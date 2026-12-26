@@ -915,13 +915,15 @@ screen changes, for at most 5 seconds. The app did not change.
 ## Build 145
 
 Build 145 connects one authenticator export to every imported website (D111), reads it with the Mac's camera (D112)
-and saves where a check for humans was seen (D109). It is built from `a7b6aea` and not signed yet.
+saves where a check for humans was seen (D109) and tries an unclear sign-in once more by itself (D113).
+It is built from `35220ad`. The owner signed it on December 26 at 08:34.
 
 | Check | Result |
 |---|---|
-| Packaged build with its own Python and browser | sign-in, restart and both launchers; 15 SMS recovery, 45 setup and 734 website and authenticator checks passed |
+| Packaged build with its own Python and browser | sign-in, restart and both launchers; 15 SMS recovery, 45 setup and 807 website and authenticator checks passed |
 | Permissions of the app | the camera only, with its reason. The background helper has none |
-| Changed files since 144 | 18, in 14 steps |
-
-It waits for one answer from the owner (D113): whether an agent may try an unclear sign-in once more by itself.
-A yes changes the program, so the build is repeated before the owner signs it.
+| Full local run on `bf6e689` | 6,811 tests and all other stages passed. 2 tests failed, a sign-in and a first setup with time limits. The Mac slept with its lid closed for an hour in that run. Both complete test files passed again on the same commit, the complete run was not repeated |
+| Signed copy | matches the tested one, manifest `17ad7d71905b`. 11 programs have the publisher's signature |
+| Changed files since 144 | 22, in 15 steps |
+| Update from 144, rehearsed on copies with temporary accounts | 152 installer tests and four native update probes passed |
+| Not tested | a real phone in front of the camera, and a real website with the owner's authenticator |
